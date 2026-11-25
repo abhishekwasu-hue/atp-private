@@ -95,8 +95,10 @@ def fetch_broker_positions(access_token):
 
 
 def upload_to_google_drive(file_bytes, filename, mime_type="text/csv"):
-    """Trade L513 (Drive backup of Trade's database): not part of ATP - nothing uploaded."""
-    return
+    """Trade L513 (Drive backup of Trade's database): not part of ATP - nothing uploaded. Returns Trade's own (ok, message) shape:
+    the copied database.run_auto_backup_if_due unpacks it, and a bare None raised TypeError (logged as an ERROR) on every bot cycle
+    (owner VPS log 25 Nov)."""
+    return False, "Drive backup is not part of ATP"
 
 
 def broker_order_quantity(order):
