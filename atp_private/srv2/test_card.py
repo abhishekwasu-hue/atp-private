@@ -29,8 +29,17 @@ FINAL = ("APPROVED", "REJECTED", "EXPIRED", "FAILED")
 MAX_WAIT_MIN = 30
 
 
-def _config():
+def _install():
+    """The snapshot's adapters (`config` and the rest, as trade_engine/provider.py installs them) and the host's IO stand-ins. Owner VPS
+    25 Nov: in a fresh process (`docker exec ... python -m app.srv2bot.test_card`) nothing had installed the adapters yet, so
+    `from atp_private.trade_engine import config` raised ImportError; the worker's own process had them through the engine."""
+    from atp_private import adapters
+    adapters.install()
     host.install()
+
+
+def _config():
+    _install()
     from atp_private.trade_engine import config
     return config
 
@@ -72,7 +81,7 @@ def snapshot():
 def last_day_levels(token, symbol, fetch=None):
     """The last full day: (day, low, high, close, signal_ts). Trade scripts/paper_dry_run.py L51-63."""
     if fetch is None:
-        host.install()
+        _install()
         from atp_private.trade_engine.upstox_api import fetch_candles as fetch
     m1 = fetch(token, symbol, 0, interval="1minute", lookback_days=7)
     m1 = m1.copy()
@@ -91,7 +100,7 @@ def run(token, symbol, wait_min, send, gate_fn=None, status_fn=None, levels_fn=N
     import time
     sleep = sleep or time.sleep
     clock = clock or time.time
-    host.install()
+    _install()
     from atp_private.trade_engine.vision import store as VS
     if gate_fn is None:
         from atp_private.trade_engine.vision.gate import entry_gate as gate_fn
@@ -128,7 +137,19 @@ def run(token, symbol, wait_min, send, gate_fn=None, status_fn=None, levels_fn=N
     return stt
 
 
-def main(argv=None):
+def main(argv=None, calendar=None):
+    """ATP passes its market calendar (the one the worker's loop hands the engine): the market-hours refusal reads its holidays and
+    early closes, as runner.engine_close does (`trade_config.use_calendar`). Without one: refused, nothing sent (owner VPS 25 Nov)."""
+    if calendar is None:
+        print("❌ no market calendar from ATP - the TEST card cannot tell market hours; nothing sent")
+        return 7
+    from atp_private.adapters import trade_config
+    _install()
+    with trade_config.use_calendar(calendar):
+        return _main(argv)
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser(prog="srv2 test card")
     ap.add_argument("--symbol", default="NIFTY")
     ap.add_argument("--wait-min", type=float, default=10)
@@ -140,7 +161,7 @@ def main(argv=None):
         print("❌ market hours — the TEST card runs only when the market is closed: start after 15:35 IST, or finish the whole wait "
               "before 08:30 IST, or a holiday (during the session it could share a ✅ with a real card)")
         return 3
-    host.install()
+    _install()
     from atp_private.trade_engine import cloud_db
     from atp_private.trade_engine.notifications import send_telegram_message as send
     token = cloud_db.get_effective_upstox_token(None)
