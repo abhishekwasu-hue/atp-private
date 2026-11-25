@@ -11,6 +11,8 @@ import pytest
 from atp_private.srv2 import host
 from atp_private.srv2 import test_card as TC
 
+CAL = NS(holidays=[dt.date(2026, 12, 25)], early_closes=[], regular_open=dt.time(9, 15))   # ATP's MarketCalendar shape
+
 
 @pytest.fixture(autouse=True)
 def installed():
@@ -61,17 +63,17 @@ def test_test_card_main_stops_before_any_card_in_market_hours(monkeypatch, capsy
     host.register(token=lambda: "tok")
     monkeypatch.setattr(TC, "in_window", lambda wait_min, now=None: True)
     monkeypatch.setattr(TC, "run", lambda *a, **k: pytest.fail("no TEST card in market hours"))
-    assert TC.main([]) == 3 and "market hours" in capsys.readouterr().out
+    assert TC.main([], calendar=CAL) == 3 and "market hours" in capsys.readouterr().out
     monkeypatch.setattr(TC, "in_window", lambda wait_min, now=None: False)
-    assert TC.main(["--wait-min", "90"]) == 4                           # a long wait could span the window => refused
-    assert TC.main(["--wait-min", "0.5"]) == 4
+    assert TC.main(["--wait-min", "90"], calendar=CAL) == 4                           # a long wait could span the window => refused
+    assert TC.main(["--wait-min", "0.5"], calendar=CAL) == 4
 
 
 def test_test_card_without_an_upstox_login_sends_nothing(monkeypatch, capsys):
     host.register(token=lambda: None)
     monkeypatch.setattr(TC, "in_window", lambda wait_min, now=None: False)
     monkeypatch.setattr(TC, "run", lambda *a, **k: pytest.fail("no card without data"))
-    assert TC.main([]) == 2 and "Upstox token missing" in capsys.readouterr().out
+    assert TC.main([], calendar=CAL) == 2 and "Upstox token missing" in capsys.readouterr().out
 
 
 def test_test_card_unanswered_is_expired_at_the_end_of_the_wait():
@@ -103,3 +105,31 @@ def test_last_day_levels_reads_the_last_full_day_through_the_candles_adapter():
     day, lo, hi, close, _ts = TC.last_day_levels("tok", "NIFTY")
     assert seen["args"][3] == {"interval": "1minute", "lookback_days": 7}
     assert (pd.Timestamp(day).date().isoformat(), lo, hi, close) == ("2026-11-25", 9.0, 22.0, 18.0)
+
+
+def test_without_atps_calendar_nothing_is_sent(monkeypatch, capsys):
+    monkeypatch.setattr(TC, "run", lambda *a, **k: pytest.fail("no card without a calendar"))
+    assert TC.main([]) == 7 and "no market calendar" in capsys.readouterr().out
+
+
+def test_a_fresh_process_reads_market_hours_with_atps_calendar(tmp_path):
+    """Owner VPS 25 Nov: `docker exec ... python -m app.srv2bot.test_card` is a fresh process - nothing had installed the snapshot's
+    adapters (`config`), and outside an engine read there is no calendar. Both now come from the module itself / ATP."""
+    import os
+    import subprocess
+    import sys
+    code = ("import datetime as dt, sys; from types import SimpleNamespace as NS\n"
+            "from atp_private.srv2 import test_card as T\n"
+            "from atp_private.adapters import trade_config as C\n"
+            "cal = NS(holidays=[dt.date(2026, 12, 25)], early_closes=[], regular_open=dt.time(9, 15))\n"
+            "with C.use_calendar(cal):\n"
+            "    print(T.in_window(10, dt.datetime(2026, 11, 25, 12, 0)), T.in_window(10, dt.datetime(2026, 11, 25, 20, 0)),"
+            " T.in_window(10, dt.datetime(2026, 12, 25, 12, 0)))\n"
+            "    print(T.snapshot())\n"
+            "    from atp_private.trade_engine.vision import gate, store\n"
+            "    print(store.db_path().endswith('vision.db'))\n")
+    env = {**os.environ, "SRV2_DATA_DIR": str(tmp_path), "PAPER_DATA_DIR": str(tmp_path / "paper"),
+           "PYTHONPATH": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=120, check=False)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.splitlines() == ["True False False", "(0, 0)", "True"]   # market day noon: refused; evening and holiday: allowed
