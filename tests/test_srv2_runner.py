@@ -99,3 +99,20 @@ def test_the_bots_cycle_reads_each_symbols_switch(tmp_path, monkeypatch):
     finally:
         host.reset()
         host.uninstall()
+
+
+def test_the_drive_backup_stand_in_keeps_trades_ok_message_shape(tmp_path, monkeypatch, caplog):
+    """Owner VPS log 25 Nov: database.run_auto_backup_if_due unpacks `ok, _msg = upload_to_google_drive(...)`; the stand-in returned
+    a bare None, so every bot cycle logged a TypeError as an ERROR. It now says "not uploaded" in Trade's own (ok, message) shape."""
+    from atp_private.srv2.io import upstox_api as U
+    ok, msg = U.upload_to_google_drive(b"x", "f.db")
+    assert ok is False and msg
+    host.reset()
+    host.install()
+    from atp_private.trade_engine import database as DB
+    monkeypatch.setattr(DB, "_AUTO_BACKUP_MARKER", str(tmp_path / ".last_auto_backup"))
+    monkeypatch.setattr(DB, "get_db_backup_bytes", lambda: b"db")
+    with caplog.at_level("ERROR"):
+        assert DB.run_auto_backup_if_due() is False
+    assert not [r for r in caplog.records if "run_auto_backup_if_due" in r.getMessage()]
+    assert not (tmp_path / ".last_auto_backup").exists()                 # nothing uploaded => not marked done
