@@ -71,6 +71,7 @@ def test_test_card_main_stops_before_any_card_in_market_hours(monkeypatch, capsy
 
 def test_test_card_without_an_upstox_login_sends_nothing(monkeypatch, capsys):
     host.register(token=lambda: None)
+    monkeypatch.setattr(TC, "vision_seen", lambda now=None: 2.0)
     monkeypatch.setattr(TC, "in_window", lambda wait_min, now=None: False)
     monkeypatch.setattr(TC, "run", lambda *a, **k: pytest.fail("no card without data"))
     assert TC.main([], calendar=CAL) == 2 and "Upstox token missing" in capsys.readouterr().out
@@ -154,3 +155,24 @@ def test_a_test_card_skips_the_bar_close_wait_and_a_real_signal_keeps_it():
         R.vision_service(threading.Event(), once=True)
     assert VS.get_signal(test.signal_id)["status"] != "QUEUED"
     assert VS.get_signal(real.signal_id)["status"] == "QUEUED"
+
+
+def test_the_vision_service_stamps_its_heartbeat_and_the_card_reads_it(monkeypatch):
+    """ATP owner 26 Nov: a TEST card stayed QUEUED on the server with no line to say why. The service stamps every round; the card
+    reads the stamp."""
+    import threading
+
+    from atp_private.srv2 import runner as R
+    assert TC.vision_seen() is None or TC.vision_seen() >= 0
+    R.vision_service(threading.Event(), once=True)
+    assert TC.vision_seen() < 5
+
+
+def test_with_the_vision_service_not_running_nothing_is_sent(monkeypatch, capsys):
+    host.register(token=lambda: "tok")
+    monkeypatch.setattr(TC, "in_window", lambda wait_min, now=None: False)
+    monkeypatch.setattr(TC, "run", lambda *a, **k: pytest.fail("no card while Vision is not running"))
+    for seen in (None, 3600.0):
+        monkeypatch.setattr(TC, "vision_seen", lambda now=None, s=seen: s)
+        assert TC.main([], calendar=CAL) == 8
+    assert "Vision service is not running" in capsys.readouterr().out
