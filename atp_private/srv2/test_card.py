@@ -78,6 +78,22 @@ def snapshot():
     return count_rows(db, "live_trades"), count_rows(jp, "paper_journal")
 
 
+VISION_STALE_S = 60                     # the service stamps every round (2 s); a minute without a stamp = not running
+
+
+def vision_seen(now=None):
+    """Seconds since the worker's Vision service last stamped the shared vision.db (runner.SEEN_KEY), or None (never)."""
+    _install()
+    import pandas as _pd
+
+    from atp_private.srv2 import runner
+    from atp_private.trade_engine.vision import store as VS
+    raw = VS.kv_get(runner.SEEN_KEY)
+    if not raw:
+        return None
+    return float((_pd.Timestamp(now or VS.now_ist()) - _pd.Timestamp(raw)).total_seconds())
+
+
 def last_day_levels(token, symbol, fetch=None):
     """The last full day: (day, low, high, close, signal_ts). Trade scripts/paper_dry_run.py L51-63."""
     if fetch is None:
@@ -168,6 +184,12 @@ def _main(argv=None):
     if not token:
         print("❌ Upstox token missing — the chart needs data; log in first")
         return 2
+    seen = vision_seen()
+    if seen is None or seen > VISION_STALE_S:
+        print("❌ the bot's Vision service is not running in the worker (" + ("never seen" if seen is None else f"last seen {seen:.0f} s ago")
+              + ") - no chart card can be made; nothing sent")
+        return 8
+    print(f"Vision service: running (seen {seen:.0f} s ago)", flush=True)
     before = snapshot()
     stt = run(token, a.symbol.upper(), a.wait_min, send)
     after = snapshot()

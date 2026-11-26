@@ -182,28 +182,42 @@ TELEGRAM_PAUSE_S = 0.5                                                    # tele
 _services = {"stop": threading.Event(), "threads": {}}
 
 
+SEEN_KEY = "srv2_vision_service_seen"      # ATP owner 26 Nov: the service's heartbeat in the shared vision.db (the TEST card reads it)
+
+
 def vision_service(stop, poll=VISION_POLL_S, once=False):
-    """vision.worker.main's loop (Trade L1311-1325) under the same lock, until `stop` is set (Trade: until --loop-seconds)."""
-    _private()
-    from atp_private.trade_engine.process_lock import ProcessLock, ProcessLockHeld
-    from atp_private.trade_engine.vision import store as VS
-    from atp_private.trade_engine.vision import worker as W
+    """vision.worker.main's loop (Trade L1311-1325) under the same lock, until `stop` is set (Trade: until --loop-seconds).
+    ATP owner 26 Nov (a TEST card stayed QUEUED on the server and no line explained it): every round stamps SEEN_KEY, a failing start
+    step is printed and the loop still starts, and every line is flushed at once (a container's stdout is block-buffered)."""
+    try:
+        _private()
+        from atp_private.trade_engine.process_lock import ProcessLock, ProcessLockHeld
+        from atp_private.trade_engine.vision import store as VS
+        from atp_private.trade_engine.vision import worker as W
+    except Exception as exc:                                            # noqa: BLE001 - said, never silent
+        print(f"srv2 vision worker: cannot start - {type(exc).__name__}: {exc}", flush=True)
+        return
     try:
         with ProcessLock("vision_worker"):
-            VS.expire_stale(W.STALE_MIN)
-            for sid in VS.requeue_orphans():
-                print(f"♻️ {sid}: RUNNING from a stopped worker ⇒ queued again")
+            print("srv2 vision worker: started", flush=True)
+            try:
+                VS.expire_stale(W.STALE_MIN)
+                for sid in VS.requeue_orphans():
+                    print(f"♻️ {sid}: RUNNING from a stopped worker ⇒ queued again", flush=True)
+            except Exception as exc:                                    # noqa: BLE001 - the loop still starts
+                print(f"srv2 vision worker: start housekeeping - {type(exc).__name__}: {exc}", flush=True)
             while not stop.is_set():
                 try:
+                    VS.kv_set(SEEN_KEY, VS._iso(VS.now_ist()))
                     for sid, res in W.run_once():
-                        print(f"{VS.now_ist():%H:%M:%S} {sid} → {res.get('verdict')} {res.get('error') or ''}")
+                        print(f"{VS.now_ist():%H:%M:%S} {sid} → {res.get('verdict')} {res.get('error') or ''}", flush=True)
                 except Exception as exc:                                # noqa: BLE001 - systemd restarts Trade's worker; here the loop goes on
-                    print(f"srv2 vision worker: {type(exc).__name__}: {exc}")
+                    print(f"srv2 vision worker: {type(exc).__name__}: {exc}", flush=True)
                 if once:
                     break
                 stop.wait(poll)
     except ProcessLockHeld:
-        print("⏭️ vision worker आधीच चालू आहे")
+        print("⏭️ vision worker आधीच चालू आहे", flush=True)
 
 
 def telegram_service(stop, once=False, poll_timeout=50):
