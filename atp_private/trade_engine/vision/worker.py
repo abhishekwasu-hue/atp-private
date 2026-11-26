@@ -1075,7 +1075,7 @@ def process_row(row, fetch_fn=default_fetch, client_factory=SA.make_client, send
         s, g = VC.load(row["bot"], path), VC.load("_global", path)
         model = VC.env_model("signal")
         wait, sb = bar_wait(row, s)
-        if wait and wait_for_bar:
+        if wait and wait_for_bar and not VS.is_test(row):              # ATP owner 26 Nov: a 🧪 TEST card (never a position) does not wait
             VS.requeue(sid, path)                                       # bar बंद झाल्यावर पुन्हा (worker चा 5 s loop; events / print नाही)
             return {"verdict": None, "deferred": True, "bar_end": sb["end"]}
         if wait_for_bar and s.get("vision_wait_for_bar_close", True) and BAR_WAIT and pd.Timestamp(sb["end_ts"]) > pd.Timestamp(CH.to_ist_naive(row["signal_ts"])):
