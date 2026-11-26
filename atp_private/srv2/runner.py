@@ -23,6 +23,7 @@ Telegram long-poll never delays the exit monitor - ADR-0004).
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -244,6 +245,8 @@ def telegram_service(stop, once=False, poll_timeout=50):
             offset = int(VS.kv_get("tg_offset") or 0)
             while not stop.is_set():
                 try:
+                    for u in drain_inbox():                             # ATP owner 26 Nov: the presses ATP's webhook received
+                        handle_update(u)
                     offset = TB.poll_once(offset, timeout=poll_timeout)
                 except Exception as exc:                                # noqa: BLE001 - systemd restarts Trade's service; here the loop goes on
                     print(f"srv2 telegram: {type(exc).__name__}: {exc}")
@@ -254,6 +257,70 @@ def telegram_service(stop, once=False, poll_timeout=50):
     except ProcessLockHeld:
         print("⏭️ vision telegram service आधीच चालू आहे")
     return 0
+
+
+# --- ATP owner 26 Nov: the bot's updates that reach ATP's Telegram webhook --------------------------------------------------------------
+# With ATP's Telegram inbound on, the organisation's bot has ATP's webhook set, and Telegram then delivers every update there: the
+# service's getUpdates gets nothing (the ✅ on a card read "This button is not valid for this organisation"). ATP's webhook hands the bot's
+# own updates (callback data "v1|...") to `enqueue_update`; the Telegram service drains them each round and handles each one as
+# telegram_bot.poll_once does - in the worker, so a ✅ entry runs where the card was made.
+INBOX_TABLE = "srv2_tg_inbox"
+
+
+def _light():
+    from atp_private import adapters
+    adapters.install()
+    host.install()
+
+
+def _inbox(c):
+    c.execute(f"CREATE TABLE IF NOT EXISTS {INBOX_TABLE} (id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, at TEXT)")
+
+
+def enqueue_update(update, path=None):
+    """One Telegram update (dict) for the bot's Telegram service, from ATP's webhook process. Returns True when stored."""
+    _light()
+    from atp_private.trade_engine.vision import store as VS
+    with VS.connect(path) as c:
+        _inbox(c)
+        c.execute(f"INSERT INTO {INBOX_TABLE} (body, at) VALUES (?, ?)", (json.dumps(update), VS._iso(VS.now_ist())))  # nosec B608
+    return True
+
+
+def drain_inbox(path=None, limit=20):
+    """The waiting updates, oldest first, removed as they are read (each handled once)."""
+    from atp_private.trade_engine.vision import store as VS
+    out = []
+    with VS.connect(path) as c:
+        _inbox(c)
+        for rid, body in c.execute(f"SELECT id, body FROM {INBOX_TABLE} ORDER BY id LIMIT ?", (limit,)).fetchall():  # nosec B608
+            if c.execute(f"DELETE FROM {INBOX_TABLE} WHERE id=?", (rid,)).rowcount == 1:                          # nosec B608
+                try:
+                    out.append(json.loads(body))
+                except ValueError:
+                    print(f"srv2 telegram: unreadable forwarded update {rid}", flush=True)
+    return out
+
+
+def handle_update(u, path=None):
+    """telegram_bot.poll_once's body for one update (Trade L280-293), verbatim apart from the imports."""
+    from atp_private.trade_engine.vision import approval as AP
+    from atp_private.trade_engine.vision import telegram_bot as TB
+    from atp_private.trade_engine.vision import tg as TG
+    try:
+        if "callback_query" in u:
+            TB.handle_callback(u["callback_query"], path)
+        elif "message" in u:
+            m = u["message"]
+            if str(m.get("text", "")).startswith("/"):
+                TB.handle_command(m["text"], m.get("from"), m.get("chat"), path)
+            elif m.get("text") and AP.handle_text(m, TB._authorized, path)[1] not in AP.NOT_MINE:
+                pass
+            elif m.get("reply_to_message"):
+                from atp_private.trade_engine.backtest_review import telegram as RT
+                RT.handle_reply(m, TB._authorized, send=TG.send_text)
+    except Exception as exc:                                             # noqa: BLE001 - one update never stops the service
+        print(f"⚠️ update {u.get('update_id')}: {type(exc).__name__}: {exc}", flush=True)
 
 
 def start_services(vision=True, telegram=True):
