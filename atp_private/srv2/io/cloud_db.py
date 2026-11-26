@@ -286,3 +286,11 @@ for _n in ("get_iv_change_from_average", "get_latest_oi_signal_cloud", "get_late
            "get_previous_day_oi_cloud", "get_recent_oi_snapshots_cloud", "save_oi_snapshot_cloud", "save_strike_oi_snapshot",
            "save_signal_log", "get_market_zones", "get_srv2_state", "save_srv2_state"):
     globals()[_n] = _not_ported(_n)
+
+
+def get_latest_oi_signal_cloud(symbol, trade_date):
+    """cloud_db.get_latest_oi_signal_cloud (L2650): today's latest OI Diff Tracker signal. ATP runs no OI Diff Tracker for this bot, so
+    there is none: None, Trade's own answer when the store has no row (L2655-2656). ATP owner 26 Nov audit: without this function a
+    trade whose settings turn `oi_reversal_exit_enabled` on raised in manage_open_trades before any exit check of that symbol - now
+    the OI reversal exit simply never fires and every other exit (SL, target, EOD, TSL) runs."""
+    return None  # noqa: RET501 - Trade's explicit "no signal" answer

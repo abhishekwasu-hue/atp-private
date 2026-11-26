@@ -302,6 +302,17 @@ def drain_inbox(path=None, limit=20):
     return out
 
 
+def wants_text(uid, path=None):
+    """True while the bot waits for a typed reply from this Telegram user (after ✏️ Modify / 📝 Correct / ❌ "other"): ATP's webhook
+    then hands that user's plain text to the bot instead of answering it itself (ATP owner 26 Nov audit)."""
+    _light()
+    from atp_private.trade_engine.vision import approval as AP
+    try:
+        return AP.state_get(str(uid), path) is not None
+    except Exception:                                                   # noqa: BLE001 - unreadable = ATP answers as before
+        return False
+
+
 def handle_update(u, path=None):
     """telegram_bot.poll_once's body for one update (Trade L280-293), verbatim apart from the imports."""
     from atp_private.trade_engine.vision import approval as AP
