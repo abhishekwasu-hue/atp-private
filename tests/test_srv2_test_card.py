@@ -200,3 +200,20 @@ def test_a_press_from_atps_webhook_reaches_the_bots_telegram_service(monkeypatch
         R.telegram_service(threading.Event(), once=True, poll_timeout=0)
     assert VS.get_signal(g.signal_id)["status"] != "PENDING_HUMAN"            # the press was handled
     assert R.drain_inbox() == []                                              # and taken out of the inbox once
+
+
+def test_audit_the_oi_reversal_exit_never_stops_the_exit_check():
+    """ATP owner 26 Nov audit: oi_analysis.get_latest_oi_signal calls cloud_db.get_latest_oi_signal_cloud, which the stand-in lacked -
+    with `oi_reversal_exit_enabled` on, manage_open_trades raised before any exit check of that symbol. Now: no signal (None)."""
+    from atp_private.trade_engine import oi_analysis as OA
+    assert OA.get_latest_oi_signal("NIFTY") is None
+
+
+def test_audit_the_bot_asks_for_typed_replies_only_while_it_waits_for_one():
+    from atp_private.srv2 import runner as R
+    from atp_private.trade_engine.vision import approval as AP
+    assert R.wants_text(42) is False
+    AP.state_set("42", "modify", "sid1")
+    assert R.wants_text(42) is True and R.wants_text(43) is False
+    AP.state_clear("42")
+    assert R.wants_text(42) is False
