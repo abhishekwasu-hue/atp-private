@@ -176,3 +176,27 @@ def test_with_the_vision_service_not_running_nothing_is_sent(monkeypatch, capsys
         monkeypatch.setattr(TC, "vision_seen", lambda now=None, s=seen: s)
         assert TC.main([], calendar=CAL) == 8
     assert "Vision service is not running" in capsys.readouterr().out
+
+
+def test_a_press_from_atps_webhook_reaches_the_bots_telegram_service(monkeypatch):
+    """ATP owner 26 Nov: the ✅ on a card read "This button is not valid for this organisation" - ATP's webhook gets the bot's updates.
+    ATP hands them to enqueue_update; the Telegram service drains the inbox and handles each with Trade's handle_callback."""
+    import threading
+
+    from atp_private.adapters import trade_config as C
+    from atp_private.srv2 import runner as R
+    from atp_private.trade_engine.vision import decide as VD
+    from atp_private.trade_engine.vision import gate as G
+    from atp_private.trade_engine.vision import store as VS
+    monkeypatch.setenv("TELEGRAM_APPROVER_IDS", "42")
+    monkeypatch.setenv("VISION_CALLBACK_SECRET", "s3cret")
+    host.register(token=lambda: "tok", settings=lambda k, s: {}, send=lambda *a, **k: True)
+    with C.use_calendar(CAL):
+        g = G.entry_gate("srv2_momentum_reversal", "NIFTY", "PAPER", "BEARISH", 26200.0, "Resistance", "15M", pd.Timestamp(VS.now_ist()),
+                         26100.0, 1, 1, tags={"test_only": True, "dry_run": True})
+        VS.transition(g.signal_id, ("QUEUED",), "PENDING_HUMAN", deadline=VS._iso(VS.now_ist() + dt.timedelta(minutes=10)))
+        cq = {"id": "cb1", "from": {"id": 42}, "data": VD.callback_data(g.signal_id, "A"), "message": {"chat": {"id": 42}, "message_id": 7}}
+        assert R.enqueue_update({"update_id": 1, "callback_query": cq}) is True
+        R.telegram_service(threading.Event(), once=True, poll_timeout=0)
+    assert VS.get_signal(g.signal_id)["status"] != "PENDING_HUMAN"            # the press was handled
+    assert R.drain_inbox() == []                                              # and taken out of the inbox once
