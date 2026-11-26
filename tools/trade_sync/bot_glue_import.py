@@ -32,6 +32,10 @@ VISION_MODULES = ("vision/gate.py", "vision/worker.py", "vision/telegram_bot.py"
 VISION_NOTE = ("owner 18 Nov (SRV2 P3): Trade's Vision -> Telegram -> approval path (gate, worker, chart, card, buttons, callbacks, "
                "expiry) copied from the same commit with the same import rewrite; the bot's own Telegram bot and Anthropic key come "
                "from the worker's environment (SRV2_* in ATP's .env)")
+PAPER_CMD_MODULES = ("paper/manual.py", "paper/commands.py", "paper/today_view.py")
+PAPER_CMD_NOTE = ("owner 26 Nov ('Ho, kar'): the Telegram service's ✋ /paper and /status /positions /pause /resume /exit commands and its "
+                  "manual sweep (telegram_bot imports paper.manual / paper.commands; without them every poll logged an ImportError) - copied "
+                  "from the same commit with the same import rewrite")
 MODULES = ("strategy.py", "paper/__init__.py", "paper/engine_entry.py", "paper/bot_hooks.py", "paper/config.py",
            "paper/lots.py", "paper/pause.py", "bots_common/gate_alert.py", "bots_common/error_once.py")
 NOTE = ("owner 18 Nov (SRV2, 15M SRv2 port AS IS): the bot's engine-entry glue copied from the same commit with the same import "
@@ -42,6 +46,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
     ap.add_argument("--dest", required=True)
+    ap.add_argument("--only", help="copy one block only (its key), leaving the other blocks' files as they are")
     a = ap.parse_args(argv)
     src, dest = os.path.abspath(a.src), os.path.abspath(a.dest)
     sys.path.insert(0, src)                                               # the rewrite tools import `scripts.engine_closure` (Trade layout)
@@ -58,7 +63,10 @@ def main(argv=None):
         later = {"preopen": later}
     for key, mods, note in (("srv2_glue", MODULES, NOTE), ("srv2_engine", ENGINE_MODULES, ENGINE_NOTE),
                              ("srv2_runner", RUNNER_MODULES, RUNNER_NOTE),
-                             ("srv2_vision", VISION_MODULES, VISION_NOTE)):
+                             ("srv2_vision", VISION_MODULES, VISION_NOTE),
+                             ("srv2_paper_commands", PAPER_CMD_MODULES, PAPER_CMD_NOTE)):
+        if a.only and key != a.only:
+            continue
         later[key] = {"note": note, "modules": _copy(src, pkg, tops, AIR, mods), "tests": []}
     man["added_later"] = later
     with open(man_p, "w", encoding="utf-8") as f:

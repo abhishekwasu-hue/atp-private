@@ -383,6 +383,15 @@
     "vision_led/situation_map.py"
    ],
    "tests": []
+  },
+  "srv2_paper_commands": {
+   "note": "owner 26 Nov ('Ho, kar'): the Telegram service's ✋ /paper and /status /positions /pause /resume /exit commands and its manual sweep (telegram_bot imports paper.manual / paper.commands; without them every poll logged an ImportError) - copied from the same commit with the same import rewrite",
+   "modules": [
+    "paper/manual.py",
+    "paper/commands.py",
+    "paper/today_view.py"
+   ],
+   "tests": []
   }
  }
 }
