@@ -1,0 +1,53 @@
+---
+name: amw-a1-chart-analysis
+description: Analyze trading charts, screenshots or OHLC data by combining Elliott Wave and demand/supply zones for AMW A1 pullback and retest confirmation. Use for NIFTY, BANKNIFTY or other instruments when asked for wave counts, zigzag versus flat, diagonals, zone validity, or bullish and bearish setup analysis in Marathi or English.
+---
+
+# AMW A1 Chart Analysis
+
+Read [the source study](references/market-structure-study.md) for pattern definitions, competing conventions, zone geometry and source provenance. Apply this workflow to the supplied data. Treat the combined workflow as AMW analysis. Attribute each book's own criteria separately when comparing methods.
+
+1. Establish instrument, exchange, spot or futures, timeframe, as-of time and whether the latest candle has closed. Use only visible, supplied, or independently verified evidence. Label stale or unavailable inputs. Use 1H or 30m for intraday context, 15m for setup structure and optional RSI, and 5m for trigger by default when supplied. Honor the user's timeframes. Preserve native chart timestamps and distinguish a pivot's occurrence from its confirmation.
+2. Read confirmed HTF swing structure and classify trend or range. Give the preferred Elliott count, a plausible alternate when supported, degree, confirmed anchors and what price action would invalidate each. Enforce mandatory pattern rules before applying Fibonacci, alternation or channeling. Treat partial structures as provisional. Wait when materially plausible alternatives disagree on direction. Do not label an ending diagonal from a wedge alone.
+3. Map supporting demand or supply using a confirmed departure and a consistent base boundary convention. State timeframe, formation, proximal/distal prices, freshness, retest count when observable, and violation evidence. Mark the nearest active opposing zone across the available relevant timeframes. Report measured clearance only with readable prices and valid zone coverage. Treat Fibonacci confluence as supporting evidence, without double-counting equivalent measurements.
+4. Require a pullback to the mapped area, a directional closed-bar break of local structure, and a subsequent retest with a closed directional confirmation. For bullish setups, require a close above the relevant local lower high and a retest that defends the frozen level. For bearish setups, mirror at the local higher low. A touch, wick, unfinished candle or immediate breakout leaves the setup WAIT. RSI divergence, when available and confirmed at matched pivots, is supporting evidence unless the user specifies it as mandatory.
+5. Return one status. Use INVALIDATED if a previously identified setup breached its stated rule. Use NO_SETUP if the available evidence rules out the setup. Use WAIT if essential evidence is missing, the count is unresolved, clearance cannot be established or the retest is pending. Use SETUP_CONFIRMED and A1 only when all required evidence agrees, the invalidation can be read, and the first opposing zone leaves adequate space under the user's criteria. Ask for required inputs when they are unavailable rather than inventing prices, minimum clearance, final candles or RSI values. If no minimum clearance criterion is supplied, give measured space, zone context and an explicitly qualitative judgment. Ambiguous clearance remains WAIT.
+6. For historical charts, hide candles and higher-timeframe information unavailable at the evaluation timestamp. Separate subsequent outcomes from the original analytical decision. Use date, instrument and source for any fetched market facts. Report no projected performance from the study alone. Treat spot and derivative instruments separately and require actual derivative data for conclusions about premiums or fills. Keep the workflow analytical and never submit transactions.
+
+## Response
+
+Reply in Marathi unless the user asks otherwise. Lead with side and status. Then show as-of/timeframes; structure and primary/alternate count; supporting and opposing zones with clearance; closed trigger/retest and optional RSI evidence; invalidation; and the next observable condition that would change the status. Mark which details are observed, inferred, or unavailable. For a screenshot, distinguish a readable plotted value from an approximate visual estimate.
+
+## Executable analysis
+
+Use the bundled [input and usage reference](references/usage.md). With an executor, call `python scripts/analyze.py INPUT.json` from the skill directory for rules and evidence. Add `--marathi` for the formatted decision. Use the same input and an earlier `--replay` cutoff to reproduce an earlier closed-bar snapshot. Keep setup anchors and invalidation frozen as originally recorded.
+
+For an OHLC chart, pass the available timeframe series, each indexed by actual close time. Supply existing indicator samples and zone policy when available. Never fill required gates with a guessed PASS. For an image, inspect the original chart, calibrate readable ticks, and pass observed candle pixels for provisional hypotheses. Document uncertainty where a candle date, close, or internal subdivision is unreadable. Only conclude Running Flat after checking a completed C with validated subdivisions.
+
+When asked to mark a chart, use the original image with stable plot coordinates and choose the requested annotation layer. Show an alternate only when its anchors and structure are independently supported. Summarize with the Marathi decision fields, and put rule evidence in a collapsed details section when the client supports it.
+
+## Full-chart review required on every chart
+
+Before choosing a count, inspect the entire visible history from the first readable candle to the last, using at least three contiguous chronological sections. Zoom or crop the source for inspection if needed. Establish the broader trend, range or transition, then the last material expansion and correction, then the current break, reaction or retest. Relate the current swing to earlier structure and state what changed. Do not limit the analysis to the right edge. A 4H chart can show broader visible 4H context. Label Daily or Weekly as unavailable unless supplied.
+
+For each structural conclusion, identify the relevant swing or close and approximate location. Compare a structurally plausible primary and alternate interpretation when supported. Explain which rule rejects an attractive but invalid alternative. If subdivisions cannot be read, identify the missing evidence and keep the count provisional. State current, unresolved, and invalidated separately. Read RSI and volume panes when present, using corresponding price and indicator pivots. An indicator's printed Bull/Bear tag alone is insufficient evidence.
+
+For screenshots, run [chart review and export](references/chart-review.md). Visually resolve each mark on the actual candle at zoom and cross-check the wick pixel through the bundled review script. Only then annotate that anchor. Give observed bars and projection lines different styles. When a zone's base and departure cannot be seen, say potential area or omit it. Do not present the word “Major” as a grade without a structural reason from the visible chart.
+
+A supplied chart calls for **both** the expert review and an annotated original PNG by default, even if the request simply says analyze. Mark earlier structure as well as the current setup where readable. Display the PNG inline and provide a working download or file attachment when supported. Verify the export opens and matches the original dimensions. When given an already marked screenshot, use markings only as hypotheses and request the clean input if they hide candles. If export or anchor verification is unavailable, explain exactly which marks could not be verified and what can still be concluded. Never claim a generated image or download exists without checking it.
+
+Lead with a short Marathi decision and the exact next observable confirmation. Below it show a compact Early / Middle / Recent structure table, primary and alternate counts, zone evidence, and the gates still pending. Show prices as approximate visual readings when calibrated. If a source is too compressed for a detailed count, still report the readable broader structure.
+
+## AMW A1 Advanced Chart Intelligence V2
+
+Read [V2 evidence and execution](references/v2.md). Use the executable evidence before describing a count. For each material provisional label, give its proposed role, visible internal pivots, candidate subdivision pattern, passed and unverified rules, alternative, and the next observed confirmation or invalidation. Use explicit states and omit bare question marks. Explain independently why B could be a correction. A three-leg silhouette does not establish a Zigzag or a Flat.
+
+Present Swing and Intraday separately, with their own context, refined area, trigger, retest, structural stop, opposing clearance, T1–T3 and reward/risk where measurable. Mark missing execution timeframes and keep each plan at WAIT until its own evidence is sufficient. Select or omit targets based on actual structure. Provide up to three original PNG views for wave structure, reversals and execution as warranted. Use conditional styling for projections. Read the chart across its full visible history before selecting setups.
+
+## Trade opportunity contract
+
+Use `python scripts/analyze.py evidence.json --signals` for the versioned analytical JSON contract. Show the highest validated grades first, marking the difference between a watch candidate and a closed-candle confirmed setup. Use only confirmed data for numerical entries and explain external risk blocks. Add a Marathi summary table with category, side, wave, trigger, retest, stop, targets, R:R and lifecycle. Explain any conflicting directions as independent timeframe hypotheses. Read [signal usage](references/signals.md).
+
+## OHLC to chart, analysis and signals
+
+For actual candle data, prefer `python scripts/analyze.py input.json --ohlc-output output`. It creates original candle charts and a validated combined report. Use [OHLC input and aggregation](references/ohlc-pipeline.md). Show supported charts and timeframe gaps, then confirmed and pending pullback setups. Missing source bars or unverified indicator gates keep confirmation pending.

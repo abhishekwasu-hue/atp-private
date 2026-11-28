@@ -1,0 +1,20 @@
+{
+  "interface": {
+    "defaultPrompt": "दिलेल्या चार्टचे AMW A1 पद्धतीने विश्लेषण करा आणि मराठीत निर्णय द्या.",
+    "developerName": "Abhishek Wasu",
+    "displayName": "AMW A1 Advanced Chart & Trade Intelligence V2",
+    "shortDescription": "Elliott Wave and A1 charts",
+    "longDescription": "Analyze supplied charts or OHLC with Elliott Wave rules, Demand–Supply zones and Marathi AMW A1 pullback commentary.",
+    "category": "Other",
+    "capabilities": []
+  },
+  "name": "amw-a1-chart-analysis",
+  "version": "0.4.0",
+  "description": "Analyze supplied charts or OHLC with Elliott Wave rules, Demand–Supply zones and Marathi AMW A1 pullback commentary.",
+  "author": {
+    "name": "Abhishek Wasu",
+    "email": "abhishek.wasu@gmail.com"
+  },
+  "keywords": [],
+  "skills": "./skills"
+}
