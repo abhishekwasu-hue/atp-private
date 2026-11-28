@@ -101,13 +101,20 @@ def trade_plan(setup, status, entry, zones, opposing_zone):
     stop = zone["low"] if side==1 else zone["high"]
     result = {"side":side,"status":status,"entry":entry,"trigger":setup["level"],
               "retest":setup["level"],"structural_stop":stop,"targets":[]}
-    if entry is None or side*(entry-stop)<=0:
+    # A conditional scenario uses the frozen retest level as a reference and
+    # never changes the actual entry field or exports an execution-ready signal.
+    reference = entry if entry is not None else setup["level"]
+    if side*(reference-stop)<=0 or status in ("INVALIDATED","NO_SETUP"):
         return result
-    risk = side*(entry-stop)
-    barriers = sorted({z.proximal for _,z in zones if z.side==-side and side*(z.proximal-entry)>0},
+    risk = side*(reference-stop)
+    barriers = sorted({z.proximal for _,z in zones if z.side==-side and side*(z.proximal-reference)>0},
                       key=lambda level:side*level)
-    if opposing_zone and side*((opposing_zone["low"] if side==1 else opposing_zone["high"])-entry)<=0:
+    if opposing_zone and side*((opposing_zone["low"] if side==1 else opposing_zone["high"])-reference)<=0:
         return result
-    result["targets"] = [{"price":level,"reward_risk":side*(level-entry)/risk}
-                         for level in barriers[:3]]
+    values = [{"price":level,"reward_risk":side*(level-reference)/risk} for level in barriers[:3]]
+    if entry is None:
+        result["conditional"] = {"reference":reference,"risk_points":risk,"targets":values,
+                                 "expiry":setup.get("expires_at"),"execution_eligible":False}
+    else:
+        result["targets"] = values
     return result

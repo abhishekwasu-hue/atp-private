@@ -98,7 +98,7 @@ def to_signal(dataset, result, name, candidate=None):
     if counter:
         blocking.append("Counter-trend confirmation required")
     return {
-        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.3.0",
+        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.4.7",
         "signal_id":identifier(result.get("instrument"),result.get("exchange"),dataset.get("instrument_type"),
                                name,tf,side,kind,source_at,level,stop,zone),
         "instrument":result.get("instrument"),"exchange":result.get("exchange"),
@@ -119,6 +119,8 @@ def to_signal(dataset, result, name, candidate=None):
         "entry_zone":[zone["low"],zone["high"]] if zone else None,
         "trigger_price":level if plan else None,"reference_level":level,"retest_price":plan["retest"] if plan else None,
         "entry_reference":entry,"stop_loss":stop,"risk_points":risk,"targets":targets,
+        "conditional_plan":plan.get("conditional") if plan else None,
+        "record_type":"TRADE_OPPORTUNITY" if plan else "STRUCTURAL_OBSERVATION",
         "nearest_opposing_zone":result.get("nearest_opposing") if plan else None,
         "opposing_clearance":result.get("clearance") if plan else None,
         "supporting_evidence":{"event_at":source_at,"break_at":evidence.get("trigger_break_at") if plan else None,

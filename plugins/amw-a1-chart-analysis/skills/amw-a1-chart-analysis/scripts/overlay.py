@@ -1,11 +1,33 @@
 """Non-destructive PNG overlays with explicit, independently verified axis anchors."""
 from bisect import bisect_left
 from pathlib import Path
+from math import exp, log
 
 LAYERS = {"Clean Chart","Elliott Wave","Demand–Supply","Market Structure","Fibonacci",
           "RSI Divergence","Trade Setup","Alternate Wave Count","Combined Analysis"}
 COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
           "Alternate Wave Count":"#9153b0","Trade Setup":"#a36708"}
+
+
+def price_mapping(axis, scale="linear"):
+    if len(axis)<3 or any(a>=b or y<=z for (a,y),(b,z) in zip(axis,axis[1:])):
+        raise ValueError("Missing or unreadable price scale")
+    if scale not in ("linear","log") or (scale=="log" and axis[0][0]<=0):
+        raise ValueError("Unsupported price scale")
+    transform, inverse = (log,exp) if scale=="log" else (float,float)
+    low,bottom = axis[0]
+    high,top = axis[-1]
+    span = transform(high)-transform(low)
+
+    def pixel(price):
+        return bottom + (transform(price)-transform(low))*(top-bottom)/span
+
+    def price(y):
+        return inverse(transform(low)+(y-bottom)*span/(top-bottom))
+
+    if any(abs(pixel(p)-y)>1.5 for p,y in axis):
+        raise ValueError(f"Price-axis anchors do not support a {scale} scale")
+    return pixel,price
 
 
 def render(source, destination, spec):
@@ -34,14 +56,7 @@ def render(source, destination, spec):
         raise ValueError("Missing or unreadable axes")
     if not all(x0<=x<=x1 for _,x in xs) or not all(y0<=y<=y1 for _,y in ys):
         raise ValueError("Axis anchors outside plot")
-    low, bottom = ys[0]
-    high, top = ys[-1]
-
-    def price_y(price):
-        return bottom+(price-low)*(top-bottom)/(high-low)
-
-    if any(abs(price_y(p)-y)>1.5 for p,y in ys):
-        raise ValueError("Price-axis anchors do not support a linear scale")
+    price_y,_ = price_mapping(ys,spec.get("scale","linear"))
     times = [t for t,_ in xs]
 
     def coordinates(t, price):
@@ -72,6 +87,8 @@ def render(source, destination, spec):
             used.append(box)
             draw.rounded_rectangle(box,radius=3,fill="#ffffffee")
             draw.text((lx+4,ly+2),message,font=font,fill=color)
+            return
+        if spec.get("omit_crowded_labels"):
             return
         raise ValueError(f"No clear label position for {message!r}; select a narrower layer")
 
@@ -109,25 +126,21 @@ def render(source, destination, spec):
     Image.alpha_composite(base,ink).save(destination)
 
 
-def screenshot_counts(plot, price_axis, candidates):
+def screenshot_counts(plot, price_axis, candidates, scale="linear"):
     """Measure user-identified visible pixels without assigning missing session dates."""
     from dataclasses import asdict
     from waves import validate
 
     x0,y0,x1,y1 = plot
-    if len(price_axis)<3 or any(p>=q or y<=z for (p,y),(q,z) in zip(price_axis,price_axis[1:])):
-        raise ValueError("Missing or unreadable axes")
-    low,bottom = price_axis[0]
-    high,top = price_axis[-1]
-    if not all(y0<=y<=y1 and abs(bottom+(p-low)*(top-bottom)/(high-low)-y)<=1.5
-               for p,y in price_axis):
-        raise ValueError("Price-axis anchors do not support a linear scale")
+    if not all(y0<=y<=y1 for _,y in price_axis):
+        raise ValueError("Axis outside price pane")
+    _,price = price_mapping(price_axis,scale)
     results = []
     for candidate in candidates:
         points = candidate["pixels"]
         if not all(x0<=x<=x1 and y0<=y<=y1 for x,y in points):
             raise ValueError("Candidate anchor outside plot")
-        prices = [low+(bottom-y)*(high-low)/(bottom-top) for _,y in points]
+        prices = [price(y) for _,y in points]
         count = validate(candidate["pattern"],prices,complete=False,
                          times=[x for x,_ in points])
         results.append({**asdict(count),"status":count.status,"pixel_anchors":points,
@@ -170,6 +183,10 @@ def evidence_items(result, timeframe, spec):
             provisional = count["status"]!="PASS"
             for label,anchor in zip(labels,anchors[1:]):
                 add(category,[anchor],label=label+("?" if provisional else ""),provisional=provisional)
+            internal = count.get("internal_waves",[])
+            for leg in internal:
+                for i,(t,p) in enumerate(leg["observed_internal_pivots"][-4:],1):
+                    add(category,[(t,p)],label=f'{leg["label"]}·p{i}',provisional=True)
         for level in result["fibonacci"]:
             # Show a compact selection by default. The JSON evidence carries all ratios.
             if level["ratio"] in (.382,.618,1,1.618):
@@ -182,10 +199,23 @@ def evidence_items(result, timeframe, spec):
     for label,p in structure.get("swings",[])[-4:]:
         point = asdict(p) if is_dataclass(p) else p
         add("Market Structure",[(point["t"],point["price"])],label=label)
-    for area in [a for a in frame.get("zones",[]) if a["active"]][-4:]:
+    for label,p in frame.get("external",{}).get("swings",[])[-2:]:
+        point = asdict(p) if is_dataclass(p) else p
+        add("Market Structure",[(point["t"],point["price"])],label=f"External {label}")
+    for sweep in frame.get("liquidity",{}).get("sweeps",[])[-2:]:
+        add("Market Structure",[(sweep["at"],sweep["extreme"])],label="Wick sweep")
+    for region in result.get("reversal_areas",[]):
+        if region["timeframe"]==timeframe:
+            lo,hi = region["range"]
+            if lo<hi:
+                add("Fibonacci",[(first,lo),(last,hi)],shape="zone",label="Potential reversal")
+    for area in [a for a in frame.get("zones",[]) if a["active"]][-3:]:
         z = area["zone"]
-        add("Demand–Supply",[(max(first,z["confirmed"]),z["low"]),(last,z["high"])],
-            shape="zone",style="Demand" if z["side"]==1 else "Supply",label=z["pattern"])
+        start = max(first,z["confirmed"])
+        add("Demand–Supply",[(start,z["low"]),(last,z["high"])],
+            shape="zone",style="Demand" if z["side"]==1 else "Supply",label=f'{z["pattern"]} {area["state"]}')
+        for boundary,level in zip(("Distal","Proximal"),(z["low"],z["high"]) if z["side"]==1 else (z["high"],z["low"])):
+            add("Demand–Supply",[(start,level),(last,level)],shape="line",label=boundary)
     if timeframe==result["profile"][-1]:
         for key,label in (("support","Pullback zone"),("nearest_opposing","Opposing zone")):
             z = result[key]
@@ -198,6 +228,16 @@ def evidence_items(result, timeframe, spec):
             price = result["invalidation"]
             add("Trade Setup",[(max(first,result["setup_visit"]),price),(last,price)],
                 shape="line",label="Structural invalidation")
+        trade = result.get("trade_plan") or {}
+        if result.get("setup_visit") and trade:
+            start = max(first,result["setup_visit"])
+            if trade.get("trigger") is not None:
+                level = trade["trigger"]
+                add("Trade Setup",[(start,level),(last,level)],shape="line",label="Trigger / retest")
+            for i,target in enumerate(trade.get("targets",[]),1):
+                level = target["price"]
+                add("Trade Setup",[(start,level),(last,level)],shape="line",projected=True,
+                    label=f'T{i} {target["reward_risk"]:.1f}R')
         if result.get("signal_at") and result["entry_price"] is not None:
             add("Trade Setup",[(result["signal_at"],result["entry_price"])],label="A1 confirmed")
     return items

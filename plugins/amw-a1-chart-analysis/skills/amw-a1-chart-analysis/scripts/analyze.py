@@ -284,7 +284,7 @@ def screenshot_analysis(data):
     from overlay import screenshot_counts
 
     screen = data["screenshot"]
-    counts = screenshot_counts(screen["plot"],screen["price_axis"],screen.get("candidates",[]))
+    counts = screenshot_counts(screen["plot"],screen["price_axis"],screen.get("candidates",[]),screen.get("scale","linear"))
     good = [c for c in counts if c["status"]!=Result.FAIL]
     return {"instrument":data.get("instrument"),"exchange":data.get("exchange"),"as_of":data.get("as_of"),
             "profile":tuple(data.get("timeframes",["N/A"])),"screenshot":True,"counts":counts,
@@ -311,12 +311,19 @@ def replay(data, cutoffs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input",type=Path)
+    parser.add_argument("--screenshot-output",type=Path,help="Generate validated screenshot evidence views")
     parser.add_argument("--ohlc-output",type=Path,help="Generate OHLC timeframe charts and analytical signals")
     parser.add_argument("--signals",action="store_true",help="Emit validated analytical signal JSON")
     parser.add_argument("--marathi",action="store_true")
     parser.add_argument("--replay",type=int,nargs="+",help="Evaluate sorted Unix close timestamps")
     args = parser.parse_args()
     data = json.loads(args.input.read_text(encoding="utf8"))
+    if args.screenshot_output:
+        if args.replay or args.ohlc_output:
+            parser.error("Screenshot exports use a single original image")
+        from screenshot_bundle import bundle
+        print(json.dumps(bundle(data,args.screenshot_output),default=asdict,indent=2))
+        return
     if args.ohlc_output:
         if args.replay or "screenshot" in data:
             parser.error("OHLC chart export requires one closed-bar cutoff")

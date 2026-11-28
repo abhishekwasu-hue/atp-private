@@ -51,3 +51,13 @@ Use `python scripts/analyze.py evidence.json --signals` for the versioned analyt
 ## OHLC to chart, analysis and signals
 
 For actual candle data, prefer `python scripts/analyze.py input.json --ohlc-output output`. It creates original candle charts and a validated combined report. Use [OHLC input and aggregation](references/ohlc-pipeline.md). Show supported charts and timeframe gaps, then confirmed and pending pullback setups. Missing source bars or unverified indicator gates keep confirmation pending.
+
+## Evidence views are part of the analysis output
+
+For screenshots, prepare the wick-checked evidence config and call `python scripts/analyze.py config.json --screenshot-output output`. This generates separate Wave, Fibonacci, Structure, Demand–Supply, Intraday and Swing PNGs, plus validated analytical records. Calibrate linear or logarithmic scale from readable ticks before computing approximate levels. List any output layer blocked by input quality. Attach the verified outputs, and explain what is conditional. For OHLC use `--ohlc-output` to emit derived views with the report.
+
+When a readable clean screenshot shows a recognizable base and departure, pass verified `visual_zones` to the screenshot runner so the user can see potential Demand and Supply rectangles. Follow [chart review](references/chart-review.md). Read the [original Elliott Wave source study](references/market-structure-study.md) for mandatory rules, pattern conventions and subdivisions before interpreting wave labels.
+
+For the screenshot output, show the report's conditional Elliott C projection levels and approximate Long/Short references separately for Intraday and Swing. Show visual Demand/Supply zones when the runner verifies the supplied base and departure. For a missing zone say unavailable. Swing references derived from the visible chart are context markers, and do not establish a swing zone or an entry. Show WAIT and the missing timeframes or retest evidence.
+
+For advance planning, use the four explicit Intraday Long/Short and Swing Long/Short records from `advance_plans` and present them in the main Marathi response even at WAIT. Attach the generated Marathi plan and annotated charts. Read primary and independently anchored alternate `wave_projections`, including off-chart levels. Give projected prices and WATCH areas as conditional evidence. Only use source-timeframe references for a screenshot without higher-timeframe evidence.

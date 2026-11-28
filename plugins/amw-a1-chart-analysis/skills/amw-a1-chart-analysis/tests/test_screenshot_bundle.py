@@ -1,0 +1,62 @@
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+
+from overlay import price_mapping, screenshot_counts
+
+
+class ScreenshotViews(unittest.TestCase):
+    def test_log_axis_and_deep_retracement(self):
+        axis = [(1360,330),(1400,217),(1420,162),(1440,107),(1460,53)]
+        pixel, price = price_mapping(axis,"log")
+        self.assertAlmostEqual(price(pixel(1420)),1420)
+        with self.assertRaises(ValueError):
+            price_mapping(axis)
+        marks = [(776,60),(860,240),(900,90),(1124,272)]
+        results = screenshot_counts((10,30,1125,497),axis,[
+            {"pattern":name,"pixels":marks} for name in ("zigzag","flat")
+        ],"log")
+        self.assertEqual(results[0]["status"],"PENDING")
+        self.assertAlmostEqual(results[0]["b_retracement"],.83,places=2)
+        self.assertEqual(results[1]["rules"]["B_retracement"],"FAIL")
+
+
+class VisualTradeReferences(unittest.TestCase):
+    def test_scope_and_missing_zones(self):
+        from screenshot_bundle import visual_trade_levels
+        anchors = [{"label":"early high","pixel":[1,5],"side":"high"},
+                   {"label":"late high","pixel":[4,9],"side":"high"},
+                   {"label":"recent low","pixel":[5,20],"side":"low"}]
+        valid = {a["label"]:a["pixel"] for a in anchors}
+        zones = [{"side":"Supply","price_range":[91,94],"departure_pixel":[4,10]}]
+        levels = visual_trade_levels({"anchors":anchors},valid,lambda y:100-y,{},zones)
+        self.assertEqual(levels["INTRADAY","LONG"]["reference_level"],91)
+        self.assertEqual(levels["SWING","LONG"]["reference_level"],95)
+        self.assertEqual(levels["INTRADAY","SHORT"]["zone"],[91,94])
+        self.assertIsNone(levels["SWING","SHORT"]["zone"])
+        self.assertTrue(all(v["entry"] is None and not v["execution_eligible"] for v in levels.values()))
+
+
+class AdvancePlanEvidence(unittest.TestCase):
+    def test_independent_projections_and_missing_zone(self):
+        from advance_plans import planned_area, projections
+        a = {"pattern":"zigzag","status":"PENDING","anchors":[(1,110),(2,100),(3,106),(4,99)]}
+        b = {"pattern":"zigzag","status":"PENDING","anchors":[(5,120),(6,110),(7,116),(8,114)]}
+        primary=next(x for x in projections(a,"15m",approximate=True) if x["wave_role"]=="C" and x["ratio"]==.618)
+        alt=next(x for x in projections(b,"15m",approximate=True) if x["wave_role"]=="C" and x["ratio"]==.618)
+        self.assertAlmostEqual(primary["price"],99.82)
+        self.assertEqual(primary["state"],"TOUCHED")
+        self.assertEqual(alt["state"],"PENDING")
+        self.assertIsNone(planned_area(None,[primary,alt],"LONG")["range"])
+        z={"price_range":[99,101],"timeframe":"15m"}
+        self.assertEqual(len(planned_area(z,[primary,primary],"LONG")["supporting_projections"]),1)
+
+    def test_lifecycle_retest_order_and_terminal_states(self):
+        from advance_plans import lifecycle
+        events=[(1,"ZONE_TOUCHED"),(2,"CLOSED_BREAK"),(2,"CLOSED_RETEST")]
+        self.assertEqual(lifecycle(events,expires=6,cutoff=3)[0],"WAIT_RETEST")
+        self.assertEqual(lifecycle(events+[(4,"CLOSED_RETEST")],expires=6,cutoff=5)[0],"CONFIRMED")
+        self.assertEqual(lifecycle(events+[(4,"INVALIDATED"),(5,"CLOSED_RETEST")],expires=6,cutoff=5)[0],"INVALIDATED")
+        self.assertEqual(lifecycle(events+[(6,"CLOSED_RETEST")],expires=6,cutoff=6)[0],"EXPIRED")
