@@ -12,6 +12,8 @@
 - Cluster band reference = the count's full price range. `backtest/ew_cluster_calibration.py` calibrates the
   tolerance on book clusters and a BANKNIFTY walk-forward (OPEN_QUESTIONS Q14); no live value is set.
 - Regression: the synthetic impulse (waves 1-4) ranks primary over the flat when `fib_fit_tolerance` is set.
+- Owner decision (1 Dec): `fib_fit_tolerance` = 0.05 and `cluster_tolerance` = 0.08 are the Policy defaults, so the
+  synthetic impulse is primary by default and clusters form; the OHLC settings table lists both with their source.
 
 ## 0.9.1: one wave-count source for A1 (owner follow-up after the overseer check)
 

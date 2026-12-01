@@ -126,7 +126,7 @@ class ClusterBand(unittest.TestCase):
         from ew_engine import cluster_band, price_clusters
         from ew_types import Policy, new_count
         count = new_count("impulse", 1, [(0, 100.0, 0), (5, 200.0, 5)])
-        self.assertIsNone(cluster_band(count, Policy()))                     # unset: no clusters
+        self.assertIsNone(cluster_band(count, Policy(cluster_tolerance=None)))   # unset: no clusters
         self.assertEqual(cluster_band(count, Policy(cluster_tolerance=.03)), 3.0)
         lv = lambda price, a: fib.level("x", "MULTIPLE", 1.0, price, "f", [("P", a)], 1.0, "VG")
         two = [lv(150.0, 1), lv(151.0, 2)]

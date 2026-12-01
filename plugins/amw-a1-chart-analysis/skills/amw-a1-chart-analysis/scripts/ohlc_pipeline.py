@@ -518,6 +518,10 @@ def run(data, output, analyze):
         "structure_model_lookback_bars":{"value":data.get("structure_model_lookback_bars",375),
             "source":"USER" if "structure_model_lookback_bars" in data else "PLUGIN_CONVENTION"},
         "structure_model_expiry_bars":data.get("structure_model_expiry_bars","NOT_SET"),
+        # Owner decision (1 Dec): "fib_fit_tolerance 0.05 ani cluster_tolerance 8% set kar".
+        **{key:{"value":(data.get("ew_policy") or {}).get(key,default),
+                "source":"USER" if key in (data.get("ew_policy") or {}) else "OWNER_DECISION_1_DEC"}
+           for key,default in (("fib_fit_tolerance",.05),("cluster_tolerance",.08))},
     }
     (root/"Advance_Plans_MR.md").write_text(marathi_report(data.get("instrument","OHLC"),
                                                            all_projections,advanced,approximate=False,

@@ -68,7 +68,8 @@ from `external_pivot_width` / `pivot_width` / `internal_wave_pivot_width`), `can
 `equal_tolerance`, `flat_min`, `extension_ratio_fallback`, `steep_wave3_ratio`, `fib_fit_tolerance`,
 `cluster_tolerance`, `trigger_buffer`, `break_semantics` (CLOSED_BAR | INTRABAR), `entry_style`
 (CONSERVATIVE | MODERATE | AGGRESSIVE), `rsi_period`, `enable_macd`, `enable_candles`, `dark_cloud_depth`,
-`bear_control_max`, `bull_control_min`, `control_mid`, `expiry_buffer_bars`. `cluster_tolerance` is a fraction of the
+`bear_control_max`, `bull_control_min`, `control_mid`, `expiry_buffer_bars`. Owner defaults (1 Dec): `fib_fit_tolerance` 0.05 (fraction of the base length) and `cluster_tolerance` 0.08.
+`cluster_tolerance` is a fraction of the
 reference swing (band = tolerance x the count's full price range; a cluster needs at least 3 levels from at least 2 source swings).
 Unset tolerances stay unset (no silent defaults); open items and their defaults are in [OPEN_QUESTIONS](OPEN_QUESTIONS.md).
 
