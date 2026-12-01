@@ -44,7 +44,7 @@ def render(source, destination, spec):
         base = original.convert("RGBA")
     if layer=="Clean Chart":
         base.save(destination)
-        return
+        return []
     x0,y0,x1,y1 = spec["plot"]
     if not (0<=x0<x1<base.width and 0<=y0<y1<base.height):
         raise ValueError("Invalid plot bounds")
@@ -73,6 +73,7 @@ def render(source, destination, spec):
     draw = ImageDraw.Draw(ink)
     font = ImageFont.load_default(size=max(14,base.width//68))
     used = []
+    drawn = []
 
     def label(message, x, y, color):
         for dy in (-18,20,-40,42,-62,64):
@@ -87,6 +88,7 @@ def render(source, destination, spec):
             used.append(box)
             draw.rounded_rectangle(box,radius=3,fill="#ffffffee")
             draw.text((lx+4,ly+2),message,font=font,fill=color)
+            drawn.append(message)
             return
         if spec.get("omit_crowded_labels"):
             return
@@ -124,6 +126,7 @@ def render(source, destination, spec):
         message = " | ".join(sorted(legend))
         label(message,(x0+x1)//2,y0+20,"#334155")
     Image.alpha_composite(base,ink).save(destination)
+    return drawn
 
 
 def screenshot_counts(plot, price_axis, candidates, scale="linear"):

@@ -1,41 +1,226 @@
-"""Produce evidence-constrained annotated views and validated screenshot signals."""
+"""Produce evidence-constrained annotated views and validated screenshot signals.
+
+One recorded anchor set per count feeds the JSON, the Marathi report and the PNGs.
+Screenshot plans always stay at WAIT: a screenshot cannot attest closed-candle
+breaks, retests, zone freshness or other timeframes. Execution stays disabled.
+"""
 from dataclasses import asdict
 import json
 from pathlib import Path
 
-from market import fibonacci
-from advance_plans import projections, planned_area, marathi_report
-from overlay import price_mapping, render, screenshot_counts
+from advance_plans import C_RATIOS, projections, planned_area, marathi_report
+from overlay import price_mapping, render
 from review import review
-from signals import to_signal, validate_signals
+from signals import identifier, to_signal, validate_signals
+from waves import validate
+
+INTRADAY_DEFAULT = {"context":"1H/30m","setup":"15m","execution":"5m"}
+SWING_DEFAULT = {"context":"Daily/4H","setup":None,"execution":"1H"}
+ALIASES = {"DAILY":"1D","D":"1D","WEEKLY":"1W","W":"1W"}
+ROLES = {"zigzag":("Start","A","B","C"),"flat":("Start","A","B","C")}
+SUBDIVISIONS = {"zigzag":"5–3–5","flat":"3–3–5"}
+TRIGGER_RULE = {
+    "LONG":"Pullback into the watch area, then a closed {tf} candle above the local lower high, "
+           "then a LATER bullish {tf} close on the retest of that same level.",
+    "SHORT":"Pullback into the watch area, then a closed {tf} candle below the local higher low, "
+            "then a LATER bearish {tf} close on the retest of that same level.",
+}
+CONFIRMATION_MR = {
+    "LONG":"पात्र watch area मध्ये pullback, स्थानिक lower high वर बंद {tf} break आणि नंतर त्याच पातळीवर bullish {tf} retest close.",
+    "SHORT":"पात्र watch area मध्ये pullback, स्थानिक higher low खाली बंद {tf} break आणि नंतर त्याच पातळीवर bearish {tf} retest close.",
+}
 
 
-def visual_trade_levels(inspected, valid, price, spec, zones):
-    """Return screenshot references. Swing references never imply HTF evidence."""
-    anchors = sorted((a for a in inspected["anchors"] if a["label"] in valid),
-                     key=lambda a:a["pixel"][0])
-    output = {}
-    for category in ("INTRADAY","SWING"):
-        for direction,kind in (("LONG","high"),("SHORT","low")):
-            matches = [a for a in anchors if a["side"]==kind]
-            explicit = spec.get(category.lower()+"_watch",{}).get(direction)
-            selected = next((a for a in matches if a["label"]==explicit),None) if explicit else None
-            if selected is None and matches and explicit is None:
-                selected = (matches[-1] if category=="INTRADAY" else
-                            (min if kind=="high" else max)(matches,key=lambda a:a["pixel"][1]))
-            x,y = selected["pixel"] if selected else (None,None)
-            expected = "Demand" if direction=="LONG" else "Supply"
-            # Visual zones are used for intraday context on this source chart.
-            # A 15m base cannot substantiate a swing zone.
-            candidates = [z for z in zones if z["side"]==expected] if category=="INTRADAY" else []
-            zone = max(candidates,key=lambda z:z["departure_pixel"][0],default=None)
-            output[(category,direction)] = {
-                "anchor_x":x,"reference_level":price(y) if y is not None else None,
-                "zone":zone["price_range"] if zone else None,"status":"WAIT",
-                "scope":"VISIBLE_CHART_ONLY" if category=="SWING" else "INTRADAY_WATCH",
-                "entry":None,"stop":None,"targets":[],"execution_eligible":False,
-            }
+def plan_timeframes(config, category):
+    """Defaults: Intraday 1H/30m -> 15m -> 5m; Swing Daily/4H -> 1H. Explicit overrides win."""
+    default = INTRADAY_DEFAULT if category=="INTRADAY" else SWING_DEFAULT
+    override = config.get(category.lower()+"_timeframes") or {}
+    if set(override)-set(default):
+        raise ValueError(f"Unknown {category.lower()} timeframe role: {sorted(set(override)-set(default))}")
+    merged = {**default,**override}
+    if not merged.get("execution"):
+        raise ValueError(f"{category.title()} plan requires an execution timeframe")
+    return merged
+
+
+def _normal(name):
+    name = name.strip()
+    return ALIASES.get(name.upper(),name)
+
+
+def supplied(name, available):
+    return bool(name) and any(_normal(part) in available for part in name.split("/"))
+
+
+def missing_evidence(tfs, available):
+    missing = []
+    if not supplied(tfs["context"],available):
+        missing.append(f'{tfs["context"]} context')
+    if tfs.get("setup") and not supplied(tfs["setup"],available):
+        missing.append(f'{tfs["setup"]} setup structure')
+    if not supplied(tfs["execution"],available):
+        missing.append(f'{tfs["execution"]} execution evidence')
+    missing.append(f'Closed {tfs["execution"]} OHLC for the break and the later retest')
+    return missing
+
+
+def anchor_record(label, valid, price, displayed):
+    x,y = valid[label]
+    estimate = price(y)
+    if label in displayed:
+        shown = float(displayed[label])
+        return {"label":label,"pixel":[x,y],"price":shown,"screenshot_estimate":estimate,
+                "price_source":"DISPLAYED_LABEL","estimate_difference":shown-estimate}
+    return {"label":label,"pixel":[x,y],"price":estimate,"screenshot_estimate":estimate,
+            "price_source":"SCREENSHOT_ESTIMATE"}
+
+
+def record_count(count_id, hypothesis, pattern, order, valid, price, displayed, invalidation=None):
+    """Validate one count from one recorded anchor set. Returns (count, rejection reason)."""
+    if pattern not in ROLES:
+        raise ValueError("Screenshot counts support zigzag and flat")
+    if len(order)!=4 or len(set(order))!=4:
+        raise ValueError("A screenshot count needs four distinct ordered anchors")
+    unverified = [k for k in order if k not in valid]
+    if unverified:
+        return None,"Anchor not wick-verified: "+", ".join(unverified)
+    xs = [valid[k][0] for k in order]
+    if any(a>=b for a,b in zip(xs,xs[1:])):
+        raise ValueError("Wave anchors must be in chronological (left-to-right) order")
+    anchors = [anchor_record(k,valid,price,displayed) for k in order]
+    prices = [a["price"] for a in anchors]
+    result = validate(pattern,prices,complete=False,times=xs)
+    if invalidation is not None:
+        level,basis = float(invalidation),"SUPPLIED"
+    elif pattern=="zigzag":
+        level,basis = prices[0],"ZIGZAG_ORIGIN (B must not move beyond the origin; rule reference)"
+    else:
+        level,basis = None,"UNAVAILABLE"
+    count = {"count_id":count_id,"hypothesis":hypothesis,"pattern":pattern,
+             "status":result.status.value,"rules":{k:v.value for k,v in result.rules.items()},
+             "b_retracement":result.b_retracement,"roles":list(ROLES[pattern]),"anchor_set":anchors,
+             "anchors":[(a["pixel"][0],a["price"]) for a in anchors],
+             "pixel_anchors":[a["pixel"] for a in anchors],"visual_prices":prices,
+             "subdivisions":{"required":SUBDIVISIONS[pattern],"status":"UNVERIFIED"},
+             "c_completion":"UNVERIFIED","provisional":True,
+             "provisional_reason":(f'{SUBDIVISIONS[pattern]} subdivisions and C completion are not verified on a screenshot'
+                                   +("; Running/Expanded Flat subtype needs a completed C" if pattern=="flat" else "")),
+             # Only a supplied level freezes the count; the zigzag origin is a rule reference.
+             "invalidation":float(invalidation) if invalidation is not None else None,
+             "invalidation_price":level,"invalidation_basis":basis,"current_wave":None}
+    return count,None
+
+
+def chart_references(anchors, valid, price, displayed, definitions, wave_roles, timeframe):
+    """Visible-chart references with an explicit selection rule. Raw labels are shown only when explained."""
+    rows = sorted((a for a in anchors if a["label"] in valid),key=lambda a:a["pixel"][0])
+    rules = []
+    for side,word in (("high","swing high"),("low","swing low")):
+        same = [a for a in rows if a["side"]==side]
+        if not same:
+            continue
+        rules.append((same[-1],f"Latest visible {word} (rightmost wick-verified {side} anchor)"))
+        extreme = (min if side=="high" else max)(same,key=lambda a:a["pixel"][1])
+        rules.append((extreme,f'{"Highest" if side=="high" else "Lowest"} visible {word} (extreme wick-verified {side} anchor)'))
+    output,seen = [],{}
+    for anchor,rule in rules:
+        label = anchor["label"]
+        if label in seen:
+            seen[label]["rule"] += "; "+rule
+            continue
+        record = anchor_record(label,valid,price,displayed)
+        if label in definitions:
+            name = f'{label}: {definitions[label]["formula"]} (evidence: {definitions[label]["evidence"]})'
+        elif label in wave_roles:
+            name = wave_roles[label]
+        else:
+            name = "Visible swing "+anchor["side"]
+        row = {"id":f"R{len(output)+1}","name":name,"rule":rule,"side":anchor["side"],"pixel":record["pixel"],
+               "price":record["price"],"price_source":record["price_source"],"timeframe":timeframe,
+               "use":"Chart reference only: not a trigger, an entry or a Swing level"}
+        seen[label] = row
+        output.append(row)
     return output
+
+
+def assess_zones(spec, rgb, price, timeframe, last_price):
+    """Visible base + departure is required. Broken zones become potential retest areas."""
+    x0,y0,x1,y1 = spec["plot"]
+    palette = spec.get("candle_colors",[])
+    accepted,rejected = [],[]
+    if spec.get("clean_source") is not True:
+        return accepted,[{"zone":z,"reason":"Source is not a clean chart"} for z in spec.get("visual_zones",[])]
+
+    def ink(x,y):
+        return any(sum((a-b)**2 for a,b in zip(rgb.getpixel((x,y)),color))<=28**2 for color in palette)
+
+    for zone in spec.get("visual_zones",[]):
+        left,top,right,bottom = zone["base_pixels"]
+        dx,dy = zone["departure_pixel"]
+        side = zone["side"]
+        if side not in ("Demand","Supply") or not (
+            x0<=left<right<dx<=x1 and y0<=top<bottom<=y1 and y0<=dy<=y1
+            and (dy<top if side=="Demand" else dy>bottom)
+        ):
+            raise ValueError("Visual zone requires an in-pane base and directional departure")
+        columns = sum(any(ink(x,y) for y in range(top,bottom+1)) for x in range(left,right+1))
+        if columns<2:
+            rejected.append({"zone":zone,"reason":"Base candles not visible inside the base box"})
+            continue
+        if not ink(dx,dy):
+            rejected.append({"zone":zone,"reason":"Departure candle not visible at the departure pixel"})
+            continue
+        low,high = price(bottom),price(top)
+        proximal,distal = (high,low) if side=="Demand" else (low,high)
+        broken = last_price is not None and (last_price<low if side=="Demand" else last_price>high)
+        accepted.append({
+            "side":side,"timeframe":timeframe,"price_range":[low,high],"proximal":proximal,"distal":distal,
+            "status":"POTENTIAL_VISUAL_ONLY","verified":False,
+            "state":"BROKEN_BY_LAST_PRICE" if broken else "ACTIVE_POTENTIAL",
+            "role":"POTENTIAL_RETEST_AREA" if broken else side,
+            "role_reversal":"UNVERIFIED" if broken else None,
+            "evidence_quality":"VISUAL: base candles + departure candle ink check; no OHLC, ATR or freshness",
+            "base_pixels":zone["base_pixels"],"departure_pixel":zone["departure_pixel"],
+            "freshness":None,"width_atr":None,"execution_eligible":False})
+    return accepted,rejected
+
+
+def watch_area(direction, zones):
+    """An active same-side zone first; otherwise the opposite broken zone as a potential retest area."""
+    side,opposite = ("Demand","Supply") if direction=="LONG" else ("Supply","Demand")
+    active = [z for z in zones if z["side"]==side and z["state"]=="ACTIVE_POTENTIAL"]
+    retest = [z for z in zones if z["side"]==opposite and z["state"]!="ACTIVE_POTENTIAL"]
+    pick = max(active or retest,key=lambda z:z["departure_pixel"][0],default=None)
+    if pick is None:
+        return None,None
+    kind = f"POTENTIAL_{side.upper()}_ZONE" if pick in active else "POTENTIAL_RETEST_AREA"
+    return {"range":pick["price_range"],"kind":kind,"timeframe":pick["timeframe"],"approximate":True,
+            "source":"VISUAL_ZONE","role_reversal":pick["role_reversal"]},pick
+
+
+def clearance(direction, area, last_price, zones):
+    """Trade clearance needs a planned level/range and a verified opposing zone; else visual distance only."""
+    opposite = "Supply" if direction=="LONG" else "Demand"
+    if area:
+        basis,origin = "WATCH_AREA_EDGE",(max if direction=="LONG" else min)(area["range"])
+    elif last_price is not None:
+        basis,origin = "LAST_PRICE",last_price
+    else:
+        return None,{"status":"PENDING","value":None,"reason":"No planned range or readable last price"}
+    ahead = [z for z in zones if z["side"]==opposite and z["state"]=="ACTIVE_POTENTIAL"
+             and (z["proximal"]>origin if direction=="LONG" else z["proximal"]<origin)]
+    if not ahead:
+        return None,{"status":"PENDING","value":None,"reason":f"No active opposing {opposite} zone visible"}
+    nearest = min(ahead,key=lambda z:abs(z["proximal"]-origin))
+    distance = abs(nearest["proximal"]-origin)
+    if nearest["verified"] and basis!="LAST_PRICE":
+        return None,{"status":"MEASURED","value":distance,"basis":basis,"opposing_level":nearest["proximal"]}
+    visual = {"label":"visual distance","from":basis,"from_price":origin,
+              "to":f'Potential {opposite} proximal ({nearest["timeframe"]}, visual)',
+              "to_price":nearest["proximal"],"points":distance}
+    reason = ("Opposing zone is visual-only (no OHLC freshness)" if not nearest["verified"] else
+              "Only the last price is available; no planned entry range")
+    return visual,{"status":"PENDING","value":None,"reason":reason}
 
 
 def bundle(config, destination):
@@ -45,188 +230,261 @@ def bundle(config, destination):
     destination.mkdir(parents=True,exist_ok=True)
     spec = config["screenshot"]
     source = config["source"]
+    timeframe = config["timeframes"][0]
+    available = {_normal(t) for t in config["timeframes"]}
     inspected = review(source,spec)
     valid = {a["label"]:a["pixel"] for a in inspected["anchors"] if a["status"]=="WICK_PIXEL_MATCH"}
-    pixel,price = price_mapping(spec["price_axis"],spec.get("scale","linear"))
-    candidates = [{"pattern":p,"pixels":[valid[k] for k in spec["wave_order"]]}
-                  for p in ("zigzag","flat") if all(k in valid for k in spec["wave_order"])]
-    results = screenshot_counts(spec["plot"],spec["price_axis"],candidates,spec.get("scale","linear"))
-    preferred = spec.get("preferred_pattern")
-    usable = [c for c in results if c["status"]!="FAIL"]
-    primary = next((c for c in usable if c["pattern"]==preferred),None) or next(iter(usable),None)
-    alternate_order = spec.get("alternate_wave_order",[])
-    alternatives = []
-    if alternate_order and all(k in valid for k in alternate_order):
-        alternate_pixels = [valid[k] for k in alternate_order]
-        if alternate_pixels!=[valid[k] for k in spec["wave_order"] if k in valid]:
-            alternatives = screenshot_counts(spec["plot"],spec["price_axis"],
-                [{"pattern":spec.get("alternate_pattern","zigzag"),"pixels":alternate_pixels}],
-                spec.get("scale","linear"))
-    wave_projections = [dict(level, hypothesis=kind)
-                        for kind,counts in (("PRIMARY",[primary]),("ALTERNATE",alternatives))
-                        for count in counts for level in projections(count,config["timeframes"][0],approximate=True)]
-    points = [(x,price(y)) for x,y in valid.values()]
+    scale = spec.get("scale","linear")
     x0,y0,x1,y1 = spec["plot"]
+    if not all(y0<=y<=y1 for _,y in spec["price_axis"]):
+        raise ValueError("Axis outside price pane")
+    # price_mapping enforces ascending prices with descending pixel Y.
+    pixel,price = price_mapping(spec["price_axis"],scale)
+    displayed = spec.get("displayed_prices",{})
+
+    # --- Elliott Wave: one recorded anchor set per count --------------------
+    counts = []
+    for pattern in ("zigzag","flat"):
+        count,_ = record_count(f"P-{pattern}","PRIMARY",pattern,spec["wave_order"],valid,price,displayed,
+                               spec.get("invalidation"))
+        if count:
+            counts.append(count)
+    usable = [c for c in counts if c["status"]!="FAIL"]
+    primary = (next((c for c in usable if c["pattern"]==spec.get("preferred_pattern")),None)
+               or next(iter(usable),None))
+    alternates,rejected_alternates = [],[]
+    order = spec.get("alternate_wave_order",[])
+    if order:
+        pattern = spec.get("alternate_pattern","zigzag")
+        alt,reason = record_count(f"ALT-{pattern}","ALTERNATE",pattern,order,valid,price,displayed,
+                                  spec.get("alternate_invalidation"))
+        if alt and primary and alt["pixel_anchors"]==primary["pixel_anchors"]:
+            reason = "Shares the primary anchor set; an independent alternate needs its own anchors"
+        elif alt and alt["status"]=="FAIL":
+            reason = "Mandatory rule FAIL: "+", ".join(k for k,v in alt["rules"].items() if v=="FAIL")
+        elif alt and alt["invalidation_price"] is None:
+            reason = "No invalidation level supplied for this alternate"
+        if reason:
+            rejected_alternates.append({"pattern":pattern,"anchors":order,"reason":reason})
+        else:
+            alternates.append(alt)
+    parent = spec.get("parent_context")
+    parent_context = ({"label":parent if isinstance(parent,str) else parent["label"],"status":"CONTEXT_ONLY",
+                       "note":"Parent-degree context. Not an independent count: no anchors, validation or projections."}
+                      if parent else None)
+    selected = [c for c in (primary,*alternates) if c]
+    wave_projections = []
+    for count in selected:
+        for level in projections(count,timeframe,approximate=True):
+            y = pixel(level["price"])
+            wave_projections.append({**level,"hypothesis":count["hypothesis"],"count_id":count["count_id"],
+                                     "anchor_labels":[a["label"] for a in count["anchor_set"]],
+                                     "price_basis":sorted({a["price_source"] for a in count["anchor_set"]}),
+                                     "chart_position":"ON_CHART" if y0<=y<=y1 else "ABOVE_CHART" if y<y0 else "BELOW_CHART"})
+    conditional = [l for l in wave_projections if l["count_id"]==(primary or {}).get("count_id")
+                   and l["wave_role"]=="C" and l["ratio"] in C_RATIOS]
+
+    # --- zones, references, plans --------------------------------------------
+    last_price,last_source = None,None
+    if spec.get("last_price") is not None:
+        last_price,last_source = float(spec["last_price"]),"DISPLAYED_LABEL"
+    elif spec.get("last_price_pixel"):
+        last_price,last_source = price(spec["last_price_pixel"][1]),"SCREENSHOT_ESTIMATE"
+    with Image.open(source) as original:
+        rgb = original.convert("RGB")
+        size = original.size
+    zones,rejected_zones = assess_zones(spec,rgb,price,timeframe,last_price)
+    wave_roles = {}
+    for count in selected:
+        for a,role in zip(count["anchor_set"],count["roles"]):
+            wave_roles.setdefault(a["label"],f'{count["hypothesis"].title()} {count["pattern"]} {role}')
+    references = chart_references(inspected["anchors"],valid,price,displayed,
+                                  spec.get("reference_definitions",{}),wave_roles,timeframe)
+    advance = []
+    for category in ("INTRADAY","SWING"):
+        tfs = plan_timeframes(config,category)
+        for direction in ("LONG","SHORT"):
+            missing = missing_evidence(tfs,available)
+            area,zone = watch_area(direction,zones) if category=="INTRADAY" else (None,None)
+            exec_tf = tfs["execution"]
+            if category=="INTRADAY":
+                if area is None:
+                    missing.append(f'Visible {"Demand" if direction=="LONG" else "Supply"} base and departure')
+                elif area["kind"]=="POTENTIAL_RETEST_AREA":
+                    missing.append("Role reversal of the broken zone (retest + reaction)")
+            visual,trade = clearance(direction,area,last_price,zones) if category=="INTRADAY" else (
+                None,{"status":"PENDING","value":None,"reason":"Swing evidence unavailable on this chart"})
+            missing.append("Trade clearance (planned entry to verified opposing zone)")
+            pivot = "local lower high" if direction=="LONG" else "local higher low"
+            plan = {"category":category,"direction":direction,"status":"WAIT","lifecycle":"WATCH",
+                    "timeframes":tfs,"execution_timeframe":exec_tf,"screenshot_timeframe":timeframe,
+                    "watch_area":area,
+                    "planned_area":planned_area(
+                        {"price_range":area["range"],"timeframe":area["timeframe"]} if area else None,
+                        [p for p in wave_projections if category=="INTRADAY" and p["hypothesis"]=="PRIMARY"
+                         and p["wave_role"]=="C" and (p["anchors"][1][1]<p["anchors"][0][1])==(direction=="LONG")],
+                        direction),
+                    "trigger":None,"trigger_rule":TRIGGER_RULE[direction].format(tf=exec_tf),
+                    "trigger_status":f"Pending: the {exec_tf} {pivot} is not identifiable from a {timeframe} screenshot",
+                    "entry":None,"stop":None,"targets":[],"reward_risk":None,
+                    "reference_level":None,"wave_scenario":primary["pattern"] if primary and category=="INTRADAY" else None,
+                    "wave_timeframe":timeframe if primary and category=="INTRADAY" else None,
+                    "wave_invalidation":None,"zone_invalidation":None,
+                    "visual_distance":visual,"trade_clearance":trade,"clearance":None,"opposing_zone":None,
+                    "missing":missing,"execution_eligible":False,
+                    "confirmation_rule":CONFIRMATION_MR[direction].format(tf=exec_tf)}
+            if category=="SWING":
+                plan["note"] = f"{timeframe} chart references are not Swing levels; see chart_references."
+            advance.append(plan)
+
+    # --- annotated views (drawn only from the records above) ------------------
+    points = [(x,price(y)) for x,y in valid.values()]
     last = max((x for x,_ in points),default=x0)
     x_right = spec["view_right"]
     layers = {}
     wave_marks = []
-    for label,(x,y) in valid.items():
-        wave_marks.append({"layer":"Elliott Wave","points":[(x,price(y))],"label":label,
-                           "provisional":True})
-    if primary:
-        path = [(x,price(y)) for x,y in primary["pixel_anchors"]]
-        wave_marks.append({"layer":"Elliott Wave","points":path,"shape":"line"})
-    layers["Wave"] = ("Elliott Wave",wave_marks,"Wave anchors and provisional structure")
-    fib_marks = []
-    levels = []
-    if primary and len(primary["pixel_anchors"])>=3:
-        first = [(x,price(y)) for x,y in primary["pixel_anchors"][:3]]
-        _,a,b = first
-        levels = [m for m in fibonacci("C projection",*first,timeframe=config["timeframes"][0])
-                  if m["ratio"] in (.618,1,1.618)]
-        for m in levels:
-            if y0<=pixel(m["price"])<=y1:
-                end = last+max(1,(x_right-last)//2) if m["ratio"]==1 else x_right
-                fib_marks.append({"layer":"Fibonacci","shape":"line","projected":True,
-                                  "points":[(b[0],m["price"]),(end,m["price"])],
-                                  "label":f'C {m["ratio"]:g} ~{m["price"]:.1f}'})
-        for mark in fib_marks:
-            if mark.get("label"):
-                # Repeat the projection in the original wave view, in the
-                # available space after the last observed candle.
-                wave_marks.append({**mark,"layer":"Elliott Wave",
-                                   "points":[(last,mark["points"][1][1]),mark["points"][1]]})
-        fib_marks.append({"layer":"Fibonacci","points":[b],"label":f'B retrace ~{primary["b_retracement"]:.0%}'})
-        equality = next(m for m in levels if m["ratio"]==1)
-        if y0<=pixel(equality["price"])<=y1:
-            endpoint = last+max(1,(x_right-last)//2)
-            fib_marks.append({"layer":"Fibonacci","shape":"line","projected":True,
-                              "points":[(b[0],b[1]),(endpoint,equality["price"])]})
+    for count in selected:
+        style = "Elliott Wave" if count["hypothesis"]=="PRIMARY" else "Alternate Wave Count"
+        path = [(a["pixel"][0],a["price"]) for a in count["anchor_set"]]
+        wave_marks.append({"layer":"Elliott Wave","style":style,"points":path,"shape":"line"})
+        for a,role in zip(count["anchor_set"],count["roles"]):
+            tag = role if count["hypothesis"]=="PRIMARY" else "alt "+role
+            wave_marks.append({"layer":"Elliott Wave","style":style,"points":[(a["pixel"][0],a["price"])],
+                               "label":tag if role=="Start" else tag+"?","provisional":True})
+    chart_projection_items = []
+    off_chart = []
     for level in wave_projections:
-        if (level["hypothesis"]=="ALTERNATE" and level["wave_role"]=="C" and
-            level["ratio"]==1 and y0<=pixel(level["price"])<=y1):
+        if level["wave_role"]!="C" or level["ratio"] not in C_RATIOS:
+            continue
+        if level["hypothesis"]=="ALTERNATE" and level["ratio"]!=1:
+            continue
+        prefix = "C" if level["hypothesis"]=="PRIMARY" else "Alt C"
+        text = f'{prefix} {level["ratio"]:g} ~{level["price"]:,.1f}'
+        if level["chart_position"]=="ON_CHART":
+            chart_projection_items.append({"layer":"Fibonacci","shape":"line","projected":True,
+                "style":"Elliott Wave" if level["hypothesis"]=="PRIMARY" else "Alternate Wave Count",
+                "points":[(level["anchors"][2][0],level["price"]),(x_right,level["price"])],"label":text,
+                "_key":(level["count_id"],level["ratio"])})
+        else:
+            off_chart.append((level,text+(" (off-chart, above)" if level["chart_position"]=="ABOVE_CHART" else " (off-chart, below)")))
+    fib_marks = list(chart_projection_items)
+    for i,(level,text) in enumerate(off_chart):
+        edge = y0+40+22*i if level["chart_position"]=="ABOVE_CHART" else y1-12-22*i
+        fib_marks.append({"layer":"Fibonacci","points":[(x_right,price(edge))],"label":text,"projected":True,
+                          "provisional":True,"_key":(level["count_id"],level["ratio"])})
+    if primary:
+        b = primary["anchor_set"][2]
+        equality = next((l for l in wave_projections if l["count_id"]==primary["count_id"]
+                         and l["wave_role"]=="C" and l["ratio"]==1 and l["chart_position"]=="ON_CHART"),None)
+        if equality:
+            # Conditional C=A path from the recorded B anchor (projection styling).
             fib_marks.append({"layer":"Fibonacci","shape":"line","projected":True,
-                              "points":[(last,level["price"]),(x_right,level["price"])],
-                              "label":f'Alt C 1 ~{level["price"]:.1f}'})
-    layers["Fibonacci"] = ("Fibonacci",fib_marks,"Conditional price projections | no verified PRZ")
-    structure = [{"layer":"Market Structure","points":[(x,price(y))],"label":label}
-                 for label,(x,y) in valid.items() if label in spec.get("structure_labels",[])]
-    layers["Structure"] = ("Market Structure",structure,"Visible swings | closed BOS/MSS unverified")
-    visual_zones = []
-    marks = []
-    with Image.open(source) as original:
-        rgb = original.convert("RGB")
-        palette = spec.get("candle_colors",[])
-        if spec.get("clean_source") is True:
-            for zone in spec.get("visual_zones",[]):
-                left,top,right,bottom = zone["base_pixels"]
-                dx,dy = zone["departure_pixel"]
-                side = zone["side"]
-                if side not in ("Demand","Supply") or not (
-                    x0<=left<right<dx<=x1 and y0<=top<bottom<=y1 and y0<=dy<=y1
-                    and (dy<top if side=="Demand" else dy>bottom)
-                ):
-                    raise ValueError("Visual zone requires an in-pane base and directional departure")
-                def candle_ink(x,y):
-                    return any(sum((a-b)**2 for a,b in zip(rgb.getpixel((x,y)),ink))<=28**2
-                               for ink in palette)
-                columns = sum(any(candle_ink(x,y) for y in range(top,bottom+1))
-                              for x in range(left,right+1))
-                if columns<2 or not candle_ink(dx,dy):
-                    continue
-                visual_zones.append({"side":side,"price_range":[price(bottom),price(top)],
-                                     "status":"POTENTIAL_VISUAL_ONLY","base_pixels":zone["base_pixels"],
-                                     "departure_pixel":zone["departure_pixel"],
-                                     "freshness":None,"width_atr":None,"execution_eligible":False})
-                marks.append({"layer":"Demand–Supply","shape":"zone","style":side,
-                              "points":[(left,price(bottom)),(x_right,price(top))],
-                              "label":f"Potential {side} | visual"})
-    caption = "Visual areas only | zone confirmation needs OHLC" if marks else "Zone precision blocked: base OHLC and ATR missing"
-    layers["Demand_Supply"] = ("Demand–Supply",marks,caption)
-    trade_levels = visual_trade_levels(inspected,valid,price,spec,visual_zones)
-    advance = []
-    for (category,direction), ref in trade_levels.items():
-        side = "Demand" if direction=="LONG" else "Supply"
-        intraday = category=="INTRADAY"
-        zones = [dict(z,timeframe=config["timeframes"][0]) for z in visual_zones
-                 if intraday and z["side"]==side and z["price_range"]==ref["zone"]]
-        missing = ["1H/30m context","5m closed candles"] if intraday else ["Daily/4H context","1H closed candles"]
-        if not zones:
-            missing.append("Verified "+side+" base")
-        missing.extend(("Frozen execution trigger","Opposing clearance"))
-        plan = {**ref,"category":category,"direction":direction,
-                "lifecycle":"WATCH","wave_scenario":primary["pattern"] if primary and intraday else None,
-                "wave_timeframe":config["timeframes"][0] if primary and intraday else None,
-                "planned_area":planned_area(next(iter(zones),None),
-                    [p for p in wave_projections if intraday and p["wave_role"]=="C" and
-                     ((p["anchors"][1][1]<p["anchors"][0][1])==(direction=="LONG"))],direction),
-                "trigger":None,"wave_invalidation":None,
-                "zone_invalidation":(zones[0]["price_range"][0 if direction=="LONG" else 1] if zones else None),
-                "opposing_zone":None,"clearance":None,"reward_risk":None,
-                "missing":missing,"confirmation_rule":("पात्र zone मध्ये pullback झाल्यावर स्थानिक lower high वर बंद break आणि त्याच पातळीवर नंतरची bullish retest close."
-                    if direction=="LONG" else "पात्र zone मध्ये pullback झाल्यावर स्थानिक higher low खाली बंद break आणि त्याच पातळीवर नंतरची bearish retest close.")}
-        advance.append(plan)
-    for category,caption in (("INTRADAY","ID WAIT | 5m retest required"),
-                             ("SWING","SW WAIT | visible references, HTF unverified")):
-        items = list(marks) if category=="INTRADAY" else []
-        items = [{**item,"layer":"Trade Setup"} for item in items]
-        for direction,short in (("LONG","L"),("SHORT","S")):
-            level = trade_levels[(category,direction)]
-            ref = level["reference_level"]
-            if ref is not None:
-                items.append({"layer":"Trade Setup","shape":"line","projected":True,
-                              "points":[(level["anchor_x"],ref),(x_right,ref)],
-                              "label":f"{short} ref ~{ref:,.1f}"})
-        layers[category.title()] = ("Trade Setup",items,caption)
+                              "points":[(b["pixel"][0],b["price"]),(last+max(1,(x_right-last)//2),equality["price"])]})
+        fib_marks.append({"layer":"Fibonacci","points":[(b["pixel"][0],b["price"])],
+                          "label":f'B retrace ~{primary["b_retracement"]:.0%}'})
+    wave_marks.extend({**m,"layer":"Elliott Wave"} for m in chart_projection_items)
+    layers["Wave"] = ("Elliott Wave",wave_marks,"Provisional counts | subdivisions unverified")
+    layers["Fibonacci"] = ("Fibonacci",fib_marks,"C projections from the recorded anchors | conditional")
+    structure = []
+    for label in spec.get("structure_labels",[]):
+        if label not in valid:
+            continue
+        side = next(a["side"] for a in inspected["anchors"] if a["label"]==label)
+        known = label in spec.get("reference_definitions",{}) or label in wave_roles
+        text = (wave_roles.get(label) or label) if known else f"swing {side}"
+        structure.append({"layer":"Market Structure","points":[(valid[label][0],price(valid[label][1]))],"label":text})
+    for ref in references:
+        structure.append({"layer":"Market Structure","shape":"line","projected":True,
+                          "points":[(ref["pixel"][0],ref["price"]),(x_right,ref["price"])],
+                          "label":f'{ref["id"]} {timeframe} ref ~{ref["price"]:,.1f}'})
+    layers["Structure"] = ("Market Structure",structure,f"{timeframe} references only | closed BOS/MSS unverified")
+    zone_marks = []
+    for z in zones:
+        broken = z["state"]!="ACTIVE_POTENTIAL"
+        zone_marks.append({"layer":"Demand–Supply","shape":"zone","style":z["side"],
+                           "points":[(z["base_pixels"][0],z["price_range"][0]),(x_right,z["price_range"][1])],
+                           "label":(f'Potential retest area (broken {z["side"]})' if broken else f'Potential {z["side"]} | visual')})
+    layers["Demand_Supply"] = ("Demand–Supply",zone_marks,
+                               "Visual areas only | zone confirmation needs OHLC" if zone_marks else
+                               "No visible base + departure: zones unavailable")
+    for category,caption in (("INTRADAY","Intraday WAIT | {tf} closed break + later retest required"),
+                             ("SWING","Swing WAIT | {ctx} context + {tf} execution missing")):
+        items = []
+        for plan in advance:
+            if plan["category"]!=category or not plan["watch_area"]:
+                continue
+            lo,hi = plan["watch_area"]["range"]
+            tag = "Buy" if plan["direction"]=="LONG" else "Sell"
+            kind = "retest area" if plan["watch_area"]["kind"]=="POTENTIAL_RETEST_AREA" else "watch area"
+            items.append({"layer":"Trade Setup","shape":"zone","style":"Demand" if plan["direction"]=="LONG" else "Supply",
+                          "points":[(last,lo),(x_right,hi)],"label":f"{tag} {kind} ~{lo:,.0f}-{hi:,.0f}"})
+        tfs = plan_timeframes(config,category)
+        layers[category.title()] = ("Trade Setup",items,caption.format(tf=tfs["execution"],ctx=tfs["context"]))
     xs = sorted({x0,x1,x_right,last,*(x for x,_ in points),
                  *(t for _,items,_ in layers.values() for item in items for t,_ in item["points"])})
     plot = [x0,y0,max(x1,x_right),y1]
-    files = {}
+    files,drawn = {},{}
     for name,(layer,items,description) in layers.items():
-        # Put the evidence-state caption in a clear strip above the plotted swings.
         heading = {"layer":layer,"points":[(x0,price(y0+14))],"label":description}
         path = destination / f'{config["file_prefix"]}_{name}.png'
-        render(source,path,{"plot":plot,"time_axis":[(x,x) for x in xs],
-                            "price_axis":spec["price_axis"],"scale":spec.get("scale","linear"),
-                            "layer":layer,"items":[heading,*items],"omit_crowded_labels":True})
+        labels = render(source,path,{"plot":plot,"time_axis":[(x,x) for x in xs],
+                                     "price_axis":spec["price_axis"],"scale":scale,"layer":layer,
+                                     "items":[heading,*({k:v for k,v in i.items() if k!="_key"} for i in items)],
+                                     "omit_crowded_labels":True})
         with Image.open(source) as a,Image.open(path) as b:
             b.load()
             if a.size!=b.size:
                 raise ValueError("Export dimensions changed")
         files[name] = path.name
+        drawn[name] = labels
+    # Cross-check: every C level that the chart shows came from the same recorded anchor set.
+    chart_levels = []
+    for item in fib_marks:
+        if "_key" in item:
+            count_id,ratio = item["_key"]
+            level = next(l for l in wave_projections if l["count_id"]==count_id and l["ratio"]==ratio and l["wave_role"]=="C")
+            chart_levels.append({"count_id":count_id,"ratio":ratio,"price":level["price"],
+                                 "chart_position":level["chart_position"],"label":item["label"],
+                                 "drawn":item["label"] in drawn["Fibonacci"]})
+
+    # --- validated signals ----------------------------------------------------
     signals = []
-    for category, profile in (("INTRADAY",("1H","15m","5m")),("SWING",("1W","1D","4H","1H"))):
+    for category in ("INTRADAY","SWING"):
+        tfs = plan_timeframes(config,category)
+        profile = tuple(t for t in (tfs["context"],tfs.get("setup"),tfs["execution"]) if t)
         result = {"instrument":config["instrument"],"exchange":config.get("exchange"),
-                  "profile":profile,"as_of":None,"screenshot":True,"primary":primary,"bias":"NEUTRAL"}
-        for direction,side in (("LONG",1),("SHORT",-1)):
-            level = trade_levels[(category,direction)]
-            reference = level["reference_level"]
-            if reference is not None:
-                signal = to_signal({},result,category,("VISUAL_STRUCTURE_WATCH",side,None,reference))
-            else:
-                signal = to_signal({},result,category)
-                from signals import identifier
-                signal["signal_id"] = identifier(signal["signal_id"],direction)
-                signal["direction"] = direction
-            signal["assessment"] = (
-                "BLOCKED_HTF_CONTEXT" if category=="SWING" else
-                "CONDITIONAL_WATCH" if level["zone"] is not None and reference is not None else
-                "BLOCKED_NO_SETUP_EVIDENCE")
-            signal["reference_quality"] = "APPROXIMATE_SCREENSHOT" if reference is not None else None
-            signal["conditional_plan"] = next(p for p in advance if p["category"]==category and p["direction"]==direction)
+                  "profile":profile,"as_of":None,"screenshot":True,"primary":primary,
+                  "alternate":alternates[0] if alternates else None,"bias":"NEUTRAL"}
+        for direction in ("LONG","SHORT"):
+            plan = next(p for p in advance if p["category"]==category and p["direction"]==direction)
+            signal = to_signal({},result,category)
+            signal["signal_id"] = identifier(signal["signal_id"],direction)
+            signal["direction"] = direction
+            signal["timeframes"] = {"context":[tfs["context"]],"setup":tfs.get("setup"),"execution":tfs["execution"]}
+            signal["assessment"] = ("BLOCKED_HTF_CONTEXT" if category=="SWING" else
+                                    "CONDITIONAL_WATCH" if plan["watch_area"] else "BLOCKED_NO_SETUP_EVIDENCE")
+            signal["reference_quality"] = None
+            signal["conditional_plan"] = plan
             signal["blocking_reasons"].append("Closed OHLC, tested zones and execution levels unavailable")
             signals.append(signal)
-    output = {"instrument":config["instrument"],"timeframe":config["timeframes"][0],
-              "coverage":spec["sections"],"anchors":inspected["anchors"],"counts":results,
-              "wave_limitations":spec.get("wave_limitations",{}),
-              "visual_zones":visual_zones,"conditional_projections":levels,
+    output = {"instrument":config["instrument"],"timeframe":timeframe,"image_size":list(size),
+              "price_calibration":{"scale":scale,"price_axis":spec["price_axis"],
+                                   "rule":"ascending price with descending pixel Y"},
+              "coverage":spec["sections"],"anchors":inspected["anchors"],"counts":counts,
+              "wave_limitations":spec.get("wave_limitations",{}),"parent_context":parent_context,
+              "visual_zones":zones,"rejected_zones":rejected_zones,
+              "last_price":{"price":last_price,"source":last_source},
+              "conditional_projections":conditional,
               "primary_hypothesis":primary["pattern"] if primary else None,
-              "alternate_counts":alternatives,"wave_projections":wave_projections,"advance_plans":advance,
-              "trade_levels":[{"category":category,"direction":direction,**level}
-                              for (category,direction),level in trade_levels.items()],"views":files,"signals":validate_signals(signals)}
+              "primary_count":primary,"alternate_counts":alternates,"rejected_alternates":rejected_alternates,
+              "wave_projections":wave_projections,"chart_levels":chart_levels,"advance_plans":advance,
+              "chart_references":references,"views":files,"drawn_labels":drawn,"execution_enabled":False,
+              "signals":validate_signals(signals)}
     (destination / f'{config["file_prefix"]}_Report.json').write_text(
-        json.dumps(output,default=asdict,indent=2,allow_nan=False),encoding="utf-8")
+        json.dumps(output,default=asdict,indent=2,allow_nan=False,ensure_ascii=False),encoding="utf-8")
     (destination / f'{config["file_prefix"]}_Plans_MR.md').write_text(
-        marathi_report(config["instrument"],wave_projections,advance),encoding="utf-8")
+        marathi_report(config["instrument"],wave_projections,advance,approximate=True,counts=selected,
+                       parent_context=parent_context,rejected_alternates=rejected_alternates,
+                       references=references,zones=zones,screenshot_timeframe=timeframe,
+                       definitions=spec.get("reference_definitions",{})),encoding="utf-8")
     return output

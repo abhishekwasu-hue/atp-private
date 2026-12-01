@@ -427,12 +427,29 @@ def run(data, output, analyze):
                     "confirmation_rule":("पात्र zone मध्ये pullback, स्थानिक lower high वर बंद break आणि नंतर त्याच पातळीवर bullish retest close."
                                          if side==1 else "पात्र zone मध्ये pullback, स्थानिक higher low खाली बंद break आणि नंतर त्याच पातळीवर bearish retest close."),
                     "execution_eligible":False}
+            profile = result["profile"] if result else ()
+            execution = profile[-1] if profile else None
+            plan["status"] = "SETUP_CONFIRMED" if state=="CONFIRMED" else "WAIT"
+            plan["timeframes"] = {"context":"/".join(profile[:-2]) or None,
+                                  "setup":profile[-2] if len(profile)>1 else None,"execution":execution}
+            plan["execution_timeframe"] = execution
+            plan["watch_area"] = ({"range":zone["price_range"],"kind":"ZONE","timeframe":zone["timeframe"],
+                                   "approximate":False,"source":"OHLC_ZONE"} if zone else None)
+            pivot = "lower high" if side==1 else "higher low"
+            plan["trigger_rule"] = (f"Pullback into the watch area, then a closed {execution} candle "
+                                    f'{"above" if side==1 else "below"} the local {pivot}, then a LATER '
+                                    f'{"bullish" if side==1 else "bearish"} {execution} close on the retest of that same level.')
+            if trigger is None:
+                plan["trigger_status"] = f"Pending: no frozen {execution} {pivot} for this plan"
+            plan["trade_clearance"] = ({"status":"MEASURED","value":clearance,"basis":"TRIGGER_LEVEL",
+                                        "opposing_level":opposing_zone} if clearance is not None else
+                                       {"status":"PENDING","value":None,"reason":"No frozen trigger and validated opposing zone"})
             advanced.append(plan)
     (root/"Advance_Plans_MR.md").write_text(marathi_report(data.get("instrument","OHLC"),
                                                            all_projections,advanced,approximate=False),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"provenance":{"strategy_version":"0.4.7","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"provenance":{"strategy_version":"0.4.8","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

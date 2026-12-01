@@ -2,6 +2,8 @@
 from market import fibonacci
 
 RATIOS = (.382,.5,.618,.786,1,1.272,1.618,2,2.618)
+# C projections reported for every count (on-chart or off-chart), from that count's own anchors.
+C_RATIOS = (.618,1,1.618)
 
 
 def projections(count, timeframe, *, observed=(), approximate=False):
@@ -95,24 +97,133 @@ def lifecycle(events, *, expires, cutoff):
     return state,stamps
 
 
-def marathi_report(instrument, levels, plans, *, approximate=True):
-    def fmt(v):
-        return "—" if v is None else f"{v:,.2f}"
+def _fmt(v):
+    return "—" if v is None else f"{v:,.2f}"
+
+
+def _band(r, approximate=False):
+    if not r:
+        return "—"
+    return ("≈ " if approximate else "")+"–".join(map(_fmt,r))
+
+
+def plan_status(plan):
+    return plan.get("status") or ("SETUP_CONFIRMED" if plan.get("lifecycle")=="CONFIRMED" else "WAIT")
+
+
+def _timeframes(plan):
+    tfs = plan.get("timeframes") or {}
+    parts = [tfs.get("context"),tfs.get("setup"),tfs.get("execution") or plan.get("execution_timeframe")]
+    return " → ".join(p for p in parts if p) or "—"
+
+
+def _watch(plan):
+    area = plan.get("watch_area")
+    if area and area.get("range"):
+        kind = {"POTENTIAL_RETEST_AREA":"potential retest area"}.get(area.get("kind"),area.get("kind","").lower().replace("_"," "))
+        return f'{_band(area["range"],area.get("approximate"))} ({kind}, {area.get("timeframe") or "—"})'
+    planned = (plan.get("planned_area") or {}).get("range")
+    return _band(planned) if planned else "—"
+
+
+def _plan_table(plans, category):
+    rows = [p for p in plans if p["category"]==category]
+    lines = ["| बाजू | Timeframes (context → setup → execution) | Watch area | Trigger | Confirmed entry | SL | Targets | R:R | स्थिती |",
+             "|---|---|---|---:|---:|---:|---|---:|---|"]
+    for p in rows:
+        targets = ", ".join(_fmt(t["price"]) for t in p.get("targets") or []) or "—"
+        side = {"LONG":"Buy","SHORT":"Sell"}[p["direction"]]
+        lines.append(f'| {side} | {_timeframes(p)} | {_watch(p)} | {_fmt(p.get("trigger"))} | {_fmt(p.get("entry"))} | '
+                     f'{_fmt(p.get("stop"))} | {targets} | {_fmt(p.get("reward_risk"))} | {plan_status(p)} ({p.get("lifecycle","WATCH")}) |')
+    lines.append("")
+    for p in rows:
+        side = {"LONG":"Buy","SHORT":"Sell"}[p["direction"]]
+        lines.append(f'- **{side}** · execution TF: {p.get("execution_timeframe") or "—"} · अपुरा पुरावा: '
+                     f'{", ".join(p.get("missing") or []) or "—"}')
+        if p.get("trigger_rule"):
+            lines.append(f'  - Trigger rule: {p["trigger_rule"]}')
+        if p.get("trigger") is None and p.get("trigger_status"):
+            lines.append(f'  - Trigger: {p["trigger_status"]}')
+    return lines
+
+
+def _count_lines(count, levels, approximate, definitions=()):
+    state = "REJECTED (mandatory rule FAIL)" if count["status"]=="FAIL" else "PROVISIONAL"
+    lines = [f'### {count["hypothesis"].title()} · {count["pattern"]} · {state} · `{count["count_id"]}`',"",
+             "| Role | Input label | Pixel (x, y) | भाव | भाव स्रोत |","|---|---|---|---:|---|"]
+    for a,role in zip(count["anchor_set"],count["roles"]):
+        # Raw input labels (e.g. "S2") are shown only when they are explained.
+        shown = a["label"] if a["label"]==role or a["label"] in definitions else "—"
+        source = {"DISPLAYED_LABEL":"chart वर छापलेला भाव","SCREENSHOT_ESTIMATE":"screenshot अंदाज (pixel)"}.get(a["price_source"],a["price_source"])
+        lines.append(f'| {role} | {shown} | {a["pixel"][0]}, {a["pixel"][1]} | {_fmt(a["price"])} | {source} |')
+    b = count.get("b_retracement")
+    lines.extend(("",f'- B retracement (मोजलेले, याच anchors वरून): {"—" if b is None else f"{b:.1%}"}',
+                  f'- Subdivisions: {count["subdivisions"]["required"]} आवश्यक — {count["subdivisions"]["status"]}; C completion: {count["c_completion"]}',
+                  f'- Invalidation: {_fmt(count.get("invalidation_price"))} ({count.get("invalidation_basis")})'))
+    if count.get("provisional_reason"):
+        lines.append(f'- Provisional कारण: {count["provisional_reason"]}')
+    rows = [l for l in levels if l.get("count_id")==count["count_id"] and l["wave_role"]=="C" and l["ratio"] in C_RATIOS]
+    if rows:
+        lines.extend(("","| C ratio | Formula | भाव | Chart | स्थिती |","|---:|---|---:|---|---|"))
+        for l in rows:
+            where = {"ON_CHART":"chart वर","ABOVE_CHART":"chart बाहेर ↑","BELOW_CHART":"chart बाहेर ↓"}.get(l.get("chart_position"),"—")
+            formula = f'{l["formula"]} = {_fmt(l["anchors"][2][1])} + {l["ratio"]:g}×({_fmt(l["anchors"][1][1])} − {_fmt(l["anchors"][0][1])})'
+            lines.append(f'| {l["ratio"]:g} | {formula} | {"≈ " if approximate else ""}{_fmt(l["price"])} | {where} | {l["state"]} |')
+    return lines+[""]
+
+
+def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, parent_context=None,
+                   rejected_alternates=(), references=(), zones=(), screenshot_timeframe=None, definitions=()):
     lines = [f"# {instrument} · AMW A1 आगाऊ ट्रेड प्लॅन","",
-             "आगाऊ पातळ्या निरीक्षणासाठी आहेत. बंद break आणि त्यानंतरचा बंद directional retest आवश्यक आहे.",
+             "आगाऊ पातळ्या निरीक्षणासाठी आहेत. Pullback, बंद break आणि त्यानंतरचा बंद directional retest आवश्यक आहे. Broker execution बंद आहे.",
              ("स्क्रीनशॉटचे भाव अंदाजे आहेत. TOUCHED म्हणजे दिसलेल्या wave-leg च्या किंमत पट्ट्यात पातळी येते." if approximate else "पातळ्या बंद OHLC bars वरून मोजल्या आहेत."),"",
-             "## Elliott Wave projections","","| Count | Wave | Ratio | भाव | स्थिती |","|---|---|---:|---:|---|"]
-    for p in levels:
-        if p["ratio"] in (.618,1,1.618):
-            lines.append(f'| {p["count"]} | {p["wave_role"]} | {p["ratio"]:g} | {fmt(p["price"])} | {p["state"]} |')
-    lines.extend(("", "## चार स्वतंत्र प्लॅन", "",
-                  "| Profile | बाजू | Wave / TF | Zone | संदर्भ | Stop / Entry | Lifecycle | अपुरा पुरावा |",
-                  "|---|---|---|---|---:|---|---|---|"))
+             "## Elliott Wave",""]
+    if counts:
+        for count in counts:
+            lines.extend(_count_lines(count,levels,approximate,definitions))
+    else:
+        lines.extend(("| Count | Wave | Ratio | Formula | Anchors | भाव | स्थिती | Invalidation |","|---|---|---:|---|---|---:|---|---:|"))
+        for p in levels:
+            if (p["wave_role"]=="C" and p["ratio"] in C_RATIOS) or (p["wave_role"]!="C" and p["ratio"] in (.618,1,1.618)):
+                anchors = " → ".join(_fmt(a[1]) for a in p["anchors"])
+                lines.append(f'| {p.get("hypothesis","").title()} {p["count"]} | {p["wave_role"]} | {p["ratio"]:g} | {p["formula"]} | {anchors} | '
+                             f'{_fmt(p["price"])} | {p["state"]} | {_fmt(p.get("count_invalidation"))} |')
+        lines.append("")
+    if parent_context:
+        lines.append(f'- Parent context: {parent_context["label"]} — {parent_context["status"]} (स्वतंत्र count नाही; anchors, validation किंवा projections नाहीत).')
+    for r in rejected_alternates:
+        lines.append(f'- Alternate नाकारला ({r.get("pattern")}): {r["reason"]}')
+    lines.extend(("","## Intraday प्लॅन",""))
+    lines.extend(_plan_table(plans,"INTRADAY"))
+    lines.extend(("","## Swing प्लॅन",""))
+    lines.extend(_plan_table(plans,"SWING"))
+    if references:
+        tf = screenshot_timeframe or references[0].get("timeframe")
+        lines.extend(("",f"## {tf} Chart References","",
+                      f"हे फक्त {tf} chart वरचे संदर्भ आहेत — trigger, entry किंवा Swing पातळी नाहीत.","",
+                      "| ID | संदर्भ | निवड नियम | Pixel (x, y) | भाव | भाव स्रोत |","|---|---|---|---|---:|---|"))
+        for r in references:
+            lines.append(f'| {r["id"]} | {r["name"]} | {r["rule"]} | {r["pixel"][0]}, {r["pixel"][1]} | ≈ {_fmt(r["price"])} | {r["price_source"]} |')
+    if zones:
+        lines.extend(("","## Demand–Supply","",
+                      "| TF | प्रकार | Proximal | Distal | स्थिती | Role | पुरावा गुणवत्ता |","|---|---|---:|---:|---|---|---|"))
+        for z in zones:
+            lines.append(f'| {z.get("timeframe") or "—"} | {z["side"]} | ≈ {_fmt(z.get("proximal"))} | ≈ {_fmt(z.get("distal"))} | {z.get("state","—")} | '
+                         f'{z.get("role","—")} | {z.get("evidence_quality","—")} |')
+    clearance = [p for p in plans if p.get("trade_clearance") or p.get("visual_distance")]
+    if clearance:
+        lines.extend(("","## Clearance","","| प्लॅन | मोजणी आधार | Opposing zone | अंतर | Trade clearance |","|---|---|---|---:|---|"))
+        for p in clearance:
+            name = f'{p["category"].title()} {"Buy" if p["direction"]=="LONG" else "Sell"}'
+            trade = p.get("trade_clearance") or {}
+            vd = p.get("visual_distance")
+            if trade.get("status")=="MEASURED":
+                lines.append(f'| {name} | {trade.get("basis")} | {_fmt(trade.get("opposing_level"))} | {_fmt(trade.get("value"))} | MEASURED |')
+            elif vd:
+                lines.append(f'| {name} | visual distance from {vd["from"]} {_fmt(vd["from_price"])} | {vd["to"]} ≈ {_fmt(vd["to_price"])} | ≈ {_fmt(vd["points"])} (visual distance) | PENDING — {trade.get("reason","")} |')
+            else:
+                lines.append(f'| {name} | — | — | — | PENDING — {trade.get("reason","")} |')
+    lines.extend(("","## पुष्टीचे नियम",""))
     for p in plans:
-        area=p["planned_area"]["range"]
-        band="–".join(map(fmt,area)) if area else "—"
-        missing=", ".join(p["missing"])
-        lines.append(f'| {p["category"]} | {p["direction"]} | {p.get("wave_scenario") or "—"} / {p.get("wave_timeframe") or "—"} | {band} | {fmt(p.get("reference_level"))} | {fmt(p.get("stop"))} / {fmt(p.get("entry"))} | {p["lifecycle"]} | {missing} |')
-    for p in plans:
-        lines.extend(("",f'**{p["category"]} {p["direction"]}** · {p["confirmation_rule"]}'))
+        lines.append(f'- **{p["category"].title()} {"Buy" if p["direction"]=="LONG" else "Sell"}** · {p["confirmation_rule"]}')
     return "\n".join(lines)+"\n"

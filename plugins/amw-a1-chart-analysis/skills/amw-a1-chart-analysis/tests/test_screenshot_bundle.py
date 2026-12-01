@@ -23,20 +23,21 @@ class ScreenshotViews(unittest.TestCase):
         self.assertEqual(results[1]["rules"]["B_retracement"],"FAIL")
 
 
-class VisualTradeReferences(unittest.TestCase):
-    def test_scope_and_missing_zones(self):
-        from screenshot_bundle import visual_trade_levels
+class VisualChartReferences(unittest.TestCase):
+    def test_references_are_explained_and_never_swing_levels(self):
+        from screenshot_bundle import chart_references
         anchors = [{"label":"early high","pixel":[1,5],"side":"high"},
-                   {"label":"late high","pixel":[4,9],"side":"high"},
+                   {"label":"S2","pixel":[4,9],"side":"high"},
                    {"label":"recent low","pixel":[5,20],"side":"low"}]
         valid = {a["label"]:a["pixel"] for a in anchors}
-        zones = [{"side":"Supply","price_range":[91,94],"departure_pixel":[4,10]}]
-        levels = visual_trade_levels({"anchors":anchors},valid,lambda y:100-y,{},zones)
-        self.assertEqual(levels["INTRADAY","LONG"]["reference_level"],91)
-        self.assertEqual(levels["SWING","LONG"]["reference_level"],95)
-        self.assertEqual(levels["INTRADAY","SHORT"]["zone"],[91,94])
-        self.assertIsNone(levels["SWING","SHORT"]["zone"])
-        self.assertTrue(all(v["entry"] is None and not v["execution_eligible"] for v in levels.values()))
+        refs = chart_references(anchors,valid,lambda y:100-y,{},{},{},"15m")
+        by_price = {r["price"]:r for r in refs}
+        self.assertEqual(set(by_price),{91,95,80})
+        self.assertTrue(all("S2" not in r["name"] for r in refs))
+        self.assertTrue(all("not a trigger" in r["use"] and r["timeframe"]=="15m" for r in refs))
+        defined = chart_references(anchors,valid,lambda y:100-y,{},
+                                   {"S2":{"formula":"2nd swing high","evidence":"wick-verified"}},{},"15m")
+        self.assertTrue(any(r["name"].startswith("S2: 2nd swing high") for r in defined))
 
 
 class AdvancePlanEvidence(unittest.TestCase):
