@@ -222,7 +222,7 @@ def run(data, output, analyze):
             if not items:
                 continue
             filename = root/(str(len(overlays))+"_"+layer.replace(" ","_")+".png")
-            render(chart["file"],filename,{**spec,"layer":layer,"items":items,"omit_crowded_labels":True})
+            render(chart["file"],filename,{**spec,"layer":layer,"items":items,"omit_crowded_labels":True,"legend":"concepts"})
             from PIL import Image
             with Image.open(chart["file"]) as original,Image.open(filename) as marked:
                 marked.load()
@@ -349,7 +349,7 @@ def run(data, output, analyze):
         filename = root/(name+"_Opportunity.png")
         marks.insert(0,{"layer":"Trade Setup","points":[(grid[0],low+(high-low)*.94)],
                         "label":name+" | WAIT / conditional"})
-        render(chart["file"],filename,{**spec,"layer":"Trade Setup","items":marks,"omit_crowded_labels":True})
+        render(chart["file"],filename,{**spec,"layer":"Trade Setup","items":marks,"omit_crowded_labels":True,"legend":"concepts"})
         additions[name] = str(filename)
     momentum = next((r["evidence"]["15m"]["momentum"] for r in summaries.values()
                      if "15m" in r["evidence"]),None)
@@ -484,7 +484,7 @@ def run(data, output, analyze):
                                                            settings=settings),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.7.0","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.8.0","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

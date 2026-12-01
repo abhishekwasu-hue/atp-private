@@ -1,0 +1,26 @@
+{
+ "source": "input/NIFTY_15m_fixture.png",
+ "instrument": "NIFTY (synthetic fixture)",
+ "timeframe": "15m",
+ "plot": [
+  60,
+  40,
+  1060,
+  640
+ ],
+ "price_axis": [
+  [
+   22000,
+   540
+  ],
+  [
+   22200,
+   340
+  ],
+  [
+   22400,
+   140
+  ]
+ ],
+ "file_prefix": "Fixture"
+}

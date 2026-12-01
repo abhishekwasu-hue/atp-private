@@ -6,7 +6,36 @@ from math import exp, log
 LAYERS = {"Clean Chart","Elliott Wave","Demand–Supply","Market Structure","Fibonacci",
           "RSI Divergence","Trade Setup","Alternate Wave Count","Combined Analysis"}
 COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
-          "Alternate Wave Count":"#9153b0","Trade Setup":"#a36708"}
+          "Alternate Wave Count":"#9153b0","Trade Setup":"#a36708",
+          # Broken-zone states (P3b): a dead or broken zone, a swap level after a flip, a spring mark.
+          "Broken":"#64748b","Swap":"#7c3aed","Spring":"#0891b2",
+          # One colour per concept (owner, 1 Dec: "Use multicolour"; OWNER_RULES D.2: colour by meaning).
+          "Bullish swing":"#15803d","Bearish swing":"#b91c1c","Swing":"#475569",
+          "BOS":"#0284c7","CHoCH":"#ea580c","MSS":"#c026d3","Sweep":"#ca8a04",
+          "Projection C":"#0d9488","Projection C past A":"#65a30d","Projection W5 VG":"#4338ca",
+          "Projection W5 Sanden":"#db2777","Projection B":"#92400e",
+          "Trigger":"#f97316","Stop":"#dc2626","Target":"#16a34a","Entry":"#ca8a04"}
+LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken / dead zone","Swap":"Swap level (flip)",
+                "Spring":"Spring","Elliott Wave":"Primary count","Alternate Wave Count":"Alternate count",
+                "Bullish swing":"HH / HL","Bearish swing":"LH / LL","Swing":"First swing H / L",
+                "BOS":"BOS","CHoCH":"CHoCH","MSS":"MSS","Sweep":"Sweep",
+                "Projection C":"C projection","Projection C past A":"C past A (VG)","Projection W5 VG":"Wave 5 (VG)",
+                "Projection W5 Sanden":"Wave 5 (Sanden)","Projection B":"Expanded-flat B",
+                "Trigger":"Trigger","Stop":"Stop loss","Target":"Target","Entry":"A1 entry"}
+
+
+def concept_style(label):
+    """Colour key for a structure label (HH/HL up, LH/LL down, breaks and sweeps by kind)."""
+    text = str(label)
+    if text in ("HH","HL","EQL"):
+        return "Bullish swing"
+    if text in ("LH","LL","EQH"):
+        return "Bearish swing"
+    if text.startswith(("BOS","CHoCH","MSS")):
+        return text.split()[0]
+    if "sweep" in text.lower():
+        return "Sweep"
+    return "Swing"
 
 
 def price_mapping(axis, scale="linear"):
@@ -95,6 +124,24 @@ def render(source, destination, spec):
         raise ValueError(f"No clear label position for {message!r}; select a narrower layer")
 
     legend = set()
+    concepts = []
+    for item in spec.get("items",[]):
+        key = item.get("style",item["layer"])
+        if layer in (item["layer"],"Combined Analysis") and key in LEGEND_NAMES and key not in concepts:
+            concepts.append(key)
+    if concepts and spec.get("legend") == "concepts":
+        # A colour key along the top of the pane, drawn first so labels keep clear of it.
+        x, y = x0+6, y0+4
+        for key in concepts:
+            text = LEGEND_NAMES[key]
+            w = int(draw.textlength(text,font=font))+26
+            if x+w > x1:
+                x, y = x0+6, y+font.size+10
+            draw.rounded_rectangle((x,y,x+w,y+font.size+8),radius=3,fill="#ffffffee")
+            draw.rectangle((x+5,y+5,x+15,y+font.size+3),fill=COLORS.get(key,"#135e73"))
+            draw.text((x+20,y+2),text,font=font,fill="#1f2937")
+            used.append((x,y,x+w,y+font.size+8))
+            x += w+6
     for item in spec.get("items",[]):
         category = item["layer"]
         if layer not in (category,"Combined Analysis"):
@@ -122,8 +169,9 @@ def render(source, destination, spec):
         if item.get("label"):
             label(item["label"],*pts[-1],color)
         legend.add(category)
-    if legend and spec.get("legend"):
-        message = " | ".join(sorted(legend))
+    if legend and spec.get("legend") is True:
+        # The bundled font has no en dash glyph; show a plain hyphen in the legend.
+        message = " | ".join(sorted(legend)).replace("–","-")
         label(message,(x0+x1)//2,y0+20,"#334155")
     Image.alpha_composite(base,ink).save(destination)
     return drawn
@@ -193,20 +241,23 @@ def evidence_items(result, timeframe, spec):
         for level in result["fibonacci"]:
             # Show a compact selection by default. The JSON evidence carries all ratios.
             if level["ratio"] in (.382,.618,1,1.618):
+                name = level["name"]
+                style = ("Projection W5 VG" if "VG" in name else "Projection W5 Sanden" if "Sanden" in name
+                         else "Projection B" if name.startswith("B") else "Projection C")
                 add("Fibonacci",[(max(t for t,_ in level["anchors"]),level["price"]),(last,level["price"])],
-                    shape="line",projected=True,label=f'{level["name"]} {level["ratio"]:g}')
+                    shape="line",projected=True,label=f'{name} {level["ratio"]:g}',style=style)
     structure = frame.get("internal",{})
     for label,t,p in structure.get("events",[])[-3:]:
         point = asdict(p) if is_dataclass(p) else p
-        add("Market Structure",[(t,point["price"])],label=label)
+        add("Market Structure",[(t,point["price"])],label=label,style=concept_style(label))
     for label,p in structure.get("swings",[])[-4:]:
         point = asdict(p) if is_dataclass(p) else p
-        add("Market Structure",[(point["t"],point["price"])],label=label)
+        add("Market Structure",[(point["t"],point["price"])],label=label,style=concept_style(label))
     for label,p in frame.get("external",{}).get("swings",[])[-2:]:
         point = asdict(p) if is_dataclass(p) else p
         add("Market Structure",[(point["t"],point["price"])],label=f"External {label}")
     for sweep in frame.get("liquidity",{}).get("sweeps",[])[-2:]:
-        add("Market Structure",[(sweep["at"],sweep["extreme"])],label="Wick sweep")
+        add("Market Structure",[(sweep["at"],sweep["extreme"])],label="Wick sweep",style="Sweep")
     for region in result.get("reversal_areas",[]):
         if region["timeframe"]==timeframe:
             lo,hi = region["range"]
@@ -230,17 +281,17 @@ def evidence_items(result, timeframe, spec):
         if result["invalidation"] is not None and result.get("setup_visit") is not None:
             price = result["invalidation"]
             add("Trade Setup",[(max(first,result["setup_visit"]),price),(last,price)],
-                shape="line",label="Structural invalidation")
+                shape="line",label="Structural invalidation",style="Stop")
         trade = result.get("trade_plan") or {}
         if result.get("setup_visit") and trade:
             start = max(first,result["setup_visit"])
             if trade.get("trigger") is not None:
                 level = trade["trigger"]
-                add("Trade Setup",[(start,level),(last,level)],shape="line",label="Trigger / retest")
+                add("Trade Setup",[(start,level),(last,level)],shape="line",label="Trigger / retest",style="Trigger")
             for i,target in enumerate(trade.get("targets",[]),1):
                 level = target["price"]
                 add("Trade Setup",[(start,level),(last,level)],shape="line",projected=True,
-                    label=f'T{i} {target["reward_risk"]:.1f}R')
+                    label=f'T{i} {target["reward_risk"]:.1f}R',style="Target")
         if result.get("signal_at") and result["entry_price"] is not None:
-            add("Trade Setup",[(result["signal_at"],result["entry_price"])],label="A1 confirmed")
+            add("Trade Setup",[(result["signal_at"],result["entry_price"])],label="A1 confirmed",style="Entry")
     return items
