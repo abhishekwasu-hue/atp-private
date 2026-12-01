@@ -1,0 +1,52 @@
+# AMW A1 Advanced Chart & Trade Intelligence V2
+
+The AMW A1 skill: Elliott Wave and Demand–Supply analysis of supplied charts or OHLC. It writes the
+four independent plans (Intraday Buy/Sell, Swing Buy/Sell) and Marathi reports. It is analytical only:
+broker execution is disabled and missing evidence means WAIT.
+
+## Claude Code (auto-update from this repository)
+
+Run this once on the laptop; the repository is private, so it uses your git login:
+
+```bash
+claude plugin marketplace add abhishekwasu-hue/atp-private
+claude plugin install amw-a1-chart-analysis@atp-private
+python3 -m pip install Pillow jsonschema
+```
+
+Turn on auto-update in a session: `/plugin` → Marketplaces → `atp-private` → enable auto-update.
+Auto-update is off by default for this kind of marketplace. Once it is on, Claude Code refreshes
+the marketplace after your first message of a session, within about ten minutes, and installs any
+new plugin version merged to `main`.
+
+To update right away instead:
+
+```bash
+claude plugin marketplace update atp-private
+claude plugin update amw-a1-chart-analysis@atp-private
+```
+
+Then run `/reload-plugins` or start a new session.
+
+If the laptop has no GitHub SSH key, set `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1`, because background
+updates do not fall back to HTTPS on their own.
+
+Invoke the skill with `/amw-a1-chart-analysis:amw-a1-chart-analysis <chart or OHLC file + request>`.
+
+## Claude App (claude.ai web, desktop or mobile)
+
+Uploaded skills do not update from GitHub; each new version has to be uploaded again.
+Every CI run builds the ZIP from that commit: open the run → Artifacts → `AMW_A1_Claude_App_Skill`.
+To build it locally instead, run `python plugins/amw-a1-chart-analysis/build_app_zip.py`.
+
+Upload it on claude.ai web or desktop: Customize → Skills → Upload skill. Mobile cannot upload.
+Replace the older copy so that only one is enabled.
+
+## Releasing
+
+Every change under `plugins/amw-a1-chart-analysis/` must bump `version` in `.claude-plugin/plugin.json`.
+The same number goes in `plugin.json`, `.codex-plugin/plugin.json`, and `strategy_version` in
+`scripts/signals.py` and `scripts/ohlc_pipeline.py`. CI enforces this; installed copies never see
+an unbumped change.
+
+Do not put a version in the marketplace entry.

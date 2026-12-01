@@ -24,7 +24,8 @@ class ReleaseVersion(unittest.TestCase):
         if marketplace.exists():
             entry = next(p for p in json.loads(marketplace.read_text())["plugins"]
                          if p["name"]=="amw-a1-chart-analysis")
-            versions["marketplace"] = entry["version"]
+            # Claude Code reads the version from plugin.json; it must not be set twice.
+            self.assertNotIn("version",entry)
             self.assertEqual(entry["source"],"./plugins/amw-a1-chart-analysis")
         self.assertEqual(len(set(versions.values())),1,versions)
 
