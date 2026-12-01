@@ -264,7 +264,9 @@ def qualify_watch(watch, opposing, minimum_rr, tolerance):
             distinct.append(level)
     targets = [{"price":p,"reward_risk":side*(p-entry)/risk} for p in distinct[:3]]
     if not targets:
-        return dict(trade,targets=targets,quality="REJECTED",quality_reason="No opposing target ahead of the trigger")
+        # Owner decision (1 Dec): no opposing zone ahead - take the trade with the stop loss, no target.
+        return dict(trade,targets=targets,quality="CONDITIONAL",
+                    quality_reason="No opposing zone ahead: stop-loss trade, no target (exit by the user's settings)")
     if minimum_rr is None:
         return dict(trade,targets=targets,quality="CONDITIONAL",
                     quality_reason="No minimum R:R setting: first-target R:R shown, not filtered")
