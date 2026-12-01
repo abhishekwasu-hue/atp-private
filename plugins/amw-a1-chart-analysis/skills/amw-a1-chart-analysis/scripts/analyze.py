@@ -133,13 +133,22 @@ def analyze(data):
             candidates = atp_zones(bars,upstream)
         elif supplied is not None:
             candidates = (Zone(**row) for row in supplied if row["confirmed"]<=cutoff)
-        elif policy is not None:
+        spring_window = (policy or {}).get("spring_window_bars")
+        spring_reactivates = (policy or {}).get("spring_reactivates",False)
+        if policy is not None:
+            policy = {k:v for k,v in policy.items() if k not in ("spring_window_bars","spring_reactivates")}
+        if policy is not None and candidates is None:
             candidates = zone_candidates(bars,**policy)
         if candidates is not None:
             available = {b.t for b in bars}
-            found = [(z,zone_state(z,bars)) for z in candidates if z.confirmed in available]
+            found = [(z,zone_state(z,bars,spring_window,spring_reactivates)) for z in candidates if z.confirmed in available]
             evidence[tf]["zones"] = [{"zone":asdict(z),**state} for z,state in found]
             zones.extend((tf,z) for z,state in found if state["active"])
+            # P3b: a confirmed flip is a swap level on the other side - an opposing level for clearance
+            # and targets only (never a setup zone; discover() reads the evidence rows above).
+            zones.extend((tf,Zone(-z.side,z.low,z.high,z.formed,state["reversal_at"],"SWAP_"+z.pattern,
+                                  z.plotting,z.leg_in,z.base,z.departure))
+                         for z,state in found if state.get("reversal_at") and spring_window is not None)
     momentum = evidence.get(profile[-1],{}).get("momentum")
     wave_tf = data.get("wave_timeframe",profile[0])
     wave_bars = closed_bars(data.get("ohlc",{}).get(wave_tf,[]),cutoff)

@@ -21,7 +21,18 @@ For zones, supply a `zone_policy` per timeframe with `atr_period`, `base_body`, 
 - `leg_in_body` (0–1): the leg-in must be a leg candle with body ≥ this share of its range. MK's ideal leg candle (ERC) is 0.75.
 - `validity_close` (true/false): the zone counts only from the first later candle that closes without touching it (SD24 p8). Visits before that are not counted.
 
-`zone_candidates` defaults to the one-base method. The bundled OHLC policy (`ohlc_pipeline.ZONE_POLICY`) uses `max_base_candles=5` and `validity_close=true` by owner decision (1 Dec). `leg_in_body` stays unset until he decides. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
+`zone_candidates` defaults to the one-base method. The bundled OHLC policy (`ohlc_pipeline.ZONE_POLICY`) uses `max_base_candles=5` and `validity_close=true` by owner decision (1 Dec). `leg_in_body` stays unset until he decides.
+
+**Broken-zone states (P3b, owner decisions 1 Dec).** `spring_window_bars` is 6 in the bundled policy. A violation is a close beyond the distal edge. After it, one of these follows:
+
+- **SPRING:** a close back on the zone's side within 6 bars. Each spring is listed. `spring_reactivates` decides what happens next and awaits the owner's decision:
+  - `false` (the bundled default until he decides): a flag only; the zone stays broken.
+  - `true`: the zone is active again.
+- **ROLE_REVERSAL_CONFIRMED (flip):** otherwise, on the first return, a closed bar beyond the distal edge in the new direction with a directional body (the A1 retest rule). The flip becomes a swap level on the other side. It is used only as an opposing level for clearance and targets, never as a setup zone.
+- **BROKEN_DEAD:** the first return does not confirm a flip.
+- **ROLE_REVERSAL_CANDIDATE:** no return yet.
+
+Index spot has no volume, so the Wyckoff volume test of a spring is not available. Without `spring_window_bars` the old states are unchanged. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
 
 For A1, provide a frozen `setup` with `side` (+1 or -1), the exact detected `zone` object, `visit` close timestamp, `level` local structure pivot price, `minimum_clearance` in instrument points, and the upstream `indicator_gate` with `status` and `known`. A setup requires HTF alignment, a relevant confirmed shift, a closed break, a later directional retest and independently measured opposing zone clearance. Keep these anchors fixed for replay. Missing opposing-zone evidence keeps the classifier at WAIT. The status is analytical and creates no broker action.
 

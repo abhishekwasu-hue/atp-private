@@ -18,8 +18,13 @@ ZONE_POLICY = {"atr_period":14,"base_body":.5,"base_width_atr":1,
                "departure_atr":1,"departure_body":.6,"plotting":"full_range",
                # Owner decision 1 Dec ("A", after web research): MK base of up to 5 NRC candles and
                # SD24 p8 validity (a later close not touching the zone). Other numbers: plugin conventions.
-               "max_base_candles":5,"validity_close":True}
-OWNER_ZONE_CHOICES = ("max_base_candles","validity_close")
+               "max_base_candles":5,"validity_close":True,
+               # Owner decision 1 Dec ("Defaults 6 candle"): broken-zone states with a 6-bar spring window.
+               "spring_window_bars":6,
+               # Pending the owner: whether a spring makes the zone active again. Until he decides it is a
+               # flag only (the zone stays broken), so setups do not change.
+               "spring_reactivates":False}
+OWNER_ZONE_CHOICES = ("max_base_candles","validity_close","spring_window_bars")
 
 
 def resample(rows, source_tf, target_tf, cutoff, sessions, *, include_tail=False):
@@ -479,7 +484,7 @@ def run(data, output, analyze):
                                                            settings=settings),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.6.1","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.7.0","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

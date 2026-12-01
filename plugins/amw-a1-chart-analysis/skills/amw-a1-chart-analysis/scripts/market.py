@@ -170,7 +170,73 @@ class Zone:
         return self.high if self.side == 1 else self.low
 
 
-def zone_state(zone, bars):
+def zone_lifecycle(zone, bars, spring_window_bars, spring_reactivates=False):
+    """P3b broken-zone states (owner decisions 1 Dec; books: MK p27 dead, Wyckoff/MF spring, SD24 p15 swap).
+
+    - violation: a close beyond the distal edge.
+    - SPRING: within `spring_window_bars` bars after the violation a bar closes back on the zone's side
+      of the distal edge; the zone stays active (no volume test: index spot has no volume).
+    - FLIP (ROLE_REVERSAL_CONFIRMED): otherwise, on the FIRST return into the zone, a closed bar beyond
+      the distal edge in the new direction with a directional body (the A1 closed-retest rule).
+    - BROKEN_DEAD: the first return does not confirm a flip.
+    """
+    visits = 0
+    max_depth = 0.0
+    touching = False
+    violation = spring = reversal = dead = None
+    since = 0
+    springs_closed = False
+    springs = []
+    for bar in bars:
+        if bar.t <= zone.confirmed:
+            continue
+        hit = bar.low <= zone.high and bar.high >= zone.low
+        if violation is not None and spring is None and reversal is None and dead is None:
+            since += 1
+            if since <= spring_window_bars and zone.side*(bar.close-zone.distal) > 0 and not springs_closed:
+                springs.append({"violated_at":violation,"spring_at":bar.t})
+                if spring_reactivates:
+                    violation = None                  # the zone is active again; a later break starts again
+                    touching = hit
+                else:
+                    springs_closed = True             # a flag only: the zone stays broken
+                continue
+            if since > spring_window_bars and hit:
+                if zone.side*(bar.close-zone.distal) < 0 and zone.side*(bar.close-bar.open) < 0:
+                    reversal = bar.t
+                else:
+                    dead = bar.t
+            continue
+        if violation is not None:
+            continue
+        if hit:
+            visits += int(not touching)
+            extreme = bar.low if zone.side == 1 else bar.high
+            max_depth = max(max_depth,zone.side*(zone.proximal-extreme)/(zone.high-zone.low))
+        touching = hit
+        if zone.side*(bar.close-zone.distal)<0:
+            violation = bar.t
+            since = 0
+    if violation is None:
+        state = ("SPRING" if springs else "TESTED" if visits else "FRESH")
+    elif reversal is not None:
+        state = "ROLE_REVERSAL_CONFIRMED"
+    elif dead is not None:
+        state = "BROKEN_DEAD"
+    else:
+        state = "ROLE_REVERSAL_CANDIDATE"
+    return {"state":state,"active":violation is None,"spring_reactivates":spring_reactivates,
+            "invalidation_state":"INVALIDATED" if violation else None,
+            "violated_at":violation,"reversal_at":reversal,"dead_at":dead,"springs":springs,
+            "spring_window_bars":spring_window_bars,"revisits":visits,
+            "penetration":max_depth,"width":zone.high-zone.low}
+
+
+def zone_state(zone, bars, spring_window_bars=None, spring_reactivates=False):
+    if spring_window_bars is not None:
+        if int(spring_window_bars) < 1:
+            raise ValueError("Spring window must be at least one bar")
+        return zone_lifecycle(zone,bars,int(spring_window_bars),bool(spring_reactivates))
     visits = 0
     max_depth = 0.0
     touching = False
