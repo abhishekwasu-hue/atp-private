@@ -6,7 +6,9 @@ from math import exp, log
 LAYERS = {"Clean Chart","Elliott Wave","Demand–Supply","Market Structure","Fibonacci",
           "RSI Divergence","Trade Setup","Alternate Wave Count","Combined Analysis"}
 COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
-          "Alternate Wave Count":"#9153b0","Trade Setup":"#a36708"}
+          "Alternate Wave Count":"#9153b0","Trade Setup":"#a36708",
+          # Broken-zone states (P3b): a dead or broken zone, a swap level after a flip, a spring mark.
+          "Broken":"#64748b","Swap":"#7c3aed","Spring":"#0891b2"}
 
 
 def price_mapping(axis, scale="linear"):
@@ -123,7 +125,8 @@ def render(source, destination, spec):
             label(item["label"],*pts[-1],color)
         legend.add(category)
     if legend and spec.get("legend"):
-        message = " | ".join(sorted(legend))
+        # The bundled font has no en dash glyph; show a plain hyphen in the legend.
+        message = " | ".join(sorted(legend)).replace("–","-")
         label(message,(x0+x1)//2,y0+20,"#334155")
     Image.alpha_composite(base,ink).save(destination)
     return drawn

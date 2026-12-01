@@ -354,12 +354,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input",type=Path)
     parser.add_argument("--screenshot-output",type=Path,help="Generate validated screenshot evidence views")
+    parser.add_argument("--chart-output",type=Path,
+                        help="Any uploaded chart: digitize the candles and run the full engine on it (auto_chart.py)")
     parser.add_argument("--ohlc-output",type=Path,help="Generate OHLC timeframe charts and analytical signals")
     parser.add_argument("--signals",action="store_true",help="Emit validated analytical signal JSON")
     parser.add_argument("--marathi",action="store_true")
     parser.add_argument("--replay",type=int,nargs="+",help="Evaluate sorted Unix close timestamps")
     args = parser.parse_args()
     data = json.loads(args.input.read_text(encoding="utf8"))
+    if args.chart_output:
+        from auto_chart import run as chart_run
+        print(json.dumps(chart_run(data,args.chart_output),default=str,ensure_ascii=False,indent=1))
+        return
     if args.screenshot_output:
         if args.replay or args.ohlc_output:
             parser.error("Screenshot exports use a single original image")

@@ -1,0 +1,738 @@
+{
+ "instrument": "NIFTY (synthetic fixture)",
+ "timeframe": "15m",
+ "source_kind": "SCREENSHOT_DIGITIZED",
+ "candles_read": 100,
+ "last_candle_dropped": true,
+ "price_resolution": 1.0,
+ "note": "Screenshot estimates: one pixel is the price resolution; candle times are not read.",
+ "bias": "NEUTRAL",
+ "status": "WAIT",
+ "zones": [
+  {
+   "side": "Demand",
+   "low": 22150.0,
+   "high": 22170.0,
+   "state": "ROLE_REVERSAL_CANDIDATE",
+   "springs": [],
+   "pattern": "DBR"
+  },
+  {
+   "side": "Supply",
+   "low": 22344.0,
+   "high": 22370.0,
+   "state": "FRESH",
+   "springs": [],
+   "pattern": "RBD"
+  }
+ ],
+ "primary": "zigzag",
+ "alternate": null,
+ "wave_projections": [
+  {
+   "name": "B",
+   "ratio": 0.382,
+   "price": 22264.94,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 0.5,
+   "price": 22285.0,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 0.618,
+   "price": 22305.06,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 0.786,
+   "price": 22333.62,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 1,
+   "price": 22370.0,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 1.272,
+   "price": 22416.24,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 1.618,
+   "price": 22475.06,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 2,
+   "price": 22540.0,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "B",
+   "ratio": 2.618,
+   "price": 22645.06,
+   "formula": "B-r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "B",
+   "measurement": "RETRACEMENT",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 0.382,
+   "price": 22195.06,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "TOUCHED",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 0.5,
+   "price": 22175.0,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "TOUCHED",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 0.618,
+   "price": 22154.94,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "TOUCHED",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 0.786,
+   "price": 22126.38,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "TOUCHED",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 1,
+   "price": 22090.0,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 1.272,
+   "price": 22043.76,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 1.618,
+   "price": 21984.94,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 2,
+   "price": 21920.0,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C",
+   "ratio": 2.618,
+   "price": 21814.94,
+   "formula": "C+r*(B-A)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "COMPLETION",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  },
+  {
+   "name": "C past a",
+   "ratio": 0.618,
+   "price": 22094.94,
+   "formula": "A_end + r*(A_end-Start)",
+   "anchors": [
+    [
+     1700054900,
+     22370.0
+    ],
+    [
+     1700068400,
+     22200.0
+    ],
+    [
+     1700074700,
+     22260.0
+    ]
+   ],
+   "timeframe": "15m",
+   "swing": [
+    1700054900,
+    1700068400
+   ],
+   "wave_role": "C",
+   "measurement": "PAST_A",
+   "count": "zigzag",
+   "wave_5_cap": null,
+   "count_status": "PENDING",
+   "count_invalidation": 22370.0,
+   "invalidation_scope": "WAVE_RULE_REFERENCE",
+   "approximate": false,
+   "source": "VG p.273",
+   "state": "PENDING",
+   "hypothesis": "PRIMARY"
+  }
+ ],
+ "setup": null,
+ "trade_plan": null,
+ "settings": {
+  "zone_policy": {
+   "atr_period": 14,
+   "base_body": 0.5,
+   "base_width_atr": 1,
+   "departure_atr": 1,
+   "departure_body": 0.6,
+   "plotting": "full_range",
+   "max_base_candles": 5,
+   "validity_close": true,
+   "spring_window_bars": 6,
+   "spring_reactivates": false
+  }
+ },
+ "views": {
+  "Waves": "Fixture_Waves.png",
+  "Fibonacci": "Fixture_Fibonacci.png",
+  "Structure": "Fixture_Structure.png",
+  "Zones": "Fixture_Zones.png",
+  "Setup": "Fixture_Setup.png",
+  "Combined": "Fixture_Combined.png"
+ },
+ "drawn_labels": {
+  "Waves": [
+   "A?",
+   "B?",
+   "C?",
+   "Elliott Wave"
+  ],
+  "Fibonacci": [
+   "C 0.618 ~22,154.9",
+   "C 1 ~22,090.0",
+   "C 1.618 ~21,984.9",
+   "C past A 0.618 ~22,094.9",
+   "Fibonacci"
+  ],
+  "Structure": [
+   "LH",
+   "HL",
+   "LH",
+   "LL",
+   "H",
+   "L",
+   "BOS",
+   "sweep",
+   "Market Structure"
+  ],
+  "Zones": [
+   "Demand broken, awaiting return",
+   "Supply fresh RBD",
+   "Demand-Supply"
+  ],
+  "Setup": [],
+  "Combined": [
+   "Demand broken, awaiting return",
+   "Supply fresh RBD",
+   "LH",
+   "HL",
+   "LH",
+   "LL",
+   "H",
+   "L",
+   "BOS",
+   "sweep",
+   "A?",
+   "B?",
+   "C?",
+   "C 1 ~22,090.0",
+   "C 1.618 ~21,984.9",
+   "Demand-Supply | Elliott Wave | Fibonacci | Market Structure"
+  ]
+ },
+ "execution_enabled": false
+}

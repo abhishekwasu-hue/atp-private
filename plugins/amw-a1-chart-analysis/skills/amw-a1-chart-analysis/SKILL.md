@@ -5,6 +5,31 @@ description: Analyze trading charts, screenshots or OHLC data by combining Ellio
 
 # AMW A1 Chart Analysis
 
+## Any uploaded chart: run the full engine automatically (do this first)
+
+When the user uploads a chart image, do not stop at a visual read.
+1. Read four things from the image:
+   - the timeframe;
+   - the price pane box `[left, top, right, bottom]` in pixels (candles only; leave out the axis and any empty space after the last candle);
+   - 2–3 price-axis values with their pixel y, in ascending price;
+   - whether the last candle is closed (default: not known).
+2. Write them to `chart.json` (keys: `source`, `instrument`, `timeframe`, `plot`, `price_axis`, `last_candle_closed`).
+3. Run `python3 "<skill folder>/scripts/analyze.py" chart.json --chart-output OUT`.
+
+The plugin then works out the rest itself:
+- It finds every candle from its colours.
+- It runs the full engine: the owner's zone policy, broken-zone states (spring / flip / dead, swap levels), structure across the whole chart, Elliott counts with the book projections, and A1 discovery.
+- It draws each layer on the original image.
+
+Show the layer PNGs first (Structure, Zones, Waves, Setup), then the Marathi summary `*_MR.md`. The Combined view can be crowded.
+
+Always say these limits:
+- prices are screenshot estimates (± about one pixel);
+- candle times are not read;
+- the last candle is dropped unless it is known to be closed;
+- zones close to the policy thresholds can differ from what true OHLC gives;
+- no confirmed entry comes from a screenshot alone; ask for OHLC to confirm.
+
 Read [the source study](references/market-structure-study.md) for pattern definitions, competing conventions, zone geometry and source provenance. Apply this workflow to the supplied data. Treat the combined workflow as AMW analysis. Attribute each book's own criteria separately when comparing methods.
 
 1. Establish instrument, exchange, spot or futures, timeframe, as-of time and whether the latest candle has closed. Use only visible, supplied, or independently verified evidence. Label stale or unavailable inputs. Use 1H or 30m for intraday context, 15m for setup structure and optional RSI, and 5m for trigger by default when supplied. Honor the user's timeframes. Preserve native chart timestamps and distinguish a pivot's occurrence from its confirmation.

@@ -18,3 +18,15 @@ An original screenshot may also supply `visual_zones` after zooming the actual b
 - Swing rows stay WAIT with every level empty unless Daily/4H and 1H evidence exists. Screenshot-timeframe levels go to `chart_references` ("15m Chart References"), never into a plan. Raw anchor labels appear only when explained by a wave role or `reference_definitions`.
 - Each plan keeps `watch_area`, `trigger` (numeric only once the execution pivot is identifiable; otherwise `trigger_status` plus `trigger_rule`) and `entry` (confirmed only) separate, and names its `execution_timeframe`.
 - A zone needs a visible base and departure; a zone the last price has passed is a `POTENTIAL_RETEST_AREA` with role reversal UNVERIFIED. `trade_clearance` is MEASURED only from a planned range to a verified opposing zone; otherwise the figure is a labelled `visual_distance` and trade clearance stays PENDING.
+
+## v0.8.0 automatic chart pipeline (`--chart-output`, scripts/auto_chart.py, scripts/digitize.py)
+
+- **Input:** `source`, `timeframe`, `plot`, `price_axis` (≥ 2 values, ascending price), optional `last_candle_closed`, `colours`/`bull`, `scale`, `file_prefix`.
+- **Digitizing:** the candle colours are the two most frequent saturated colours in the pane. Each column run becomes one candle; the wick gives high and low, and the body rows give open and close.
+- **Measured accuracy:**
+  - The PIL fixture: 100/100 candles, all ≤ 1 px.
+  - A matplotlib-rendered dark chart of real BANKNIFTY 15m: 120/120 candles and directions; high/low median 1.4–1.7 points, max 2.5 points (≈ 1.5 px).
+- **Engine:** candles get synthetic consecutive times (the chart is one continuous unit) and go through `analyze()` with the bundled owner zone policy, `discover()` and the book projections.
+- **Drawing:** zones in every state (active, spring, broken/dead in grey, flip as a purple swap level), every confirmed swing (first swings marked H/L), recent BOS/CHoCH/MSS and sweeps, counts, projections (off-chart ones as labelled edge markers), and the A1 trigger/SL/targets when a setup exists.
+- **Known limit:** zone detection uses hard thresholds, so pixel error can flip a zone. On the BANKNIFTY test chart, true OHLC gave 4 zones and the image gave 2; bias and primary count matched.
+
