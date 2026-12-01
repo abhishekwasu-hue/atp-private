@@ -47,15 +47,13 @@ def closed_bars(rows, cutoff):
 
 
 def pivots(bars, width=2):
+    """Confirmed swing pivots (v0.9.2: delegated to ew_pivots, so equal extremes inside the window form one pivot,
+    at the later bar, as in the Elliott engine). Confirmation = close time of bar i + width."""
+    from ew_pivots import pivots as ew_pivots
     if width < 1:
         raise ValueError("Pivot width must be positive")
-    for i in range(width,len(bars)-width):
-        bar = bars[i]
-        window = bars[i-width:i+width+1]
-        high = sum(x.high >= bar.high for x in window) == 1
-        low = sum(x.low <= bar.low for x in window) == 1
-        if high != low:
-            yield Pivot(bar.t,bars[i+width].t,bar.high if high else bar.low,1 if high else -1)
+    for p in ew_pivots(list(bars),width):
+        yield Pivot(p.t,p.known,p.price,p.side)
 
 
 def alternating(points):

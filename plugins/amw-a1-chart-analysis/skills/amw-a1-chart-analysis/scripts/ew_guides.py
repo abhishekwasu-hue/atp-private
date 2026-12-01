@@ -369,6 +369,11 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
             r = abs(p[2] - p[1]) / abs(p[1] - p[0])
             g["flat_b_min"] = _g(PASS if r >= policy.flat_min else WARN, retracement=r, flat_min=policy.flat_min,
                                  source="VG p.267")
+            # Book: expanded flat B = 1.236 or 1.382 x A; regular flat B ends about at A's start. A B far beyond
+            # A's start argues against a flat (guide only). fib_fit_tolerance unset -> the book's 1.382 itself (Q13).
+            tol = policy.fib_fit_tolerance or 0.0
+            limit = max(fib.RATIOS["flat_b_of_a"]) * (1 + tol)
+            g["flat_b_size"] = _g(PASS if r <= limit else WARN, b_of_a=r, limit=limit, source="VG App. A")
         g["slope_c_vs_a"] = slope_guide(p, x, 0, 2, "STEEPER")
 
     kind = "expanding" if "expanding" in str(count.get("pattern")) + str(subtype) else "contracting"

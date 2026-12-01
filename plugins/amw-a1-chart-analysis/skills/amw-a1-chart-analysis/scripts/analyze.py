@@ -81,7 +81,8 @@ def legacy_count(c, internal, policy):
             "b_retracement":c.get("b_retracement"),"guidelines":guides,"status":Result(c["status"]),
             "anchors":anchors,"detected_at":known,"degree":None,"pivot_degree":c.get("degree"),"next_bias":None,"invalidation":None,
             "current_wave":None,"wave_invalidation":c.get("invalidation"),"live_limits":c.get("live_limits",[]),
-            "score":c.get("score",0),"direction":c["direction"],"warnings":c.get("warnings",[])}
+            "score":c.get("score",0),"score_detail":c.get("score_detail"),"direction":c["direction"],
+            "warnings":c.get("warnings",[])}
 
 
 def wave_counts(bars, cutoff, data, elliott):
@@ -90,7 +91,7 @@ def wave_counts(bars, cutoff, data, elliott):
     Without hypotheses: the engine's ranked counts (ew_pivots -> ew_patterns -> M3 -> M4 score).
     With hypotheses: the analyst's counts, M3-validated, M4-scored, ranked by the same ew_counts.rank.
     count_conflict = the non-FAIL primary and alternate imply opposite next directions (ew_counts dual_plan)."""
-    from ew_counts import guide_scores, rank
+    from ew_counts import guide_scores, rank, score_guides
     from ew_engine import base_pattern
     from ew_types import Policy
     policy = Policy.from_data(data)
@@ -117,8 +118,11 @@ def wave_counts(bars, cutoff, data, elliott):
                   "rules":{k:v.value for k,v in c["rules"].items()},"live_limits":[],"warnings":[],
                   "degree":c.get("degree"),
                   "invalidation":{"price":inv,"scope":"USER"} if inv is not None else None}
-        book, points = guide_scores(ranked,rows,policy)
-        ranked["score"] = c["score"] = points
+        book, _ = guide_scores(ranked,rows,policy)
+        m3 = {k:{"MET":"PASS","DEVIATES":"WARN"}.get(v,v) for k,v in c.get("guidelines",{}).items()}
+        ranked["guides"] = {**m3,**book}
+        ranked["score"], detail = score_guides(ranked["guides"])
+        c["score"], c["score_detail"] = ranked["score"], detail
         c["direction"] = direction
         pool.append(ranked)
     last = bars[-1].close if bars else None

@@ -1,5 +1,18 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.9.2: guide score, flat B size, book wave-5 set, one pivot per equal extreme (owner follow-up 2)
+
+- Guide score = (PASS - WARN) / evaluated guides (INSUFFICIENT_DATA / NOT_YET not evaluated); none -> 0. Shown as
+  "met/evaluated, deviations" in the report and on the engine chart.
+- New guide `flat_b_size`: PASS when B/A <= 1.382 x (1 + fib_fit_tolerance), WARN when larger (guide only).
+- `advance_plans.projections` wave-5 group: .382 / .618 / 1.618 x net(1..3) and 1.0 / .618 x wave 1 only.
+- `market.pivots` delegates to `ew_pivots` (equal extremes = one pivot at the later bar) for structure and zones.
+  BANKNIFTY 20-session sample: the final A1 status, trade plans and the 4 trade-opportunity rows are unchanged; the
+  structural-observation log has 1,332 rows instead of 1,326 (reversal / sweep events at equal extremes).
+- Cluster band reference = the count's full price range. `backtest/ew_cluster_calibration.py` calibrates the
+  tolerance on book clusters and a BANKNIFTY walk-forward (OPEN_QUESTIONS Q14); no live value is set.
+- Regression: the synthetic impulse (waves 1-4) ranks primary over the flat when `fib_fit_tolerance` is set.
+
 ## 0.9.1: one wave-count source for A1 (owner follow-up after the overseer check)
 
 - `analyze.py` takes primary / alternate from `ew_counts.rank` and pivots from `ew_pivots` (equal extremes = one

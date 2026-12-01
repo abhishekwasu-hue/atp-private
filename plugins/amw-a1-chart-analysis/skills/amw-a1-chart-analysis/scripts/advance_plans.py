@@ -8,7 +8,9 @@ C_RATIOS = (.618,1,1.618)
 
 # Book ratio sets per measurement where the book fixes them: wave 5 from wave 1 (wave 3 extended) is
 # 1.0 or .618 x wave 1 from P4 only (VG App. A; ew_types.RATIOS["w5_of_w1_w3_extended"]).
-MEASUREMENT_RATIOS = {"EXTENSION_SAN_WAVE_1":(1.0,.618)}
+# v0.9.2: the wave-5 group uses the same book set as ew_fib: .382 / .618 x net(1..3) and 1.618 x net(1..3) for an
+# extended wave 5 (VG p.272); 1.0 / .618 x wave 1 when wave 3 is extended.
+MEASUREMENT_RATIOS = {"EXTENSION_VG_NET_1_3":(.382,.618,1.618),"EXTENSION_SAN_WAVE_1":(1.0,.618)}
 
 
 def projections(count, timeframe, *, observed=(), approximate=False):
@@ -268,7 +270,7 @@ def engine_lines(plan, engine):
         c = engine.get(key)
         if c:
             inv = (c.get("invalidation") or {}).get("price")
-            lines.append(f'| {title} | {name(c)} | {c["status"]} | {c.get("score",0):g} | '
+            lines.append(f'| {title} | {name(c)} | {c["status"]} | {c.get("score",0):g} ({(c.get("score_detail") or {}).get("text","—")}) | '
                          f'{" → ".join(_fmt(a[1]) for a in c["anchors"])} | {_fmt(inv)} |')
     agreement = {"AGREE":"दोन्ही counts एकाच दिशेला","OPPOSE":"counts विरुद्ध दिशेला: dual plan (OCO)"}.get(engine.get("agreement"))
     if agreement:

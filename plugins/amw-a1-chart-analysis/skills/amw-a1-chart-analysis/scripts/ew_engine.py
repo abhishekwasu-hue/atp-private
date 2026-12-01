@@ -119,10 +119,12 @@ CLUSTER_MIN_LEVELS, CLUSTER_MIN_SOURCES = 3, 2           # notes_FibDecks C2
 
 
 def cluster_band(count: dict | None, policy: Policy) -> float | None:
-    """Price band = policy.cluster_tolerance x |reference swing|; the reference swing is the count's span P0 -> last."""
+    """Price band = policy.cluster_tolerance x |reference swing|; the reference swing is the count's full price range
+    (highest minus lowest anchor). P0 -> last collapses at a B wave, so the range is used (v0.9.2 calibration)."""
     if policy.cluster_tolerance is None or not count or len(count["anchors"]) < 2:
         return None
-    return policy.cluster_tolerance * abs(count["anchors"][-1][1] - count["anchors"][0][1])
+    prices = [a[1] for a in count["anchors"]]
+    return policy.cluster_tolerance * (max(prices) - min(prices))
 
 
 def price_clusters(levels: list[dict], count: dict | None, policy: Policy) -> list[dict]:
