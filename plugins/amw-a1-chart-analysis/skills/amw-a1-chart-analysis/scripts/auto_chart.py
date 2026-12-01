@@ -149,6 +149,18 @@ def build_items(result, setup_result, tf, *, times, price_lo, price_hi, right_t,
     return items
 
 
+def fit_items(items, times, first):
+    """Keep items whose points fall on this chart's candles; zones starting earlier start at the first candle."""
+    out = []
+    for item in items:
+        points = item["points"]
+        if item.get("shape") == "zone" and points[0][0] < first:
+            points = [(first,points[0][1])]+list(points[1:])
+        if all(t in times for t,_ in points):
+            out.append({**item,"points":points})
+    return out
+
+
 def run(config, destination):
     from PIL import Image
     from analyze import analyze
