@@ -28,6 +28,9 @@ jobs:
         with:
           repository: abhishekwasu-hue/AdvanceTradingPlatform
           ref: ${{ steps.atp.outputs.ref }}
+          # Owner 1 Dec: ATP is private now - a read-only token for it (repository secret ATP_READ_TOKEN: a fine-grained
+          # token with Contents: read on AdvanceTradingPlatform only). Without it the checkout is refused.
+          token: ${{ secrets.ATP_READ_TOKEN }}
           path: _atp
           sparse-checkout: backend/requirements.txt
           sparse-checkout-cone-mode: false
