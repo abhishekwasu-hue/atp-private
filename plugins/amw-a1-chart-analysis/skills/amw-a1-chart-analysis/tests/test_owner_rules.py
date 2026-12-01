@@ -43,6 +43,30 @@ class NoUnstatedRewardRiskFilter(unittest.TestCase):
         self.assertTrue(any("reward/risk" in r for r in configured["blocking_reasons"]))
 
 
+class OneToThreeWhenNoTarget(unittest.TestCase):
+    """Owner, 1 Dec: "1 risk reward 1:3" - a trade with no opposing zone ahead exits at 3 x risk."""
+
+    def test_watch_without_opposing_zone_gets_a_3r_target(self):
+        q = qualify_watch({"side":1,"trigger":100.0,"stop":90.0},[],None,.05,3)
+        self.assertEqual(q["targets"],[{"price":130.0,"reward_risk":3.0,"source":"OWNER_RR_SETTING"}])
+        short = qualify_watch({"side":-1,"trigger":100.0,"stop":104.0},[],None,.05,3)
+        self.assertEqual(short["targets"][0]["price"],88.0)
+
+    def test_opposing_zone_targets_are_unchanged(self):
+        q = qualify_watch({"side":1,"trigger":100.0,"stop":90.0},[{"side":-1,"low":103.0,"high":106.0}],None,.05,3)
+        self.assertEqual([t["price"] for t in q["targets"]],[103.0])
+
+    def test_trade_plan_uses_the_owner_ratio_only_without_barriers(self):
+        from intelligence import trade_plan
+        from market import Zone
+        setup = {"side":1,"zone":{"low":95.0,"high":97.0},"level":100.0}
+        plan = trade_plan(setup,"SETUP_CONFIRMED",101.0,[],None,3)
+        self.assertEqual(plan["targets"],[{"price":119.0,"reward_risk":3.0,"source":"OWNER_RR_SETTING"}])
+        supply = Zone(side=-1,low=110,high=112,formed=1,confirmed=2,pattern="RBD",plotting="full_range")
+        plan = trade_plan(setup,"SETUP_CONFIRMED",101.0,[("15m",supply)],None,3)
+        self.assertEqual([t["price"] for t in plan["targets"]],[110])
+
+
 class A1WithoutOpposingZone(unittest.TestCase):
     def test_open_room_passes_the_clearance_gate_but_missing_evidence_waits(self):
         from market import Zone, pullback

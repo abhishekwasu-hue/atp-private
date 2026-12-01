@@ -244,7 +244,7 @@ def nested_execution(watch, parents, execution, reference_price):
             "retest":None,"targets":[],"refinement_status":"NESTED_15M_5M_1M"}
 
 
-def qualify_watch(watch, opposing, minimum_rr, tolerance):
+def qualify_watch(watch, opposing, minimum_rr, tolerance, no_target_rr=None):
     """Grade a watch against its opposing levels. Merge adjacent target edges.
 
     minimum_rr is the user's own setting. None means no R:R filter: the first-target
@@ -264,7 +264,12 @@ def qualify_watch(watch, opposing, minimum_rr, tolerance):
             distinct.append(level)
     targets = [{"price":p,"reward_risk":side*(p-entry)/risk} for p in distinct[:3]]
     if not targets:
-        # Owner decision (1 Dec): no opposing zone ahead - take the trade with the stop loss, no target.
+        # Owner decisions (1 Dec): no opposing zone ahead - take the trade with the stop loss, and exit at his
+        # own reward/risk (no_target_rr, his value 3) when given; otherwise no target.
+        if no_target_rr:
+            return dict(trade,targets=[{"price":entry+side*no_target_rr*risk,"reward_risk":float(no_target_rr),
+                                        "source":"OWNER_RR_SETTING"}],quality="CONDITIONAL",
+                        quality_reason=f"No opposing zone ahead: stop-loss trade, target at 1:{no_target_rr:g} (owner setting)")
         return dict(trade,targets=targets,quality="CONDITIONAL",
                     quality_reason="No opposing zone ahead: stop-loss trade, no target (exit by the user's settings)")
     if minimum_rr is None:
@@ -327,7 +332,7 @@ def retest_lifecycle(bars, side, trigger, stop, broken_at, expires, cutoff):
 
 
 def structural_models(bars, frame, gap_history, count, sessions, cutoff, minimum_rr, context, *,
-                      lookback_bars=375, expiry_bars=None):
+                      lookback_bars=375, expiry_bars=None, no_target_rr=None):
     """Replay independent structural seeds using a shared pullback gate.
 
     The chart is read as one continuous unit (OWNER_RULES C.4): events come from the last
@@ -385,7 +390,7 @@ def structural_models(bars, frame, gap_history, count, sessions, cutoff, minimum
             # zone evidence before grading a replayed retest.
             known_zones = [z for z in zones if z["side"]==-side and z["confirmed"]<=t]
             q = qualify_watch({"side":side,"trigger":entry.close if entry else p.price,"stop":stop},
-                              known_zones,minimum_rr,.05)
+                              known_zones,minimum_rr,.05,no_target_rr)
             state = trail[-1]
             if entry:
                 # A structural retest is a historical event. The report has no
