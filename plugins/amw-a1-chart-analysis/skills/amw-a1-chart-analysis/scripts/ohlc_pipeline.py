@@ -222,7 +222,7 @@ def run(data, output, analyze):
             if not items:
                 continue
             filename = root/(str(len(overlays))+"_"+layer.replace(" ","_")+".png")
-            render(chart["file"],filename,{**spec,"layer":layer,"items":items,"omit_crowded_labels":True})
+            render(chart["file"],filename,{**spec,"layer":layer,"items":items,"omit_crowded_labels":True,"legend":"concepts"})
             from PIL import Image
             with Image.open(chart["file"]) as original,Image.open(filename) as marked:
                 marked.load()
@@ -349,7 +349,7 @@ def run(data, output, analyze):
         filename = root/(name+"_Opportunity.png")
         marks.insert(0,{"layer":"Trade Setup","points":[(grid[0],low+(high-low)*.94)],
                         "label":name+" | WAIT / conditional"})
-        render(chart["file"],filename,{**spec,"layer":"Trade Setup","items":marks,"omit_crowded_labels":True})
+        render(chart["file"],filename,{**spec,"layer":"Trade Setup","items":marks,"omit_crowded_labels":True,"legend":"concepts"})
         additions[name] = str(filename)
     momentum = next((r["evidence"]["15m"]["momentum"] for r in summaries.values()
                      if "15m" in r["evidence"]),None)

@@ -23,7 +23,7 @@ from advance_plans import projections
 from digitize import digitize
 from market import alternating, closed_bars, pivots
 from ohlc_pipeline import MINUTES, ZONE_POLICY, discover
-from overlay import price_mapping, render
+from overlay import concept_style, price_mapping, render
 
 BASE_T = 1_700_000_000
 STATE_TEXT = {"FRESH":"fresh","TESTED":"tested","SPRING":"spring (back inside)",
@@ -93,20 +93,21 @@ def build_items(result, setup_result, tf, *, times, price_lo, price_hi, right_t,
         point = asdict(p) if hasattr(p,"__dataclass_fields__") else p
         labelled.add((point["t"],point["price"]))
         if inside(point["price"]):
-            items.append({"layer":"Market Structure","points":[(point["t"],point["price"])],"label":label})
+            items.append({"layer":"Market Structure","style":concept_style(label),
+                          "points":[(point["t"],point["price"])],"label":label})
     # The engine labels a swing against the previous one on its side; the first swings have none, so they
     # are marked H / L here, so that the whole chart's structure is visible.
     for p in alternating(list(pivots(list(bars),2))):
         if (p.t,p.price) not in labelled and inside(p.price):
-            items.append({"layer":"Market Structure","points":[(p.t,p.price)],"label":"H" if p.side == 1 else "L"})
+            items.append({"layer":"Market Structure","style":"Swing","points":[(p.t,p.price)],"label":"H" if p.side == 1 else "L"})
     for label,t,p in structure.get("events",[])[-6:]:
         point = asdict(p) if hasattr(p,"__dataclass_fields__") else p
         if inside(point["price"]):
-            items.append({"layer":"Market Structure","shape":"line","points":[(point["t"],point["price"]),(t,point["price"])],
-                          "label":label})
+            items.append({"layer":"Market Structure","style":concept_style(label),"shape":"line",
+                          "points":[(point["t"],point["price"]),(t,point["price"])],"label":label})
     for sweep in frame.get("liquidity",{}).get("sweeps",[])[-4:]:
         if inside(sweep["extreme"]):
-            items.append({"layer":"Market Structure","points":[(sweep["at"],sweep["extreme"])],"label":"sweep"})
+            items.append({"layer":"Market Structure","style":"Sweep","points":[(sweep["at"],sweep["extreme"])],"label":"sweep"})
     # Elliott: primary and alternate counts with their anchors; book projections from the same anchors.
     for name,layer in (("primary","Elliott Wave"),("alternate","Alternate Wave Count")):
         count = result.get(name)
@@ -126,20 +127,24 @@ def build_items(result, setup_result, tf, *, times, price_lo, price_hi, right_t,
         if keep and level["wave_role"] in ("C","5","B") and level["measurement"] != "RETRACEMENT":
             tag = {"COMPLETION":"C","PAST_A":"C past A","EXPANDED_FLAT_B":"exp-flat B",
                    "EXTENSION_VG_NET_1_3":"W5 VG","EXTENSION_SAN_WAVE_1":"W5 Sanden"}.get(level["measurement"],level["wave_role"])
+            style = ("Alternate Wave Count" if level["hypothesis"]!="PRIMARY" else
+                     {"COMPLETION":"Projection C","PAST_A":"Projection C past A","EXPANDED_FLAT_B":"Projection B",
+                      "EXTENSION_VG_NET_1_3":"Projection W5 VG","EXTENSION_SAN_WAVE_1":"Projection W5 Sanden"}
+                     .get(level["measurement"],"Projection C"))
             line("Fibonacci",level["anchors"][-1][0],level["price"],f'{tag} {level["ratio"]:g} ~{level["price"]:,.1f}',
-                 style="Elliott Wave" if level["hypothesis"]=="PRIMARY" else "Alternate Wave Count",projected=True)
+                 style=style,projected=True)
     # Trade setup (A1): zone visit, trigger, structural stop, targets; screenshot estimate only.
     plan = (setup_result or {}).get("trade_plan") or {}
     if setup_result and plan:
         side = plan["side"]
-        line("Trade Setup",setup_result["setup_visit"],plan["trigger"],f'Trigger {plan["trigger"]:,.1f}')
-        line("Trade Setup",setup_result["setup_visit"],plan["structural_stop"],f'SL {plan["structural_stop"]:,.1f}',style="Supply" if side==1 else "Demand")
+        line("Trade Setup",setup_result["setup_visit"],plan["trigger"],f'Trigger {plan["trigger"]:,.1f}',style="Trigger")
+        line("Trade Setup",setup_result["setup_visit"],plan["structural_stop"],f'SL {plan["structural_stop"]:,.1f}',style="Stop")
         targets = plan.get("targets") or (plan.get("conditional") or {}).get("targets",[])
         for i,target in enumerate(targets,1):
             line("Trade Setup",setup_result["setup_visit"],target["price"],f'T{i} {target["reward_risk"]:.1f}R',
-                 style="Demand" if side==1 else "Supply",projected=True)
+                 style="Target",projected=True)
         if setup_result.get("signal_at") and setup_result.get("entry_price") is not None:
-            items.append({"layer":"Trade Setup","points":[(setup_result["signal_at"],setup_result["entry_price"])],
+            items.append({"layer":"Trade Setup","style":"Entry","points":[(setup_result["signal_at"],setup_result["entry_price"])],
                           "label":"A1 confirmed (estimate)"})
     return items
 
@@ -184,7 +189,7 @@ def run(config, destination):
     items = build_items(result,setup_result,tf,times=times,price_lo=price_lo,price_hi=price_hi,
                         right_t=right_t,wave_levels=wave_levels,bars=closed_bars(rows,cutoff))
     spec = {"plot":[plot[0],plot[1],max(plot[2],right_x),plot[3]],"time_axis":time_axis,
-            "price_axis":config["price_axis"],"scale":scale,"omit_crowded_labels":True,"legend":True}
+            "price_axis":config["price_axis"],"scale":scale,"omit_crowded_labels":True,"legend":"concepts"}
     prefix = config.get("file_prefix","Chart")
     files,drawn = {},{}
     for name,layer in (("Waves","Elliott Wave"),("Fibonacci","Fibonacci"),("Structure","Market Structure"),

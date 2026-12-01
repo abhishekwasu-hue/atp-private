@@ -688,15 +688,13 @@
   "Waves": [
    "A?",
    "B?",
-   "C?",
-   "Elliott Wave"
+   "C?"
   ],
   "Fibonacci": [
    "C 0.618 ~22,154.9",
    "C 1 ~22,090.0",
    "C 1.618 ~21,984.9",
-   "C past A 0.618 ~22,094.9",
-   "Fibonacci"
+   "C past A 0.618 ~22,094.9"
   ],
   "Structure": [
    "LH",
@@ -706,13 +704,11 @@
    "H",
    "L",
    "BOS",
-   "sweep",
-   "Market Structure"
+   "sweep"
   ],
   "Zones": [
    "Demand broken, awaiting return",
-   "Supply fresh RBD",
-   "Demand-Supply"
+   "Supply fresh RBD"
   ],
   "Setup": [],
   "Combined": [
@@ -730,8 +726,7 @@
    "B?",
    "C?",
    "C 1 ~22,090.0",
-   "C 1.618 ~21,984.9",
-   "Demand-Supply | Elliott Wave | Fibonacci | Market Structure"
+   "C 1.618 ~21,984.9"
   ]
  },
  "execution_enabled": false
