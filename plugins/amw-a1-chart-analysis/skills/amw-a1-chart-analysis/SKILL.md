@@ -61,3 +61,22 @@ When a readable clean screenshot shows a recognizable base and departure, pass v
 For the screenshot output, show the report's conditional Elliott C projection levels and approximate Long/Short references separately for Intraday and Swing. Show visual Demand/Supply zones when the runner verifies the supplied base and departure. For a missing zone say unavailable. Swing references derived from the visible chart are context markers, and do not establish a swing zone or an entry. Show WAIT and the missing timeframes or retest evidence.
 
 For advance planning, use the four explicit Intraday Long/Short and Swing Long/Short records from `advance_plans` and present them in the main Marathi response even at WAIT. Attach the generated Marathi plan and annotated charts. Read primary and independently anchored alternate `wave_projections`, including off-chart levels. Give projected prices and WATCH areas as conditional evidence. Only use source-timeframe references for a screenshot without higher-timeframe evidence. Keep those references in the separate chart-references section, never in a Swing row; show Swing Buy and Swing Sell as WAIT with empty levels until Daily/4H context and 1H execution evidence exist. Show each plan's execution timeframe, keep watch area, trigger and confirmed entry separate, and label a distance to an unverified zone as visual distance. See the v0.4.8 contract in [chart review](references/chart-review.md).
+
+## Plan vocabulary and safety (always apply)
+
+Keep four different things apart in every plan and in the Marathi summary:
+- **Structure reference** (`reference_level`): a swing level for context. It is not a zone and not an entry.
+- **Watch zone** (`planned_area`, kind WATCH_AREA or ZONE_PROJECTION_CONFLUENCE): where price is to be observed. Projected Elliott levels are conditional.
+- **Trigger**: the frozen local-structure level that needs a closed-bar break after the pullback into the watch zone.
+- **Confirmed entry**: exists only when lifecycle reaches CONFIRMED, meaning pullback, then a closed break, then a LATER closed directional retest that defends the broken level. A touch, wick, unfinished candle or a break and retest inside one bar is never an entry. Entry stays null otherwise.
+
+Always present all four independent plans (Intraday Buy, Intraday Sell, Swing Buy, Swing Sell) in Marathi, each with its own status, even when all are WAIT. The four plans are the `advance_plans` records of `--ohlc-output` (OHLC) or `--screenshot-output` (screenshot); `--signals` alone does not emit them. Missing or unverifiable evidence means WAIT. Never fill a missing gate with a guess. Conflicting directions are independent timeframe hypotheses, not a contradiction. Broker execution is disabled: `execution_eligible` is always false, there are no orders, no broker calls and no position sizing. This is analysis only, not investment advice.
+
+## Running the scripts
+
+Requires Python 3.10+; PNG export needs `Pillow` and signal validation needs `jsonschema` (`requirements.txt`). Without them the analysis JSON still runs, and each blocked output must be named as unavailable, never implied.
+
+- **Claude Code (plugin):** `python3 "${CLAUDE_SKILL_DIR}/scripts/analyze.py" INPUT.json [--marathi | --signals | --ohlc-output DIR | --screenshot-output DIR]`. Write outputs to a folder in the current project, not inside the plugin folder.
+- **Claude App (uploaded skill):** find the uploaded file (usually under `/mnt/user-data/uploads`) and this skill's folder with `SK=$(dirname "$(find / -path '*amw-a1-chart-analysis/scripts/analyze.py' 2>/dev/null | head -1)")/..`; never assume a laptop path. If a module is missing, try `pip install Pillow jsonschema`. Save outputs to `/mnt/user-data/outputs` when it exists.
+- For OHLC or CSV input build the JSON described in `references/usage.md` and `references/ohlc-pipeline.md`; for a screenshot follow `references/chart-review.md`. Never invent bars, RSI values or zones.
+- The ATP bridge (`atp_zone_settings`, `scripts/atp_adapter.py`) needs a private ATP backend that is not part of this skill; use supplied zone records or the bundled zone policy instead.

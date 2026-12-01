@@ -1,0 +1,13 @@
+{
+  "name": "atp-private",
+  "owner": { "name": "Abhishek Wasu" },
+  "description": "Abhi's private Claude Code plugins.",
+  "plugins": [
+    {
+      "name": "amw-a1-chart-analysis",
+      "source": "./plugins/amw-a1-chart-analysis",
+      "description": "AMW A1 Advanced Chart & Trade Intelligence V2: Elliott Wave, Demand–Supply, Marathi plans. Analytical only; broker execution disabled.",
+      "version": "0.4.8"
+    }
+  ]
+}

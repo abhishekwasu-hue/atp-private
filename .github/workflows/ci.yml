@@ -43,3 +43,28 @@ jobs:
         run: python -c "import atp_private, json; print(json.dumps(atp_private.status()))"
       - name: Tests (package + copied Trade engine tests; C6 skips print their reason)
         run: python -m pytest -q -rfEs -p no:cacheprovider
+
+  # AMW A1 plugin: its own unittest suite (not under pytest testpaths) and the Claude App ZIP,
+  # rebuilt from this commit so an update never needs a hand-made archive.
+  amw-a1-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install plugin requirements
+        run: python -m pip install -r plugins/amw-a1-chart-analysis/skills/amw-a1-chart-analysis/requirements.txt
+      - name: Plugin tests (includes the version-sync and ZIP checks)
+        working-directory: plugins/amw-a1-chart-analysis/skills/amw-a1-chart-analysis
+        run: python -m unittest discover -s tests -v
+      - name: Build the Claude App ZIP
+        run: python plugins/amw-a1-chart-analysis/build_app_zip.py dist/AMW_A1_Claude_App_Skill.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AMW_A1_Claude_App_Skill
+          path: dist/AMW_A1_Claude_App_Skill.zip
+          if-no-files-found: error
