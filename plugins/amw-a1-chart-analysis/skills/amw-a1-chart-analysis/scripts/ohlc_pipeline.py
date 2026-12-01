@@ -245,6 +245,26 @@ def run(data, output, analyze):
                 if marked.size!=original.size:
                     raise ValueError("Export dimensions changed")
             views[layer] = str(filename)
+        # v0.9.0: the Elliott engine view (M3-M7): counts, invalidation, M5 levels, clusters, channels,
+        # triangle thrust and the book setups' structural levels, on the wave timeframe.
+        chart = charts.get(result["wave_timeframe"])
+        engine = result.get("elliott") or {}
+        if chart and engine.get("primary"):
+            from auto_chart import fit_items
+            from ew_overlay import items as ew_items, zoom_bars
+            wave_bars = closed_bars(frames.get(result["wave_timeframe"],[]),cutoff)
+            zoom = root/(f'{result["wave_timeframe"]}_ew_zoom_{name}.png')
+            spec = candle_chart(zoom_bars(wave_bars,engine),zoom,
+                                f'{data.get("instrument","OHLC")} | {result["wave_timeframe"]} | Elliott engine')
+            chart = {"file":str(zoom),"coordinates":spec} if spec else chart
+            spec = chart["coordinates"]
+            times = [t for t,_ in spec["time_axis"]]
+            marks = fit_items(ew_items(engine,spec),set(times),times[0])
+            if marks:
+                filename = root/(str(len(overlays))+"_Elliott_Engine.png")
+                render(chart["file"],filename,{**spec,"layer":"Combined Analysis","items":marks,
+                       "omit_crowded_labels":True,"legend":"concepts"})
+                views["Elliott Engine"] = str(filename)
         overlays[name] = views
     additions = {}
     price_structure = {}
@@ -497,10 +517,12 @@ def run(data, output, analyze):
     }
     (root/"Advance_Plans_MR.md").write_text(marathi_report(data.get("instrument","OHLC"),
                                                            all_projections,advanced,approximate=False,
-                                                           settings=settings),encoding="utf-8")
+                                                           settings=settings,
+                                                           engines={n:r.get("elliott") for n,r in summaries.items()}),
+                                            encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.8.1","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.9.0","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

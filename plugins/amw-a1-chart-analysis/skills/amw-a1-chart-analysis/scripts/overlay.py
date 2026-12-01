@@ -4,7 +4,8 @@ from pathlib import Path
 from math import exp, log
 
 LAYERS = {"Clean Chart","Elliott Wave","Demand–Supply","Market Structure","Fibonacci",
-          "RSI Divergence","Trade Setup","Alternate Wave Count","Combined Analysis"}
+          "RSI Divergence","Trade Setup","Alternate Wave Count","Combined Analysis",
+          "Channels","Triangle Thrust","Setups"}
 COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
           "Alternate Wave Count":"#9153b0","Trade Setup":"#a36708",
           # Broken-zone states (P3b): a dead or broken zone, a swap level after a flip, a spring mark.
@@ -14,14 +15,19 @@ COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
           "BOS":"#0284c7","CHoCH":"#ea580c","MSS":"#c026d3","Sweep":"#ca8a04",
           "Projection C":"#0d9488","Projection C past A":"#65a30d","Projection W5 VG":"#4338ca",
           "Projection W5 Sanden":"#db2777","Projection B":"#92400e",
-          "Trigger":"#f97316","Stop":"#dc2626","Target":"#16a34a","Entry":"#ca8a04"}
+          "Trigger":"#f97316","Stop":"#dc2626","Target":"#16a34a","Entry":"#ca8a04",
+          # v0.9.0 Elliott engine layers (M5 levels and clusters, channels, triangle thrust).
+          "Fib level":"#0d9488","Fib cluster":"#f59e0b","Channel":"#0369a1","Thrust":"#be185d",
+          "Invalidation":"#e11d48"}
 LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken / dead zone","Swap":"Swap level (flip)",
                 "Spring":"Spring","Elliott Wave":"Primary count","Alternate Wave Count":"Alternate count",
                 "Bullish swing":"HH / HL","Bearish swing":"LH / LL","Swing":"First swing H / L",
                 "BOS":"BOS","CHoCH":"CHoCH","MSS":"MSS","Sweep":"Sweep",
                 "Projection C":"C projection","Projection C past A":"C past A (VG)","Projection W5 VG":"Wave 5 (VG)",
                 "Projection W5 Sanden":"Wave 5 (Sanden)","Projection B":"Expanded-flat B",
-                "Trigger":"Trigger","Stop":"Stop loss","Target":"Target","Entry":"A1 entry"}
+                "Trigger":"Trigger","Stop":"Stop loss","Target":"Target","Entry":"A1 entry",
+                "Fib level":"Fibonacci level (M5)","Fib cluster":"Fibonacci cluster","Channel":"Wave channel",
+                "Thrust":"Triangle thrust","Invalidation":"Count invalidation"}
 
 
 def concept_style(label):
@@ -251,8 +257,10 @@ def evidence_items(result, timeframe, spec):
             # Show a compact selection by default. The JSON evidence carries all ratios.
             if level["ratio"] in (.382,.618,1,1.618):
                 name = level["name"]
-                style = ("Projection W5 VG" if "VG" in name else "Projection W5 Sanden" if "Sanden" in name
-                         else "Projection B" if name.startswith("B") else "Projection C")
+                # v0.9.0 M5 names: "w5 = r x net(1..3)" (VG p.272), "w5 = r x w1" (wave-1 based), "B = ...".
+                style = ("Projection W5 VG" if "VG" in name or "net(1..3)" in name else
+                         "Projection W5 Sanden" if "Sanden" in name or name.startswith("w5") else
+                         "Projection B" if name.startswith("B") else "Projection C")
                 add("Fibonacci",[(max(t for t,_ in level["anchors"]),level["price"]),(last,level["price"])],
                     shape="line",projected=True,label=f'{name} {level["ratio"]:g}',style=style)
     structure = frame.get("internal",{})

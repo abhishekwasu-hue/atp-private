@@ -1,0 +1,187 @@
+"""One entry point for the Elliott-wave engine (M1-M10) used by analyze.py, advance_plans.py, screenshot_bundle.py,
+overlay.py and auto_chart.py.
+
+run(bars, data, cutoff) -> {"primary", "alternate", "agreement", "dual_plan", "levels", "clusters", "channels",
+"thrust", "setups", "confirmations", "management", "policy", "warnings"}.
+
+Context for the A1 lifecycle only: it never changes the A1 status, never sizes, never places orders
+(execution_eligible is always False, C3). Closed bars up to `cutoff` only (C1). No clock logic (C2).
+"""
+from __future__ import annotations
+
+import ew_channels as ch
+import ew_fib as fib
+from ew_counts import build
+from types import SimpleNamespace
+
+from ew_types import Policy
+
+MOTIVE = ("impulse", "extended_1", "extended_3", "extended_5", "truncated")
+DIAGONAL = ("leading", "ending")
+
+
+def _row(bar) -> dict:
+    return bar if isinstance(bar, dict) else {k: getattr(bar, k) for k in ("t", "open", "high", "low", "close")}
+
+
+def base_pattern(name: str) -> str:
+    """Validator output names (ending_contracting, expanded_flat, barrier_triangle...) -> M2 pattern names."""
+    name = str(name)
+    for base in ("leading", "ending"):
+        if name.startswith(base):
+            return base
+    if "flat" in name:
+        return "flat"
+    if name.endswith("triangle") or name.startswith("triangle"):
+        return "triangle"
+    return name
+
+
+def count_levels(count: dict | None) -> list[dict]:
+    """M5 levels for the next leg of one count (projections are dashed on the chart; observed anchors solid)."""
+    if not count:
+        return []
+    p = [a[1] for a in count["anchors"]]
+    d, n, pattern = count["direction"], len(p), count["pattern"]
+    out: list[dict] = []
+    if pattern in MOTIVE or pattern in DIAGONAL:
+        extended = int(pattern[-1]) if pattern.startswith("extended_") else None
+        if n == 2:
+            out = [lv for lv in fib.retracements(p, d) if lv["name"].startswith("w2")]
+        elif n == 3:
+            out = fib.wave3_levels(p, d)
+        elif n == 4:
+            out = [lv for lv in fib.retracements(p, d) if lv["name"].startswith("w4")]
+        elif n == 5:
+            out = fib.wave5_levels(p, d, extended) + fib.dividers(p[0], p[3], p[4], d)
+        else:
+            out = [lv for lv in fib.retracements(p, d) if lv["name"].startswith("impulse")]
+    elif pattern == "zigzag" and n >= 3:
+        out = fib.zigzag_levels(p[0], p[1], p[2], d)
+    elif pattern == "flat" and n >= 2:
+        b = p[2] if n >= 3 else None
+        out = fib.expanded_flat_levels(p[0], p[1], b, d) + fib.regular_flat_levels(p[0], p[1], b, d)
+        if n >= 3:
+            out = [lv for lv in out if not lv["name"].startswith("B")]
+    elif pattern == "double_zigzag" and n >= 3:
+        out = fib.double_zigzag_levels(p[0], p[1], p[2], d)
+    elif pattern == "triple_zigzag" and n >= 5:
+        out = fib.triple_zigzag_levels(p[0], p[1], p[2], p[3], p[4], d)
+    elif pattern.startswith("triangle") and 3 <= n < 6:
+        kind = "expanding" if "expanding" in str(count.get("subtype")) else "contracting"
+        out = fib.triangle_leg_levels(p, kind)
+    for lv in out:
+        lv["count"] = pattern
+    return out
+
+
+def channels(count: dict | None, bars: list[dict], policy: Policy) -> list[dict]:
+    """Impulse channel (P2-P4 base, parallel through P3 or P1) and zigzag channel, as two-point segments."""
+    if not count:
+        return []
+    imap = {b["t"]: i for i, b in enumerate(bars)}
+    pts = [(imap.get(a[0]), a[1]) for a in count["anchors"]]
+    if any(x is None for x, _ in pts):
+        return []
+    d, out = count["direction"], []
+    end = len(bars) - 1
+    seg = lambda ln, x0: [(bars[x0]["t"], ch.value_at(ln, x0)), (bars[end]["t"], ch.value_at(ln, end))]
+    if count["pattern"] in MOTIVE and len(pts) >= 5:
+        chan = ch.impulse_channel(pts, d, policy)
+        out.append({"name": "Impulse base 2-4", "points": seg(chan["base"], pts[2][0])})
+        out.append({"name": f"Impulse parallel through {chan['through']}", "points": seg(chan["parallel"], pts[1][0]),
+                    "projected": True})
+    elif count["pattern"] == "zigzag" and len(pts) >= 3:
+        chan = ch.zigzag_channel(pts[0], pts[1], pts[2], d)
+        out.append({"name": "Zigzag base A0-B", "points": seg(chan["base"], pts[0][0])})
+        out.append({"name": "Zigzag parallel through A", "points": seg(chan["parallel"], pts[1][0]), "projected": True})
+    elif count["pattern"] in DIAGONAL and len(pts) >= 5:
+        out.append({"name": "Diagonal 1-3 line", "points": seg(ch.line(pts[1], pts[3]), pts[1][0]), "projected": True})
+        out.append({"name": "Diagonal 2-4 line", "points": seg(ch.line(pts[2], pts[4]), pts[2][0]), "projected": True})
+    return out
+
+
+def thrust(count: dict | None, bars: list[dict]) -> dict | None:
+    """Minimum thrust after a complete 5-leg triangle (start of A + ends of A..E)."""
+    if not count or not count["pattern"].startswith("triangle") or len(count["anchors"]) != 6:
+        return None
+    imap = {b["t"]: i for i, b in enumerate(bars)}
+    pts = [(imap.get(a[0]), a[1]) for a in count["anchors"]]
+    if any(x is None for x, _ in pts):
+        return None
+    kind = "expanding" if "expanding" in str(count.get("subtype")) else "contracting"
+    lv = fib.triangle_thrust(pts, -count["direction"], kind)
+    lv["t"] = count["anchors"][-1][0]
+    return lv
+
+
+def run(bars, data: dict | None = None, cutoff: int | None = None) -> dict:
+    data = data or {}
+    policy = Policy.from_data(data)
+    rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
+    if len(rows) < 3:
+        return {"primary": None, "alternate": None, "agreement": None, "dual_plan": False, "levels": [],
+                "clusters": [], "channels": [], "thrust": None, "setups": [], "confirmations": [],
+                "management": [], "policy": policy.as_dict(), "warnings": ["not enough closed bars"],
+                "execution_eligible": False}
+    last = rows[-1]["close"]
+    counts = build(rows, policy, cutoff=cutoff, last_price=last)
+    primary, alternate = counts["primary"], counts["alternate"]
+    levels = count_levels(primary) + [dict(lv, alternate=True) for lv in count_levels(alternate)]
+    out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
+           "dual_plan": counts["dual_plan"], "demoted": counts["demoted"], "rejected": counts["rejected"],
+           "levels": levels, "clusters": fib.clusters(levels, policy.cluster_tolerance),
+           "channels": channels(primary, rows, policy), "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "setups": [], "confirmations": [], "management": [], "policy": policy.as_dict(),
+           "warnings": (primary or {}).get("warnings", []), "execution_eligible": False}
+    _attach_m7_m9(out, rows, data, policy)
+    return out
+
+
+def _lower_counts(rows: list[dict], count: dict | None, policy: Policy) -> list[dict]:
+    """Lower-degree counts of the bars since the count's last-leg start (the lower width plays the middle role)."""
+    if not count or len(count["anchors"]) < 2:
+        return []
+    start = count["anchors"][-2][0]
+    part = [r for r in rows if r["t"] >= start]
+    if len(part) < 5:
+        return []
+    widths = dict(policy.degree_widths)
+    lower = Policy(**{**policy.as_dict(), "degree_widths": {"higher": widths["middle"], "middle": widths["lower"],
+                                                             "lower": widths["lower"]}})
+    return build(part, lower)["ranked"][:6]
+
+
+def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> None:
+    """M7 setups and M8 confirmations for the primary (and the alternate when it implies the other side).
+    M9 (structural stop phases) runs per open setup in the caller's replay; here only the initial level is given."""
+    import ew_confirm as cf
+    import ew_setups as st
+    primary, alternate = out["primary"], out["alternate"]
+    if not primary:
+        return
+    bars = [SimpleNamespace(**r) for r in rows]
+    targets = [lv for lv in out["levels"] if not lv.get("alternate")]
+    alt_targets = [lv for lv in out["levels"] if lv.get("alternate")]
+    try:
+        found = st.setups(primary, policy, bars=bars, lower_count=_lower_counts(rows, primary, policy) or None,
+                          alternate=alternate, targets=targets, alternate_targets=alt_targets,
+                          alternate_lower_count=_lower_counts(rows, alternate, policy) or None,
+                          clusters=out["clusters"])
+    except (ValueError, KeyError, IndexError) as error:
+        found = []
+        out["warnings"] = out["warnings"] + [f"setups not computed: {error}"]
+    out["setups"] = found
+    out["management"] = [{"setup": x["id"], "phase": "ARMED", "stop_level": x["invalidation_level"]}
+                         for x in found if x.get("invalidation_level") is not None]
+    values = cf.rsi(bars, policy.rsi_period)
+    for name, count in (("primary", primary), ("alternate", alternate)):
+        if not count:
+            continue
+        probe = dict(count, pattern="impulse" if count["pattern"] in MOTIVE else count["pattern"])
+        tag = cf.wave_pair_divergence(probe, values, bars)
+        side = st.implied_side(count)
+        tag["count"] = name
+        if side is not None:
+            tag["agreement"] = cf.conflict(side, [tag.get("type")])["tag"]
+        out["confirmations"].append(tag)

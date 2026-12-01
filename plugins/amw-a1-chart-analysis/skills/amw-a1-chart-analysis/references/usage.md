@@ -42,6 +42,32 @@ The engine proposes windows of confirmed pivots for provisional review. To valid
 
 Optional `forms` lists verified subwave pattern names (e.g. A, B, C forms) and enables the book rules that depend on them (flat A/B never triangles; zigzag B band by form). Book guidelines are reported in each count's `guidelines` (MET / DEVIATES / NOT_YET / UNKNOWN) and never fail a count; see the v0.5.0 section of the study. Patterns include impulse, extended_1, extended_3, extended_5, truncated, leading, ending, zigzag, flat, triangle, double_zigzag, triple_zigzag, double_three and triple_three. Leading diagonal supports the Trade 5–3–5–3–5 convention and the 3–3–3–3–3 alternative from the study notes. The 90% Flat B threshold is a profile convention derived from the primary study. Equal-end tolerance and relative extension size in the validator are configurable classification conventions. Fibonacci ratios are analytical guidelines. An optional `fib_cluster_tolerance` in points enables clustering with independent swing anchors.
 
+### Elliott engine (v0.9.0)
+
+Every OHLC analysis returns `elliott` from `scripts/ew_engine.py` on the wave timeframe: `primary`, `alternate`
+(the best non-FAIL count that differs), `agreement` (AGREE / OPPOSE; OPPOSE sets `dual_plan`), `levels` (M5),
+`clusters`, `channels`, `thrust`, `setups` (S1-S14 structural levels with state ARMED / TRIGGERED /
+INVALIDATED / INSUFFICIENT_DATA), `confirmations` (RSI wave-pair divergence), `management` (initial structural
+level per setup) and `warnings`. It is context only: it never changes the A1 status and `execution_eligible` is
+always false.
+
+Rule status: PASS / FAIL / PENDING / INSUFFICIENT_DATA. A RULE failure rejects a count; a GUIDE only adds to
+`score`; missing evidence (no subwaves, unset tolerance) is INSUFFICIENT_DATA, never PASS. Ranking: rule status,
+then guide score, then the newest end anchor, then more anchors. Each count carries `invalidation`
+({price, scope WAVE_RULE | USER, reason}) and `live_limits`.
+
+All thresholds are in one object, set with `ew_policy` (keys of `ew_types.Policy`): `degree_widths` (defaults
+from `external_pivot_width` / `pivot_width` / `internal_wave_pivot_width`), `candidate_windows`,
+`equal_tolerance`, `flat_min`, `extension_ratio_fallback`, `steep_wave3_ratio`, `fib_fit_tolerance`,
+`cluster_tolerance`, `trigger_buffer`, `break_semantics` (CLOSED_BAR | INTRABAR), `entry_style`
+(CONSERVATIVE | MODERATE | AGGRESSIVE), `rsi_period`, `enable_macd`, `enable_candles`, `dark_cloud_depth`,
+`bear_control_max`, `bull_control_min`, `control_mid`, `expiry_buffer_bars`. Unset tolerances stay unset (no
+silent defaults); open items and their defaults are in [OPEN_QUESTIONS](OPEN_QUESTIONS.md).
+
+Tests: `python -m unittest discover -s tests -v` (CI runs the same command). Engine tests:
+`tests/test_ew_m1_m2.py`, `test_ew_m3_m6.py`, `test_ew_m4_m5.py`, `test_ew_m7_m10.py` (answer keys, review
+probes, mirrored bull / bear cases, replay at a cutoff).
+
 ## Screenshots and overlay
 
 Use `screenshot` with a `plot` pixel box, three or more ordered `price_axis` pairs [price, y], and optional candidate objects with `pattern` and `pixels` as [x,y] pairs. Treat derived levels as visual estimates. Screenshot mode keeps completion provisional and returns WAIT. Keep `as_of` absent if the chart omits it.

@@ -1,0 +1,166 @@
+"""Shared types, the one policy object and small geometry helpers for the Elliott-wave engine (M1-M10).
+
+Source of truth: trade-data research/books/notes/notes_VisualGuideEW_IMPLEMENTATION.md (Visual Guide to Elliott
+Wave Trading, Gorman & Kennedy). Constraints: closed bars only, no clock/day logic (bar counts only), no R:R
+filters / sizing / orders, RULE fails a count, GUIDE only scores, missing evidence = INSUFFICIENT_DATA.
+
+Status words
+  rules:  PASS | FAIL | PENDING | INSUFFICIENT_DATA        (FAIL rejects the count)
+  guides: PASS | WARN | INSUFFICIENT_DATA                    (never rejects)
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, asdict
+from math import isfinite
+from typing import Any
+
+PASS, FAIL, PENDING, INSUFFICIENT = "PASS", "FAIL", "PENDING", "INSUFFICIENT_DATA"
+WARN = "WARN"
+HIGH, LOW = "HIGH", "LOW"
+
+# Book ratio sets per use (App. A); no global list (review L2).
+RATIOS = {
+    "retrace_w2": (.5, .618, .786),           # wave 2 of 1: deep, focus .618
+    "retrace_w4": (.236, .382, .5),            # wave 4 of 3: shallow, focus .382 (.236 acceptable)
+    "w3_of_w1": (1.618, 2.618),                # from P2
+    "w5_of_net13": (.382, .618),               # from P4; 1.618 when wave 5 is extended
+    "w5_of_net13_extended": (1.618,),
+    "w5_of_w1_w3_extended": (1.0, .618),       # from P4 when wave 3 is extended
+    "net35_of_w1_w1_extended": (.618,),        # from P2 when wave 1 is extended
+    "zigzag_c_of_a": (1.0, .618, 1.618),       # from P_B
+    "beyond_end": (.618,),                     # "C ends .618 A beyond A's end" (also Y beyond W)
+    "dzz_y_of_w": (1.0, .618, 1.618),          # from P_X
+    "flat_c_of_a": (1.618,),                   # expanded flat C, from P_B
+    "flat_b_of_a": (1.236, 1.382),             # expanded flat B, from A's end
+    "triangle_leg": (.618, 1.618),             # contracting / expanding alternate legs
+    "divider": (.618, .382, .5),               # wave-4 start/end as golden / half point of 0->5
+    "bars_w5_of_w13": (.382, .5, .618),        # bar-count projection (informational)
+}
+# Zigzag B retracement of A by the form of B (book table A.21), as fractions.
+B_BANDS = {"zigzag": (.50, .79), "triangle": (.38, .50), "running_triangle": (.10, .40),
+           "flat": (.38, .79), "combination": (.38, .50)}
+
+
+@dataclass(frozen=True)
+class Pivot:
+    """One confirmed swing extreme. `known` = close time of the bar that confirms it (no look-ahead)."""
+    idx: int
+    t: int
+    known: int
+    price: float
+    kind: str          # HIGH | LOW
+    degree: str        # higher | middle | lower
+
+    @property
+    def side(self) -> int:
+        return 1 if self.kind == HIGH else -1
+
+
+@dataclass
+class Policy:
+    """Every threshold the book leaves unquantified, in one place (C6). None = not set by the owner:
+    the dependent check returns INSUFFICIENT_DATA instead of guessing (Q5)."""
+    # M1: pivot widths per degree, reused from the plugin's existing settings (Q2): external / pivot / internal.
+    degree_widths: dict = field(default_factory=lambda: {"higher": 5, "middle": 2, "lower": 1})
+    # M2
+    candidate_windows: int = 3            # last N pivot windows per pattern size (the plugin's existing value)
+    # M3 / M4 tolerances (existing plugin values: equal_tolerance .02, flat_min .90)
+    equal_tolerance: float = .02          # "about equal / about the same level", as a fraction of the reference leg
+    flat_min: float = .90                 # flat B retracement guideline
+    extension_ratio_fallback: float = 1.618   # used only when subwaves are missing; labelled FALLBACK
+    steep_wave3_ratio: float | None = None    # "very steep wave 3" -> channel through P1 (Q5: unset)
+    # M4 / M5 fits
+    fib_fit_tolerance: float | None = None    # fraction of the base length; unset -> Fibonacci fit INSUFFICIENT
+    cluster_tolerance: float | None = None    # price units; unset -> clusters not formed
+    # M7
+    trigger_buffer: float = 0.0           # price units beyond a structural level (book: "a few ticks")
+    break_semantics: str = "CLOSED_BAR"   # CLOSED_BAR (Q4 default) | INTRABAR
+    entry_style: str = "CONSERVATIVE"     # CONSERVATIVE (Q6 default) | MODERATE | AGGRESSIVE
+    # M8 (only RSI divergence on by default; the owner's indicator)
+    rsi_period: int = 14                  # the plugin's existing setting key `rsi_period`
+    enable_macd: bool = False
+    enable_candles: bool = False
+    dark_cloud_depth: float | None = None     # "well into the prior body" (Q5: unset)
+    bear_control_max: float = .20         # book: bears in control -> close in the bottom 10-20% of the range
+    bull_control_min: float = .80         # mirror
+    control_mid: float = .50              # book: a close above 50% means bears were not in control
+    # M10
+    expiry_buffer_bars: int | None = None
+
+    def __post_init__(self):
+        if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
+            raise ValueError("break_semantics must be CLOSED_BAR or INTRABAR")
+        if self.entry_style not in ("CONSERVATIVE", "MODERATE", "AGGRESSIVE"):
+            raise ValueError("entry_style must be CONSERVATIVE, MODERATE or AGGRESSIVE")
+        if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:
+            raise ValueError("Invalid wave policy")
+
+    @classmethod
+    def from_data(cls, data: dict | None) -> "Policy":
+        """Build from an analysis input: `ew_policy` keys, plus the plugin's existing setting names."""
+        data = data or {}
+        values = dict(data.get("ew_policy") or {})
+        widths = {"higher": data.get("external_pivot_width", 5), "middle": data.get("pivot_width", 2),
+                  "lower": data.get("internal_wave_pivot_width", 1)}
+        values.setdefault("degree_widths", widths)
+        policy = data.get("wave_policy") or {}
+        for key in ("equal_tolerance", "flat_min"):
+            if key in policy:
+                values.setdefault(key, policy[key])
+        if "rsi_period" in data:
+            values.setdefault("rsi_period", data["rsi_period"])
+        return cls(**values)
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+# ---- geometry (prices directionalized by d = +1 up / -1 down) -------------------------------------------
+
+def direction(p0: float, p1: float) -> int:
+    if not (isfinite(p0) and isfinite(p1)) or p0 == p1:
+        raise ValueError("A wave needs two different finite prices")
+    return 1 if p1 > p0 else -1
+
+
+def beyond(d: int, a: float, b: float) -> bool:
+    """True when a is beyond b in direction d."""
+    return d * (a - b) > 0
+
+
+def length(a: float, b: float) -> float:
+    return abs(b - a)
+
+
+def net(prices, i: int, j: int) -> float:
+    """Net distance from the start of wave i+1 (prices[i]) to prices[j]: e.g. net(P,0,3) = waves 1..3."""
+    return abs(prices[j] - prices[i])
+
+
+def slope(price_a: float, price_b: float, idx_a: int, idx_b: int) -> float | None:
+    bars = idx_b - idx_a
+    return None if bars <= 0 else abs(price_b - price_a) / bars
+
+
+def project(anchor: float, d: int, ratio: float, base: float) -> float:
+    """Book projection formula: end = anchor + d * ratio * base_length."""
+    return anchor + d * ratio * base
+
+
+def worst(statuses) -> str:
+    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS."""
+    values = list(statuses)
+    for s in (FAIL, PENDING, INSUFFICIENT):
+        if s in values:
+            return s
+    return PASS
+
+
+def new_count(pattern: str, d: int, anchors, *, degree: str = "middle", position: str | None = None) -> dict:
+    """The one count schema shared by M2-M7 (plain dict so it serialises to JSON)."""
+    return {"pattern": pattern, "subtype": None, "direction": d, "degree": degree, "position": position,
+            "anchors": [tuple(a) for a in anchors],          # (t, price, known) in time order; P0 first
+            "rules": {}, "status": PENDING, "guides": {}, "score": 0.0,
+            "invalidation": None,                             # {"price", "scope": WAVE_RULE|USER, "reason"}
+            "live_limits": [],                                # [{"price", "reason"}]
+            "subdivisions": "UNVERIFIED", "projections": [], "warnings": []}
