@@ -1,5 +1,24 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.9.1: one wave-count source for A1 (owner follow-up after the overseer check)
+
+- `analyze.py` takes primary / alternate from `ew_counts.rank` and pivots from `ew_pivots` (equal extremes = one
+  pivot). The legacy `wave_candidates` ranking (number of PASS rules + former-rule weights) is removed; analyst
+  `hypotheses` are M3-validated, M4-scored and ranked by the same `ew_counts.rank`, and the engine's levels,
+  channels, thrust and setups then follow those counts. Zone and structure logic unchanged.
+- Count conflict = the non-FAIL primary and alternate imply opposite next directions (ew_counts `dual_plan`;
+  an analyst's stated `next_bias` is used when given), no longer PASS counts only.
+- Combinations: `double_three` / `triple_three` FAIL when every component is a zigzag (`not_all_zigzags`); such a
+  structure is a double / triple zigzag, where "X not beyond the start of W" applies.
+- Wave-5 levels from wave 1 (wave 3 extended): {1.0, .618} x w1 from P4 only; the .382 x w1 level is removed.
+- M2 adds the newest 5-anchor window (waves 1-4 of a motive wave, A-D of a triangle) so wave-5 / E levels exist
+  while the last wave forms; an incomplete structure's `anchor_count` is PENDING (FAIL once complete).
+- Ranking (Q11): after rule status, counts with fewer INSUFFICIENT_DATA rules first (a diagonal needs a position,
+  "never shape alone"), then guide score, recency, anchors.
+- Answer keys K16 and K18. Engine chart: alternate levels and channels, price range widened to the key levels.
+- BANKNIFTY 20-session sample vs 0.9.0: every A1 status, signal time, entry, retest and trade plan is unchanged;
+  count conflict stays false in all five plans; only the reported alternate count labels differ.
+
 ## 0.9.0: Elliott-wave engine rebuilt per "Visual Guide to Elliott Wave Trading" (owner build prompt AMW_EW_BUILD_PROMPT)
 
 New modules (scripts/), one policy object `ew_types.Policy` (C6):

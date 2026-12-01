@@ -65,7 +65,8 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
                         "NOT_YET" if pending else WARN)
 
     if n < expected:
-        check("anchor_count", False if complete else None)
+        # Fewer anchors than the pattern needs: FAIL once complete, otherwise the structure is still forming.
+        rules["anchor_count"] = FAIL if complete else PENDING
     if times is not None:
         check("chronology", len(times) == n and all(a < b for a, b in zip(times, times[1:])))
     if n < 2:
@@ -114,6 +115,9 @@ def _composite(pattern, p, n, expected, children, check):
         check("directional_progress", all(y > x for x, y in zip(p[1::2], p[3::2])))
     else:
         check("component_families", all(_form(c) in CORRECTIVE_FAMILIES for c in components))
+        # Book (double zigzags): when every component is a zigzag the structure is a double / triple zigzag,
+        # where X may not go beyond the start of W; a combination label for it is rejected.
+        check("not_all_zigzags", not all(_form(c) == "zigzag" for c in components))
         check("triangle_placement", all(_form(c) not in TRIANGLE_FAMILIES for c in components[:-1]))
         check("one_triangle_at_most", sum(_form(c) in TRIANGLE_FAMILIES for c in components) <= 1)
     for i, child in enumerate(children):

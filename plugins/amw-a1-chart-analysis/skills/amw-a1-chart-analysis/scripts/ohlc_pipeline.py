@@ -84,13 +84,15 @@ def discover(result, bars, *, lookback, minimum_clearance, indicator_gate):
     return None
 
 
-def candle_chart(bars, filename, label, *, partial_times=()):
+def candle_chart(bars, filename, label, *, partial_times=(), extra_prices=()):
     from PIL import Image, ImageDraw, ImageFont
 
     bars = bars[-180:]
     if not bars:
         return None
     lo,hi = min(b.low for b in bars),max(b.high for b in bars)
+    # Projected levels the chart must show (v0.9.1 Elliott engine view), so they are not cut off.
+    lo,hi = min([lo,*extra_prices]),max([hi,*extra_prices])
     spread = hi-lo or max(abs(hi)*.001,1)
     lo,hi = lo-.06*spread,hi+.06*spread
     width,height = 1100,620
@@ -251,11 +253,13 @@ def run(data, output, analyze):
         engine = result.get("elliott") or {}
         if chart and engine.get("primary"):
             from auto_chart import fit_items
-            from ew_overlay import items as ew_items, zoom_bars
+            from ew_overlay import items as ew_items, key_prices, zoom_bars
             wave_bars = closed_bars(frames.get(result["wave_timeframe"],[]),cutoff)
             zoom = root/(f'{result["wave_timeframe"]}_ew_zoom_{name}.png')
-            spec = candle_chart(zoom_bars(wave_bars,engine),zoom,
-                                f'{data.get("instrument","OHLC")} | {result["wave_timeframe"]} | Elliott engine')
+            shown = zoom_bars(wave_bars,engine)
+            spec = candle_chart(shown,zoom,
+                                f'{data.get("instrument","OHLC")} | {result["wave_timeframe"]} | Elliott engine',
+                                extra_prices=key_prices(engine,shown))
             chart = {"file":str(zoom),"coordinates":spec} if spec else chart
             spec = chart["coordinates"]
             times = [t for t,_ in spec["time_axis"]]
@@ -522,7 +526,7 @@ def run(data, output, analyze):
                                             encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.9.0","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.9.1","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

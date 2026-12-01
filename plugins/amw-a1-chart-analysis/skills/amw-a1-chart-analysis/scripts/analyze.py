@@ -6,7 +6,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from market import (PROFILES, Zone, closed_bars, pivots, alternating, structure,
+from market import (PROFILES, Zone, closed_bars, pivots, structure,
                     zone_candidates, zone_state, opposing, pullback, fibonacci, clusters,
                     indicator_evidence)
 from overlay import render, evidence_items
@@ -14,29 +14,28 @@ from waves import Result, validate
 from intelligence import wave_evidence, price_action, refinement, reversal_areas, trade_plan
 
 
-def wave_candidates(bars, swings, cutoff, options):
+def wave_pivot_sets(bars, data, cutoff):
+    """ew_pivots per width (equal extremes = one pivot); confirmation time = close of bar idx + width."""
+    from ew_pivots import pivots as ew_pivots
+    width = lambda key, default: int(data.get(key,default))
+    return {key:ew_pivots(bars,width(key,default),cutoff=cutoff)
+            for key,default in (("pivot_width",2),("external_pivot_width",5),("internal_wave_pivot_width",1))}
+
+
+def validated_hypotheses(bars, cutoff, options, sets):
+    """Analyst hypotheses validated by the M3 rules (waves.validate wrapper). No ranking here."""
     by_time = {b.t: b for b in bars}
+    confirmed = {(p.t,p.price,p.known) for key in ("pivot_width","external_pivot_width") for p in sets[key]}
+    internal = sets["internal_wave_pivot_width"]
     result = []
-    explicit = options.get("hypotheses")
-    if explicit is None:
-        explicit = []
-        for end in range(max(1,len(swings)-2),len(swings)+1):
-            for size, patterns in ((4,("zigzag","flat")),(6,("impulse","leading","ending","triangle","truncated"))):
-                if end>=size:
-                    window = swings[end-size:end]
-                    for pattern in patterns:
-                        explicit.append({"pattern":pattern,"anchors":[[p.t,p.price,p.known] for p in window]})
-    internal = list(pivots(bars, options.get("internal_wave_pivot_width", 1)))
-    for item in explicit:
+    for item in options.get("hypotheses") or []:
         anchors = item["anchors"]
         if not anchors or any(t>known or known>cutoff for t,_,known in anchors):
             continue
         if bars and any(t not in by_time or price not in (by_time[t].low,by_time[t].high)
                         or known not in by_time for t,price,known in anchors):
             raise ValueError("Wave anchor must match an available candle extreme and confirmation")
-        if bars and item.get("complete") and any(
-            (t,price,known) not in options["_confirmed_pivots"] for t,price,known in anchors
-        ):
+        if bars and item.get("complete") and any((t,price,known) not in confirmed for t,price,known in anchors):
             raise ValueError("Completed hypotheses require confirmed pivots")
         times,prices,known = zip(*anchors)
         def validate_child(child):
@@ -57,19 +56,80 @@ def wave_candidates(bars, swings, cutoff, options):
         legs = wave_evidence(anchors, [p for p in internal if p.known <= max(known)],
                              item["pattern"],options.get("wave_policy",{}))
         result.append({"internal_waves":legs,**asdict(result_count),"status":result_count.status,"anchors":anchors,
-                       "detected_at":max(known),"degree":item.get("degree"),
+                       "detected_at":max(known),"degree":item.get("degree"),"source_pattern":item["pattern"],
+                       "position":item.get("position"),
                        "next_bias":item.get("next_bias"),"invalidation":item.get("invalidation"),
                        "current_wave":item.get("current_wave")})
-    # Guidelines that were mandatory rules before v0.5.0 keep their ranking weight: MET still
-    # supports a count, and a deviating count ranks below every non-deviating one (it used to FAIL).
-    # Newer informational guidelines carry no ranking weight, so the primary choice is unchanged.
-    former_rules = ("flat_B_at_least_flat_min","wave_4_overlaps_wave_1")
-    return sorted(result,key=lambda x:(
-        x["status"]==Result.PASS,
-        x["status"]!=Result.FAIL,
-        -sum(x["guidelines"].get(g)=="DEVIATES" for g in former_rules),
-        sum(s==Result.PASS for s in x["rules"].values())+sum(x["guidelines"].get(g)=="MET" for g in former_rules),
-        x["detected_at"]),reverse=True)
+    return result
+
+
+GUIDE_WORDS = {"PASS":"MET","WARN":"DEVIATES","INSUFFICIENT_DATA":"UNKNOWN","NOT_YET":"NOT_YET"}
+
+
+def legacy_count(c, internal, policy):
+    """An ew_counts count in the analyzer's count shape (status as Result, guidelines as MET / DEVIATES)."""
+    guides = {}
+    for k,v in c.get("guides",{}).items():
+        v = v.get("status") if isinstance(v,dict) else v
+        if v in GUIDE_WORDS:
+            guides[k] = GUIDE_WORDS[v]
+    pattern = c.get("subtype") or c["pattern"]
+    anchors = [list(a) for a in c["anchors"]]
+    known = max(a[2] for a in anchors)
+    return {"internal_waves":wave_evidence(anchors,[p for p in internal if p.known<=known],c["pattern"],policy),
+            "pattern":pattern,"rules":{k:Result(v) for k,v in c["rules"].items()},
+            "b_retracement":c.get("b_retracement"),"guidelines":guides,"status":Result(c["status"]),
+            "anchors":anchors,"detected_at":known,"degree":None,"pivot_degree":c.get("degree"),"next_bias":None,"invalidation":None,
+            "current_wave":None,"wave_invalidation":c.get("invalidation"),"live_limits":c.get("live_limits",[]),
+            "score":c.get("score",0),"direction":c["direction"],"warnings":c.get("warnings",[])}
+
+
+def wave_counts(bars, cutoff, data, elliott):
+    """(counts, primary, alternate, count_conflict) from the one ranking, ew_counts.rank.
+
+    Without hypotheses: the engine's ranked counts (ew_pivots -> ew_patterns -> M3 -> M4 score).
+    With hypotheses: the analyst's counts, M3-validated, M4-scored, ranked by the same ew_counts.rank.
+    count_conflict = the non-FAIL primary and alternate imply opposite next directions (ew_counts dual_plan)."""
+    from ew_counts import guide_scores, rank
+    from ew_engine import base_pattern
+    from ew_types import Policy
+    policy = Policy.from_data(data)
+    sets = wave_pivot_sets(bars,data,cutoff)
+    internal = sets["internal_wave_pivot_width"]
+    wave_policy = data.get("wave_policy",{})
+    if data.get("hypotheses") is None:
+        pool = list((elliott or {}).get("ranked") or [])
+        demoted = list((elliott or {}).get("demoted") or [])
+        counts = [legacy_count(c,internal,wave_policy) for c in pool+demoted]
+        primary = counts[0] if pool else None
+        alternate = counts[1] if len(pool)>1 else None
+        return counts,primary,alternate,bool((elliott or {}).get("dual_plan")),None
+    legacy = validated_hypotheses(bars,cutoff,data,sets)
+    rows = [{k:getattr(b,k) for k in ("t","open","high","low","close")} for b in bars]
+    pool = []
+    for i,c in enumerate(legacy):
+        a = c["anchors"]
+        direction = 1 if len(a)<2 or a[1][1]>a[0][1] else -1
+        inv = c["invalidation"]
+        ranked = {"pattern":base_pattern(c.get("source_pattern",c["pattern"])),"subtype":c["pattern"],
+                  "direction":direction,"anchors":[tuple(x) for x in a],"status":c["status"].value,
+                  "guides":{},"next_bias":c.get("next_bias"),"_i":i,"position":c.get("position"),
+                  "rules":{k:v.value for k,v in c["rules"].items()},"live_limits":[],"warnings":[],
+                  "degree":c.get("degree"),
+                  "invalidation":{"price":inv,"scope":"USER"} if inv is not None else None}
+        book, points = guide_scores(ranked,rows,policy)
+        ranked["score"] = c["score"] = points
+        c["direction"] = direction
+        pool.append(ranked)
+    last = bars[-1].close if bars else None
+    out = rank(pool,last_price=last)
+    order = [x["_i"] for x in out["ranked"]]
+    for x in out["demoted"]:
+        legacy[x["_i"]]["warnings"] = x["warnings"]
+    counts = [legacy[i] for i in order]+[c for j,c in enumerate(legacy) if j not in order]
+    primary = legacy[order[0]] if order else None
+    alternate = legacy[order[1]] if len(order)>1 else None
+    return counts,primary,alternate,bool(out["dual_plan"]),out
 
 
 def m5_levels(count, timeframe):
@@ -90,11 +150,11 @@ def m5_levels(count, timeframe):
     return out
 
 
-def ew_run(bars, data, cutoff):
+def ew_run(bars, data, cutoff, ranked=None):
     """M1-M10 engine output (context only; never changes the A1 status)."""
     from ew_engine import run
     try:
-        return run(bars,data,cutoff)
+        return run(bars,data,cutoff,ranked)
     except ValueError as error:
         return {"error":str(error),"execution_eligible":False}
 
@@ -179,22 +239,18 @@ def analyze(data):
     momentum = evidence.get(profile[-1],{}).get("momentum")
     wave_tf = data.get("wave_timeframe",profile[0])
     wave_bars = closed_bars(data.get("ohlc",{}).get(wave_tf,[]),cutoff)
-    wave_pivots = list(pivots(wave_bars,data.get("pivot_width",2)))
-    wave_options = dict(data)
-    wave_options["_confirmed_pivots"] = {
-        (p.t,p.price,p.known) for p in wave_pivots + list(pivots(wave_bars,data.get("external_pivot_width",5)))
-    }
-    counts = wave_candidates(wave_bars,alternating(wave_pivots),cutoff,wave_options)
-    good = [c for c in counts if c["status"]!=Result.FAIL]
+    # v0.9.1: one wave-count source. Pivots from ew_pivots (equal extremes = one pivot); primary, alternate and
+    # the count conflict from ew_counts.rank (rule status, guide score, recency, anchors).
+    elliott = ew_run(wave_bars,data,cutoff)
+    counts, primary, alternate, conflict, ranked = wave_counts(wave_bars,cutoff,data,elliott)
+    if ranked is not None:
+        # Analyst hypotheses: the engine's levels, channels, thrust and setups follow the same ranked counts.
+        elliott = ew_run(wave_bars,data,cutoff,ranked)
     momentum_samples = {s["t"]:s["rsi"] for s in data.get("indicators",{}).get(wave_tf,[])
                         if isinstance(s.get("rsi"),(int,float)) and s.get("known",s["t"])<=cutoff}
-    for c in good:
-        c["momentum_at_anchors"] = anchor_momentum(c,momentum_samples)
-    primary = next(iter(good),None)
-    # Review H1: the alternate is the best non-FAIL count that differs from the primary (book: the contingency plan).
-    alternate = next((c for c in good[1:]
-                      if (c["pattern"],c["anchors"])!=(primary["pattern"],primary["anchors"])),None)
-    conflict = {c["next_bias"] for c in good if c["status"]==Result.PASS} >= {"BULLISH","BEARISH"}
+    for c in counts:
+        if c["status"]!=Result.FAIL:
+            c["momentum_at_anchors"] = anchor_momentum(c,momentum_samples)
     bias = evidence.get(profile[0],{}).get("external",{}).get("bias","NEUTRAL")
     intermediate_biases = {evidence[t]["external"]["bias"] for t in profile[:-1] if t in evidence}
     mtf_conflict = intermediate_biases >= {"BULLISH","BEARISH"}
@@ -267,7 +323,6 @@ def analyze(data):
             status,signal_at,entry_price = "WAIT",None,None
             evidence["execution_gate"] = "EXECUTION_ZONE_TOO_WIDE"
     fib_clusters = clusters(levels,data["fib_cluster_tolerance"]) if "fib_cluster_tolerance" in data else []
-    elliott = ew_run(wave_bars,data,cutoff)
     return {"instrument":data.get("instrument"),"exchange":data.get("exchange"),"as_of":cutoff,
             "refinement":refinements,
             "reversal_areas":reversal_areas(fib_clusters,zones),

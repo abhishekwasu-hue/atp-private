@@ -26,6 +26,28 @@ def zoom_bars(bars, engine: dict, *, minimum: int = 40):
     return bars[start:]
 
 
+def key_prices(engine: dict, bars, *, per_count: int = 2, reach: float = 1.0) -> list[float]:
+    """Prices the engine chart must include: count invalidations, the nearest levels of each count, the triangle
+    thrust and setup levels; each at most `reach` x the bars' range beyond it (a far level stays off the chart)."""
+    if not bars:
+        return []
+    lo, hi = min(b.low for b in bars), max(b.high for b in bars)
+    span = (hi - lo) or 1.0
+    last = bars[-1].close
+    out = []
+    for key in ("primary", "alternate"):
+        c = engine.get(key) or {}
+        if (c.get("invalidation") or {}).get("price") is not None:
+            out.append(c["invalidation"]["price"])
+        levels = [lv["price"] for lv in engine.get("levels", []) if bool(lv.get("alternate")) == (key == "alternate")]
+        out += sorted(levels, key=lambda p: abs(p - last))[:per_count]
+    if engine.get("thrust"):
+        out.append(engine["thrust"]["price"])
+    for s in engine.get("setups", []):
+        out += [p for p in (s.get("trigger_level"), s.get("invalidation_level")) if p is not None]
+    return [p for p in out if lo - reach * span <= p <= hi + reach * span]
+
+
 def readable(name: str) -> str:
     return str(name).replace("flat_family_subtype_provisional", "flat (subtype provisional)").replace("_", " ")
 
@@ -66,12 +88,18 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6) -> list[dict]:
     for lv in primary_levels[:max_levels]:
         add("Fibonacci", [(last_t, lv["price"]), (right, lv["price"])], shape="line", projected=True,
             label=f'{lv["name"]} {lv["price"]:.2f}', style="Fib level")
+    # Alternate count's levels (v0.9.1), fewer and marked "Alt", from the alternate's own last anchor.
+    if engine.get("alternate"):
+        alt_t = engine["alternate"]["anchors"][-1][0]
+        for lv in [lv for lv in engine.get("levels", []) if lv.get("alternate")][:max_levels // 2]:
+            add("Fibonacci", [(alt_t, lv["price"]), (right, lv["price"])], shape="line", projected=True,
+                label=f'Alt {lv["name"]} {lv["price"]:.2f}', style="Alternate Wave Count")
     for c in engine.get("clusters", [])[:3]:
         add("Fibonacci", [(last_t, c["low"]), (right, c["high"])], shape="zone", projected=True,
             label=f'Cluster x{c["count"]}', style="Fib cluster")
     for ch in engine.get("channels", []):
         add("Channels", ch["points"], shape="line", projected=bool(ch.get("projected")), label=ch["name"],
-            style="Channel")
+            style="Alternate Wave Count" if ch.get("alternate") else "Channel")
     th = engine.get("thrust")
     if th:
         price, where = th["price"], ""

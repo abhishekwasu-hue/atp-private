@@ -51,9 +51,15 @@ INVALIDATED / INSUFFICIENT_DATA), `confirmations` (RSI wave-pair divergence), `m
 level per setup) and `warnings`. It is context only: it never changes the A1 status and `execution_eligible` is
 always false.
 
+v0.9.1: the A1 path uses this one source. `primary`, `alternate` and `evidence.mtf.count_conflict` come from
+`ew_counts.rank` (automatic counts from `ew_pivots`, or the analyst's `hypotheses` validated, scored and ranked the
+same way; the engine's levels and setups then follow those counts). `count_conflict` is true when the non-FAIL
+primary and alternate imply opposite next directions (a stated `next_bias` is used when given). The newest 5-anchor
+window (waves 1-4, triangle A-D) is also proposed, so wave-5 / E levels exist while the last wave forms.
+
 Rule status: PASS / FAIL / PENDING / INSUFFICIENT_DATA. A RULE failure rejects a count; a GUIDE only adds to
 `score`; missing evidence (no subwaves, unset tolerance) is INSUFFICIENT_DATA, never PASS. Ranking: rule status,
-then guide score, then the newest end anchor, then more anchors. Each count carries `invalidation`
+then fewer INSUFFICIENT_DATA rules, then guide score, then the newest end anchor, then more anchors. Each count carries `invalidation`
 ({price, scope WAVE_RULE | USER, reason}) and `live_limits`.
 
 All thresholds are in one object, set with `ew_policy` (keys of `ew_types.Policy`): `degree_widths` (defaults
@@ -61,8 +67,9 @@ from `external_pivot_width` / `pivot_width` / `internal_wave_pivot_width`), `can
 `equal_tolerance`, `flat_min`, `extension_ratio_fallback`, `steep_wave3_ratio`, `fib_fit_tolerance`,
 `cluster_tolerance`, `trigger_buffer`, `break_semantics` (CLOSED_BAR | INTRABAR), `entry_style`
 (CONSERVATIVE | MODERATE | AGGRESSIVE), `rsi_period`, `enable_macd`, `enable_candles`, `dark_cloud_depth`,
-`bear_control_max`, `bull_control_min`, `control_mid`, `expiry_buffer_bars`. Unset tolerances stay unset (no
-silent defaults); open items and their defaults are in [OPEN_QUESTIONS](OPEN_QUESTIONS.md).
+`bear_control_max`, `bull_control_min`, `control_mid`, `expiry_buffer_bars`. `cluster_tolerance` is a fraction of the
+reference swing (band = tolerance x |count span|; a cluster needs at least 3 levels from at least 2 source swings).
+Unset tolerances stay unset (no silent defaults); open items and their defaults are in [OPEN_QUESTIONS](OPEN_QUESTIONS.md).
 
 Tests: `python -m unittest discover -s tests -v` (CI runs the same command). Engine tests:
 `tests/test_ew_m1_m2.py`, `test_ew_m3_m6.py`, `test_ew_m4_m5.py`, `test_ew_m7_m10.py` (answer keys, review
