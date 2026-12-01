@@ -21,7 +21,7 @@ For zones, supply a `zone_policy` per timeframe with `atr_period`, `base_body`, 
 - `leg_in_body` (0–1): the leg-in must be a leg candle with body ≥ this share of its range. MK's ideal leg candle (ERC) is 0.75.
 - `validity_close` (true/false): the zone counts only from the first later candle that closes without touching it (SD24 p8). Visits before that are not counted.
 
-The defaults reproduce the one-base method exactly. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
+`zone_candidates` defaults to the one-base method. The bundled OHLC policy (`ohlc_pipeline.ZONE_POLICY`) uses `max_base_candles=5` and `validity_close=true` by owner decision (1 Dec). `leg_in_body` stays unset until he decides. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
 
 For A1, provide a frozen `setup` with `side` (+1 or -1), the exact detected `zone` object, `visit` close timestamp, `level` local structure pivot price, `minimum_clearance` in instrument points, and the upstream `indicator_gate` with `status` and `known`. A setup requires HTF alignment, a relevant confirmed shift, a closed break, a later directional retest and independently measured opposing zone clearance. Keep these anchors fixed for replay. Missing opposing-zone evidence keeps the classifier at WAIT. The status is analytical and creates no broker action.
 

@@ -307,8 +307,10 @@ def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, 
     if settings:
         lines.extend(("","## Settings (स्रोत)","","| Setting | मूल्य | स्रोत |","|---|---|---|"))
         for tf,values in settings.get("zone_policy",{}).items():
-            shown = ", ".join(f"{k}={v}" for k,v in values.items() if k!="source")
+            shown = ", ".join(f"{k}={v}" for k,v in values.items() if k not in ("source","owner_decision_keys"))
             source = "तुमचे setting" if values.get("source")=="USER" else "plugin convention (पुस्तकाचा नियम नाही)"
+            if values.get("owner_decision_keys"):
+                source += "; " + ", ".join(values["owner_decision_keys"]) + ": तुमचा निर्णय (1 Dec)"
             lines.append(f"| Zone policy {tf} | {shown} | {source} |")
         unset = {"minimum_reward_risk":"सेट केलेले नाही: R:R फक्त दाखवला, filter नाही",
                  "minimum_clearance":"सेट केलेले नाही: A1 confirmation WAIT राहते",

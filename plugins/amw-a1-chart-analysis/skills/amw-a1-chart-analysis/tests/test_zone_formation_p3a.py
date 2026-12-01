@@ -42,3 +42,11 @@ class ZoneFormation(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class OwnerDefaults(unittest.TestCase):
+    def test_bundled_policy_uses_the_owners_choices(self):   # owner "A", 1 Dec
+        from ohlc_pipeline import OWNER_ZONE_CHOICES, ZONE_POLICY
+        self.assertEqual((ZONE_POLICY["max_base_candles"],ZONE_POLICY["validity_close"]),(5,True))
+        self.assertNotIn("leg_in_body",ZONE_POLICY)               # pending his look at the 50% replay
+        self.assertEqual(OWNER_ZONE_CHOICES,("max_base_candles","validity_close"))
