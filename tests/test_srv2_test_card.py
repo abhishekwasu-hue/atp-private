@@ -136,18 +136,24 @@ def test_a_fresh_process_reads_market_hours_with_atps_calendar(tmp_path):
     assert out.stdout.splitlines() == ["True False False", "(0, 0)", "True"]   # market day noon: refused; evening and holiday: allowed
 
 
-def test_a_test_card_skips_the_bar_close_wait_and_a_real_signal_keeps_it():
+def test_a_test_card_skips_the_bar_close_wait_and_a_real_signal_keeps_it(monkeypatch):
     """Owner 26 Nov ("candle close chi at bajula thev"): a 🧪 TEST row is taken by Vision at once (it never makes a position); a real
-    signal still waits for its bar's close (vision_wait_for_bar_close) - Trade's rule for real signals is unchanged."""
+    signal still waits for its bar's close (vision_wait_for_bar_close) - Trade's rule for real signals is unchanged.
+    The clock is fixed inside a market session (owner 1 Dec): with the real clock, "now + 20 min" after 15:30 IST falls past the
+    session close, where `context.signal_bar` caps the bar at 15:30, so the bar already counted as closed and the test failed."""
+    import datetime as dt
     import threading
 
     from atp_private.adapters import trade_config as C
     from atp_private.srv2 import runner as R
     from atp_private.trade_engine.vision import gate as G
     from atp_private.trade_engine.vision import store as VS
+    # A past Wednesday inside the session (CAL). Past, because the tests share vision.db and the heartbeat stamped here
+    # must never lie in the future for a later test that reads it with the real clock.
+    monkeypatch.setattr(VS, "now_ist", lambda: dt.datetime(2026, 11, 25, 11, 0))
     host.register(token=lambda: "tok", settings=lambda k, s: {}, send=lambda *a, **k: True)
     with C.use_calendar(CAL):
-        noon = pd.Timestamp(VS.now_ist()) + pd.Timedelta(minutes=20)  # its bar is still open, on any day
+        noon = pd.Timestamp(VS.now_ist()) + pd.Timedelta(minutes=20)  # 11:20: its 15M bar (11:15-11:30) is still open
         test = G.entry_gate("srv2_momentum_reversal", "NIFTY", "PAPER", "BEARISH", 26200.0, "Resistance", "15M", noon, 26100.0, 1, 1,
                             tags={"test_only": True, "dry_run": True})
         real = G.entry_gate("srv2_momentum_reversal", "NIFTY", "PAPER", "BEARISH", 26300.0, "Resistance", "15M", noon, 26100.0, 1, 1,
