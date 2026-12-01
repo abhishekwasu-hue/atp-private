@@ -1,0 +1,167 @@
+{
+  "source": "input/NIFTY_15m_fixture.png",
+  "instrument": "NIFTY (synthetic fixture)",
+  "exchange": "NSE",
+  "timeframes": [
+    "15m"
+  ],
+  "file_prefix": "NIFTY_15m",
+  "screenshot": {
+    "plot": [
+      60,
+      40,
+      1060,
+      640
+    ],
+    "price_axis": [
+      [
+        22000,
+        540
+      ],
+      [
+        22200,
+        340
+      ],
+      [
+        22400,
+        140
+      ]
+    ],
+    "scale": "linear",
+    "clean_source": true,
+    "candle_colors": [
+      [
+        38,
+        166,
+        154
+      ],
+      [
+        239,
+        83,
+        80
+      ]
+    ],
+    "view_right": 1150,
+    "sections": [
+      {
+        "x": [
+          60,
+          393
+        ],
+        "observation": "Rise into the Start high"
+      },
+      {
+        "x": [
+          394,
+          727
+        ],
+        "observation": "A decline, demand base, B rally to supply"
+      },
+      {
+        "x": [
+          728,
+          1060
+        ],
+        "observation": "Decline from B through the A low; C in progress"
+      }
+    ],
+    "anchors": [
+      {
+        "label": "Start",
+        "pixel": [
+          215,
+          90
+        ],
+        "side": "high"
+      },
+      {
+        "label": "A",
+        "pixel": [
+          465,
+          390
+        ],
+        "side": "low"
+      },
+      {
+        "label": "B",
+        "pixel": [
+          665,
+          170
+        ],
+        "side": "high"
+      },
+      {
+        "label": "S2",
+        "pixel": [
+          815,
+          340
+        ],
+        "side": "low"
+      },
+      {
+        "label": "LH",
+        "pixel": [
+          885,
+          280
+        ],
+        "side": "high"
+      },
+      {
+        "label": "C",
+        "pixel": [
+          1015,
+          440
+        ],
+        "side": "low"
+      }
+    ],
+    "wave_order": [
+      "Start",
+      "A",
+      "B",
+      "C"
+    ],
+    "preferred_pattern": "zigzag",
+    "alternate_wave_order": [
+      "B",
+      "S2",
+      "LH",
+      "C"
+    ],
+    "alternate_pattern": "zigzag",
+    "parent_context": "Possible higher-degree Wave 4",
+    "structure_labels": [
+      "S2",
+      "LH"
+    ],
+    "last_price": 22120,
+    "visual_zones": [
+      {
+        "side": "Demand",
+        "base_pixels": [
+          472,
+          370,
+          488,
+          384
+        ],
+        "departure_pixel": [
+          495,
+          340
+        ]
+      },
+      {
+        "side": "Supply",
+        "base_pixels": [
+          672,
+          182,
+          688,
+          196
+        ],
+        "departure_pixel": [
+          695,
+          220
+        ]
+      }
+    ]
+  }
+}

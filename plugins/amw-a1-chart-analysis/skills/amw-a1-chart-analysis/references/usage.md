@@ -1,0 +1,42 @@
+# Run AMW A1 chart analysis
+
+Requires Python 3.10+ for analysis and Pillow 10.1+ for PNG exports. Run from the skill folder.
+
+```bash
+python scripts/analyze.py input.json
+python scripts/analyze.py input.json --marathi
+python scripts/analyze.py input.json --replay 1764669600 1764670500
+python -m unittest discover -s tests -v
+```
+
+## OHLC input
+
+Supply `instrument`, `exchange`, `as_of` (Unix seconds), `profile` (scalping, intraday, positional, swing, long-term), and `ohlc` keyed by timeframe. Each row takes `t`, `open`, `high`, `low`, `close` and optional `volume`. Convert source candle-open times to actual candle-close times before running, including session boundaries. Use `timeframes` for an ordered custom profile. The two pivot widths are configurable through `pivot_width` and `external_pivot_width`.
+
+Optional `indicators` are keyed by timeframe. Supply samples with `t`, `known`, and configured `rsi` and/or `supertrend`. RSI is read at corresponding confirmed price pivots. ATR and relative volume in the evidence are descriptive SMA measurements. Strategy settings belong in the upstream indicator engine.
+
+For zones, supply a `zone_policy` per timeframe with `atr_period`, `base_body`, `base_width_atr`, `departure_atr`, `departure_body` and `plotting` (full_range or wick_body). The executable detector uses the earlier AMW historical replay's one-base method and requires an explicit policy. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
+
+For A1, provide a frozen `setup` with `side` (+1 or -1), the exact detected `zone` object, `visit` close timestamp, `level` local structure pivot price, `minimum_clearance` in instrument points, and the upstream `indicator_gate` with `status` and `known`. A setup requires HTF alignment, a relevant confirmed shift, a closed break, a later directional retest and independently measured opposing zone clearance. Keep these anchors fixed for replay. Missing opposing-zone evidence keeps the classifier at WAIT. The status is analytical and creates no broker action.
+
+## Wave evidence
+
+The engine proposes windows of confirmed pivots for provisional review. To validate a researched hypothesis, provide `wave_timeframe` and `hypotheses`. Each hypothesis takes `pattern`, `anchors` as arrays of [occurrence time, exact wick price, confirmation time], optional `position`, `degree`, `current_wave`, `next_bias`, and `invalidation`. Supply `complete` and `subdivisions` only after verifying the lower-degree structure. Use validated child rules for complex counts. The CLI validates major pivot prices and confirmation timestamps against available candles. Degree and lower-degree interpretations are analyst inputs. Completed candidates failing a mandatory rule are excluded from selection.
+
+Patterns include impulse, extended_1, extended_3, extended_5, truncated, leading, ending, zigzag, flat, triangle, double_zigzag, triple_zigzag, double_three and triple_three. Leading diagonal supports the Trade 5–3–5–3–5 convention and the 3–3–3–3–3 alternative from the study notes. The 90% Flat B threshold is a profile convention derived from the primary study. Equal-end tolerance and relative extension size in the validator are configurable classification conventions. Fibonacci ratios are analytical guidelines. An optional `fib_cluster_tolerance` in points enables clustering with independent swing anchors.
+
+## Screenshots and overlay
+
+Use `screenshot` with a `plot` pixel box, three or more ordered `price_axis` pairs [price, y], and optional candidate objects with `pattern` and `pixels` as [x,y] pairs. Treat derived levels as visual estimates. Screenshot mode keeps completion provisional and returns WAIT. Keep `as_of` absent if the chart omits it.
+
+Use optional `overlay` with `source`, `destination` and `spec`. The spec contains a `plot`, calibrated `price_axis`, an ordered `time_axis` [candle timestamp, pixel x] and `items`. For charts with unreadable session dates, use explicitly documented pixel ids instead of timestamps. Each item has a `layer`, timestamp/price `points`, optional `label`, `style` (Demand/Supply), `shape` (point, line, zone), `provisional` and `projected`. Use `legend: true` and select a single layer or Combined Analysis. Use Clean Chart to export without overlays. Supply corresponding pane coordinates when annotating RSI. Pixel mapping requires a verified linear price scale. PNG export leaves the source file untouched.
+
+## Research and coverage
+
+The primary specification is AMW_Elliott_Demand_Supply_Study.md, summarized in `market-structure-study.md`. The accompanying Trade Elliott rules and ATP Private book-view instructions were read as repository text. Published Waveopedia pattern definitions cross-check the research notes. The named books and slide decks have study notes and page indexes in trade-data. These sources are cited in the study with their original-document verification limits. An ATP independent book view retains its own conditions and attribution.
+
+This skill evaluates supplied evidence. Whole-chart nested subdivision discovery, multi-candle base detection, automatic screenshot axis recognition and scale calibration, and historical strategy performance evaluation are outside the validated workflow. Screenshots, annotations and caller-supplied hypotheses require inspection. Keep threshold defaults from existing upstream settings when integrating with ATP.
+
+To reuse ATP's original multi-candle zone engine, make the existing ATP backend importable as `app` and pass `atp_zone_settings` keyed by timeframe. Values go through ATP's own settings validator. Alternatively pass exported normalized zone records in `zones`. Supply one zone source per timeframe. The optional direct import requires an installed ATP backend. Replay reports the first confirmation observed at the requested cutoffs. Include every eligible candle close if the exact first confirmation matters.
+
+With OHLC data, set `overlay.evidence_timeframe` to add anchored wave, structure, zone, selected Fibonacci and setup overlays from the analysis automatically. Use the coordinate map from the chart renderer. Supply manually calibrated marks for screenshot hypotheses and separate RSI panes. Set optional `wave_policy` for the validator's `flat_min`, `equal_tolerance` or `extension_ratio`.

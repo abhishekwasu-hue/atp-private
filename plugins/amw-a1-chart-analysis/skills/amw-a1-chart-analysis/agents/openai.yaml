@@ -1,0 +1,9 @@
+interface:
+  default_prompt: Use $amw-a1-chart-analysis to assess this chart for an A1 pullback
+    and confirmed retest.
+  display_name: AMW A1 Chart Analysis
+  icon_large: assets/icon.svg
+  icon_small: assets/icon.svg
+  short_description: Elliott Wave and Demand–Supply analysis
+policy:
+  allow_implicit_invocation: true
