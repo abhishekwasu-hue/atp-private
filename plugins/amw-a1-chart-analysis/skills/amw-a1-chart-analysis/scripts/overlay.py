@@ -105,13 +105,18 @@ def render(source, destination, spec):
     drawn = []
 
     def label(message, x, y, color):
-        for dy in (-18,20,-40,42,-62,64):
-            w = int(draw.textlength(message,font=font))+8
-            lx = min(max(x-w//2,x0),x1-w)
+        w = int(draw.textlength(message,font=font))+8
+        # Above / below first, then beside the marker (right, left), further out each round.
+        spots = [(None,dy) for dy in (-18,20,-40,42,-62,64)]
+        spots += [(dx,dy) for dy in (-9,-30,12) for dx in (10,-10-w)]
+        for dx,dy in spots:
+            lx = min(max(x-w//2,x0),x1-w) if dx is None else min(max(x+dx,x0),x1-w)
             ly = y+dy
             box = lx,ly,lx+w,ly+font.size+8
             if lx<x0 or ly<y0 or box[3]>y1:
                 continue
+            if box[0]<=x<=box[2] and box[1]<=y<=box[3]:
+                continue                                   # a label never hides its own marker
             if any(box[0]<r[2] and box[2]>r[0] and box[1]<r[3] and box[3]>r[1] for r in used):
                 continue
             used.append(box)
@@ -142,6 +147,7 @@ def render(source, destination, spec):
             draw.text((x+20,y+2),text,font=font,fill="#1f2937")
             used.append((x,y,x+w,y+font.size+8))
             x += w+6
+    pending_labels = []
     for item in spec.get("items",[]):
         category = item["layer"]
         if layer not in (category,"Combined Analysis"):
@@ -167,8 +173,11 @@ def render(source, destination, spec):
             draw.ellipse((x-4,y-4,x+4,y+4),outline=color,width=2,
                          fill=None if item.get("provisional") else color)
         if item.get("label"):
-            label(item["label"],*pts[-1],color)
+            pending_labels.append((item["label"],*pts[-1],color))
         legend.add(category)
+    # Labels after every shape, so no zone or line is drawn over a label.
+    for message,x,y,color in pending_labels:
+        label(message,x,y,color)
     if legend and spec.get("legend") is True:
         # The bundled font has no en dash glyph; show a plain hyphen in the legend.
         message = " | ".join(sorted(legend)).replace("–","-")

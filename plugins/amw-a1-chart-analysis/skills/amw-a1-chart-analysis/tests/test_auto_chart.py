@@ -62,3 +62,31 @@ class AutoChart(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class Labels(unittest.TestCase):
+    def test_labels_never_hide_their_marker_and_come_after_shapes(self):
+        from PIL import Image
+        from overlay import render
+        with tempfile.TemporaryDirectory() as tmp:
+            src,dst = Path(tmp)/"s.png",Path(tmp)/"d.png"
+            Image.new("RGB",(300,200),"white").save(src)
+            items = [{"layer":"Demand–Supply","shape":"zone","style":"Demand","points":[(1,100),(3,120)],"label":"zone"},
+                     {"layer":"Demand–Supply","style":"Spring","points":[(2,110)],"label":"spring"}]
+            labels = render(src,dst,{"plot":(10,10,290,190),"price_axis":[(90,180),(110,100),(130,20)],
+                                     "time_axis":[(1,40),(2,150),(3,260)],"items":items,"layer":"Demand–Supply",
+                                     "legend":"concepts"})
+            with Image.open(dst) as im:
+                marker = im.getpixel((150,100))[:3]
+        self.assertEqual(set(labels),{"zone","spring"})
+        self.assertNotEqual(marker,(255,255,255))          # the spring marker is not covered by a label box
+
+
+class OhlcLevels(unittest.TestCase):
+    def test_full_chart_items_fit_the_visible_candles(self):
+        from auto_chart import fit_items
+        items = [{"layer":"Demand–Supply","shape":"zone","points":[(1,10),(9,12)]},
+                 {"layer":"Market Structure","points":[(2,11)]},
+                 {"layer":"Market Structure","points":[(7,11)]}]
+        kept = fit_items(items,{5,6,7,8,9},5)
+        self.assertEqual([i["points"] for i in kept],[[(5,10),(9,12)],[(7,11)]])
