@@ -116,3 +116,33 @@ def test_the_drive_backup_stand_in_keeps_trades_ok_message_shape(tmp_path, monke
         assert DB.run_auto_backup_if_due() is False
     assert not [r for r in caplog.records if "run_auto_backup_if_due" in r.getMessage()]
     assert not (tmp_path / ".last_auto_backup").exists()                 # nothing uploaded => not marked done
+
+
+def test_the_days_alive_line_goes_once_its_state_is_kept_in_the_bots_folder(tmp_path, monkeypatch):
+    """Owner 1 Dec ("bot sending repeated messages"): the state sat next to the installed code, could not be saved, and the
+    "Bot chalu" line went out at every close. It now lives in the bot's own folder, one file per symbol."""
+    from atp_private.trade_engine import config as C
+    from atp_private.trade_engine import engine_signal as ES
+    monkeypatch.setattr(C, "DATA_DIR", str(tmp_path))
+    assert R.alert_path("nifty") == str(tmp_path / "engine_signal_alerts_NIFTY.json")
+    sent = []
+    for at in ("2030-01-08 09:50", "2030-01-08 09:55", "2030-01-08 10:00"):
+        ES.alert_heartbeat(["NIFTY"], send=sent.append, state_path=R.alert_path("NIFTY"), now=at)
+    assert len(sent) == 1
+
+    calls = []
+
+    class _ER:
+        settings_of = staticmethod(lambda s: {})
+        window_over = staticmethod(lambda close, syms, st: False)
+        due = staticmethod(lambda s, close, a, b: True)
+
+    class _ESR:
+        @staticmethod
+        def main(argv, **kw):
+            calls.append((argv[-1], kw.get("alert_path")))
+
+    monkeypatch.setattr(R, "_private", lambda: (_ER, _ESR, None))
+    R.engine_close(pd.Timestamp("2030-01-08 09:55"), ["NIFTY", "BANKNIFTY"])
+    assert sorted(calls) == [("BANKNIFTY", str(tmp_path / "engine_signal_alerts_BANKNIFTY.json")),
+                             ("NIFTY", str(tmp_path / "engine_signal_alerts_NIFTY.json"))]

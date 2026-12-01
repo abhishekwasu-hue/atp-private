@@ -149,6 +149,12 @@ def exit_cycle():
     return TM.run_monitor_cycle(token, "D")
 
 
+def alert_path(symbol):
+    """The engine's alert state (Trade: data/engine_signal_alerts.json next to its code) in the bot's state folder, one per symbol."""
+    from atp_private.trade_engine import config as C
+    return os.path.join(C.DATA_DIR, f"engine_signal_alerts_{str(symbol).upper()}.json")
+
+
 # --- the engine (each 5M close) ---------------------------------------------------------------------------------------------------------
 def engine_close(close, symbols, calendar=None):
     """One try of engine_resident.one_close for this close: every due symbol (engine_resident.due) in parallel, one thread each, run
@@ -160,7 +166,10 @@ def engine_close(close, symbols, calendar=None):
 
     def runner(sym):
         try:
-            ESR.main(["--engine", "decision3", "--symbols", sym])
+            # Owner 1 Dec ("bot sending repeated messages"): Trade keeps its once-a-day alert state in data/ next to its code; in ATP
+            # that is inside the installed package, where the state cannot be saved, so the day's "Bot chalu" line went out every
+            # close. The state lives in the bot's own folder on ATP's data volume, one file per symbol (the symbols run in parallel).
+            ESR.main(["--engine", "decision3", "--symbols", sym], alert_path=alert_path(sym))
         except Exception as exc:                                        # noqa: BLE001 - one symbol never stops the others
             print(f"srv2 engine {sym}: {type(exc).__name__}: {exc}")
 
