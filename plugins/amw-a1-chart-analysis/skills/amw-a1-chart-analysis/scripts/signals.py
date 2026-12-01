@@ -76,14 +76,14 @@ def to_signal(dataset, result, name, candidate=None):
             lifecycle.append(state)
     risk = side*(entry-stop) if entry is not None and stop is not None and side else None
     minimum = dataset.get("minimum_reward_risk")
-    rr_valid = bool(targets and minimum is not None and minimum>0
-                    and targets[0]["reward_risk"]>=minimum)
+    # R:R is the user's setting. Unset: reported as NOT_SET and never blocks (OWNER_RULES C.3).
+    rr_valid = True if minimum is None else bool(targets and minimum>0 and targets[0]["reward_risk"]>=minimum)
     missing = [t for t in tf if t not in evidence]
     missing += ["OHLC"] if result.get("screenshot") else []
     gates = {key:"UNVERIFIED_EXTERNAL" for key in GATES}
     gates.update({"closed_confirmation":state=="ENTRY_CONFIRMED",
                   "positive_structural_risk":risk is not None and risk>0,
-                  "minimum_reward_risk":rr_valid,"unexpired":expires is not None and cutoff<expires})
+                  "minimum_reward_risk":"NOT_SET" if minimum is None else rr_valid,"unexpired":expires is not None and cutoff<expires})
     blocking = ["Trusted external execution and account attestations unavailable"]
     if state!="ENTRY_CONFIRMED":
         blocking.append("Pullback, closed break and retest are not fully qualified")
@@ -98,7 +98,7 @@ def to_signal(dataset, result, name, candidate=None):
     if counter:
         blocking.append("Counter-trend confirmation required")
     return {
-        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.4.8",
+        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.4.9",
         "signal_id":identifier(result.get("instrument"),result.get("exchange"),dataset.get("instrument_type"),
                                name,tf,side,kind,source_at,level,stop,zone),
         "instrument":result.get("instrument"),"exchange":result.get("exchange"),
