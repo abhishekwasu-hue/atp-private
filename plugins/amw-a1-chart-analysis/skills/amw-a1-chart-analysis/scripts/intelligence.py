@@ -93,7 +93,13 @@ def reversal_areas(fib_clusters, zones):
     return output
 
 
-def trade_plan(setup, status, entry, zones, opposing_zone):
+def rr_target(reference, stop, side, ratio):
+    """Owner decision (1 Dec): a trade with no opposing zone ahead exits at `ratio` x risk (his value: 3)."""
+    risk = side*(reference-stop)
+    return {"price":reference+side*ratio*risk,"reward_risk":float(ratio),"source":"OWNER_RR_SETTING"}
+
+
+def trade_plan(setup, status, entry, zones, opposing_zone, no_target_rr=None):
     if setup is None:
         return None
     zone = setup["zone"]
@@ -112,6 +118,8 @@ def trade_plan(setup, status, entry, zones, opposing_zone):
     if opposing_zone and side*((opposing_zone["low"] if side==1 else opposing_zone["high"])-reference)<=0:
         return result
     values = [{"price":level,"reward_risk":side*(level-reference)/risk} for level in barriers[:3]]
+    if not values and no_target_rr:
+        values = [rr_target(reference,stop,side,no_target_rr)]
     if entry is None:
         result["conditional"] = {"reference":reference,"risk_points":risk,"targets":values,
                                  "expiry":setup.get("expires_at"),"execution_eligible":False}

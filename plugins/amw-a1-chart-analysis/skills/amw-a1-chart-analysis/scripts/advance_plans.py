@@ -317,6 +317,10 @@ def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, 
             value = settings.get(key)
             lines.append(f'| {key} | {text if value=="NOT_SET" else value} | '
                          f'{"—" if value=="NOT_SET" else "तुमचे setting"} |')
+        no_target = settings.get("no_target_reward_risk")
+        if no_target:
+            lines.append(f'| no_target_reward_risk | 1:{no_target["value"]:g} (opposing zone नसताना target) | '
+                         f'{"तुमचे setting" if no_target["source"]=="USER" else "तुमचा निर्णय (1 Dec)"} |')
         lookback = settings.get("structure_model_lookback_bars")
         if lookback:
             lines.append(f'| structure_model_lookback_bars | {lookback["value"]} | '

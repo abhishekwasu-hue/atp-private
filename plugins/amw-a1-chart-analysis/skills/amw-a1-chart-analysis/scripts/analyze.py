@@ -246,7 +246,7 @@ def analyze(data):
     return {"instrument":data.get("instrument"),"exchange":data.get("exchange"),"as_of":cutoff,
             "refinement":refinements,
             "reversal_areas":reversal_areas(fib_clusters,zones),
-            "trade_plan":trade_plan(setup,status,entry_price,zones,nearest),
+            "trade_plan":trade_plan(setup,status,entry_price,zones,nearest,data.get("no_target_reward_risk",3)),
             "profile":profile,"evidence":evidence,"counts":counts,"primary":primary,"alternate":alternate,
             "bias":bias,"status":status,"clearance":clearance,"nearest_opposing":nearest,
             "clearance_status":("NO_OPPOSING_ZONE_AHEAD" if setup and all_bars[profile[-1]] and nearest is None

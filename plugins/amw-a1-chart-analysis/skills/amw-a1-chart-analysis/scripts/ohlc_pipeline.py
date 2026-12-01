@@ -258,6 +258,10 @@ def run(data, output, analyze):
     seen_watches = {}
     # The user's own setting only; unset means no R:R filter anywhere (OWNER_RULES C.3).
     minimum_rr = data.get("minimum_reward_risk")
+    # Owner decision (1 Dec): "1 risk reward 1:3" - exit of a trade with no opposing zone ahead.
+    no_target_rr = data.get("no_target_reward_risk",3)
+    if no_target_rr is not None and no_target_rr<=0:
+        raise ValueError("No-target reward/risk must be positive")
     if minimum_rr is not None and minimum_rr<=0:
         raise ValueError("Minimum reward/risk must be positive")
     for name in ("INTRADAY","SWING","SHORT_SWING"):
@@ -291,7 +295,7 @@ def run(data, output, analyze):
         for watch in available:
             opposite = [z["zone"] for z in target_frame.get("zones",[])
                         if z["active"] and z["zone"]["side"]==-watch["side"]]
-            watch = qualify_watch(watch,opposite,minimum_rr,max(.05,.1*atr))
+            watch = qualify_watch(watch,opposite,minimum_rr,max(.05,.1*atr),no_target_rr)
             key = (name=="INTRADAY",watch["side"],watch["zone"]["confirmed"],watch["zone"]["low"],
                    watch["zone"]["high"],watch["trigger"],watch["stop"])
             if key in seen_watches:
@@ -355,7 +359,7 @@ def run(data, output, analyze):
                                technical["gaps"],intraday.get("primary"),session_rows,cutoff,
                                minimum_rr,intraday.get("bias"),
                                lookback_bars=data.get("structure_model_lookback_bars",375),
-                               expiry_bars=data.get("structure_model_expiry_bars"))
+                               expiry_bars=data.get("structure_model_expiry_bars"),no_target_rr=no_target_rr)
     all_projections = []
     advanced = []
     for category in ("INTRADAY","SWING"):
@@ -458,6 +462,8 @@ def run(data, output, analyze):
                        for tf,values in sorted(policy.items())},
         "minimum_reward_risk":minimum_rr if minimum_rr is not None else "NOT_SET",
         "minimum_clearance":data.get("minimum_clearance","NOT_SET"),
+        "no_target_reward_risk":{"value":no_target_rr,
+            "source":"USER" if "no_target_reward_risk" in data else "OWNER_DECISION_1_DEC"},
         "structure_model_lookback_bars":{"value":data.get("structure_model_lookback_bars",375),
             "source":"USER" if "structure_model_lookback_bars" in data else "PLUGIN_CONVENTION"},
         "structure_model_expiry_bars":data.get("structure_model_expiry_bars","NOT_SET"),
@@ -467,7 +473,7 @@ def run(data, output, analyze):
                                                            settings=settings),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.5.1","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.5.2","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

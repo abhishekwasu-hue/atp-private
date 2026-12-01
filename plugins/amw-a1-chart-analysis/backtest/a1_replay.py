@@ -7,8 +7,9 @@ closed retest. Owner settings that are unknown are NOT invented:
   * minimum_clearance = 0 (any measured clearance passes; clearance is reported per setup)
   * indicator gate = forced PASS and labelled NOT_EVALUATED (RSI divergence setting unknown)
 Outcome tracking after the confirmed entry (entry = retest close, as the engine records it)
-uses only the engine's own structural stop and opposing-zone levels, walking 1m bars forward:
-which is touched first. No time-of-day exit, no R:R filter, no position sizing.
+uses only the engine's own structural stop and first target (the first opposing-zone level, or
+the owner's 1:3 target when no opposing zone lies ahead), walking 1m bars forward: which is
+touched first. No time-of-day exit, no R:R filter, no position sizing.
 Data stays outside this repository; pass file paths on the command line.
 """
 import argparse
@@ -130,6 +131,8 @@ def outcome(rows, confirmed, side):
     """Walk 1m bars strictly after the signal bar close: stop vs first opposing zone, whichever first."""
     entry,stop = confirmed["entry"],confirmed["stop"]
     t1 = confirmed["targets"][0]["price"] if confirmed["targets"] else None
+    # OPPOSING_ZONE (engine's first opposing-zone level) or OWNER_RR_SETTING (1:3 when none lies ahead).
+    source = confirmed["targets"][0].get("source","OPPOSING_ZONE") if confirmed["targets"] else None
     risk = side*(entry-stop) if entry is not None and stop is not None else None
     if not risk or risk<=0:
         return {"result":"NO_STRUCTURAL_RISK"}
@@ -147,7 +150,8 @@ def outcome(rows, confirmed, side):
         if hit_stop:
             return {"result":"STOP_FIRST","at":r["t"],"r":-1.0,"mfe_r":mfe,"mae_r":mae,"risk":risk}
         if hit_t1:
-            return {"result":"OPPOSING_ZONE_FIRST","at":r["t"],"r":side*(t1-entry)/risk,"mfe_r":mfe,"mae_r":mae,"risk":risk}
+            return {"result":"TARGET_FIRST","target_source":source,"at":r["t"],"r":side*(t1-entry)/risk,
+                    "mfe_r":mfe,"mae_r":mae,"risk":risk}
     return {"result":"OPEN_AT_DATA_END","mfe_r":mfe,"mae_r":mae,"risk":risk,
             "t1_r":side*(t1-entry)/risk if t1 is not None else None}
 
