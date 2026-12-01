@@ -202,7 +202,8 @@ class SetupsS1toS14(unittest.TestCase):
             self.check(row, k, 100.5, 99.95, "TRIGGERED")
             two = [{"price": k.p(100.5), "members": ["a", "b"]}]
             self.assertIsNone(by_id(M7.setups(zz, pol, bars=k.bars, clusters=two), "S14"))
-            unset = by_id(M7.setups(zz, AGG, bars=k.bars, clusters=clusters), "S14")
+            unset = by_id(M7.setups(zz, Policy(entry_style="AGGRESSIVE", cluster_tolerance=None), bars=k.bars,
+                                    clusters=clusters), "S14")                # explicitly unset (default is 0.08)
             self.assertEqual(unset["state"], INSUFFICIENT)
 
     def test_dual_plan_oco(self):

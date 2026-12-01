@@ -327,7 +327,7 @@ class Guides(unittest.TestCase):
 
     def test_unset_tolerance_is_insufficient(self):
         for c, bars in both("impulse", IMPULSE):
-            g, _ = gd.score(c, bars, Policy())
+            g, _ = gd.score(c, bars, Policy(fib_fit_tolerance=None))      # explicitly unset (default is 0.05)
             self.assertEqual(g["fibonacci_fit"]["status"], INSUFFICIENT)
             self.assertEqual(g["channel_fit"]["status"], INSUFFICIENT)
         g, _ = gd.score(count_of("impulse", 1, IMPULSE), None, self.TOL)

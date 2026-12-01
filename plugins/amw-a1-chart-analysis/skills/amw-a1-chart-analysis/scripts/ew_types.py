@@ -70,10 +70,12 @@ class Policy:
     extension_ratio_fallback: float = 1.618   # used only when subwaves are missing; labelled FALLBACK
     steep_wave3_ratio: float | None = None    # "very steep wave 3" -> channel through P1 (Q5: unset)
     # M4 / M5 fits
-    fib_fit_tolerance: float | None = None    # fraction of the base length; unset -> Fibonacci fit INSUFFICIENT
+    # Owner decision (1 Dec): 0.05 of the base length. None -> Fibonacci fit INSUFFICIENT_DATA.
+    fib_fit_tolerance: float | None = .05
     # Fraction of the reference swing (v0.9.1, notes_FibDecks C2): band = cluster_tolerance x |reference swing|,
     # a cluster needs at least 3 levels from at least 2 source swings. Unset -> clusters not formed (Q5 / Q12).
-    cluster_tolerance: float | None = None
+    # Owner decision (1 Dec): 8% (calibration: 7.98% captures all four 3-level book clusters). None -> no clusters.
+    cluster_tolerance: float | None = .08
     # M7
     trigger_buffer: float = 0.0           # price units beyond a structural level (book: "a few ticks")
     break_semantics: str = "CLOSED_BAR"   # CLOSED_BAR (Q4 default) | INTRABAR

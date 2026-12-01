@@ -77,7 +77,7 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6) -> list[dict]:
         name = readable(count.get("subtype") or count["pattern"])
         for label, anchor in zip(_labels(count["pattern"]), anchors[1:]):
             add(layer, [anchor], label=label + mark, provisional=provisional, style=layer)
-        add(layer, [anchors[0]], label=f'{name} ({count["status"]}, score {count.get("score", 0):g})',
+        add(layer, [anchors[0]], label=f'{name} ({count["status"]}, guides {(count.get("score_detail") or {}).get("text", "-")})',
             provisional=provisional, style=layer)
         inv = count.get("invalidation")
         if inv:

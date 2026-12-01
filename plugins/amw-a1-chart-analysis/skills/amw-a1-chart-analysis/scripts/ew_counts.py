@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from ew_patterns import candidates
 from ew_pivots import multi_degree
 from ew_rules import validate_count
-from ew_types import FAIL, INSUFFICIENT, PASS, PENDING, Policy
+from ew_types import FAIL, INSUFFICIENT, PASS, PENDING, WARN, Policy
 
 STATUS_RANK = {PASS: 0, PENDING: 1, INSUFFICIENT: 2}
 # M3 guide strings that M4 already scores (c_beyond_a, flat_b_min, b_band): counted once, by M4.
@@ -27,9 +27,26 @@ def _row(bar) -> dict:
 
 
 def guide_scores(count: dict, bars, policy: Policy, lower: dict | None = None) -> tuple[dict, float]:
-    """M4 book guides (each {"status": ...}); score = number of PASS guides. Never rejects a count."""
+    """M4 book guides (each {"status": ...}). Never rejects a count; the ranking score is score_guides()."""
     from ew_guides import score
     return score(count, bars, policy, lower)
+
+
+def score_guides(guides: dict) -> tuple[float, dict]:
+    """v0.9.1 follow-up 2: score = (PASS - WARN) / evaluated guides (evaluated = PASS or WARN; INSUFFICIENT_DATA and
+    NOT_YET are not evaluated). No evaluated guide -> 0. M4 guides are dicts with "status"; the M3 guide strings that
+    M4 also scores are counted once (M4's copy)."""
+    statuses = []
+    for name, value in guides.items():
+        if isinstance(value, str) and name not in M3_ONLY_GUIDES:
+            continue
+        statuses.append(value.get("status") if isinstance(value, dict) else value)
+    met = sum(v == PASS for v in statuses)
+    deviations = sum(v == WARN for v in statuses)
+    evaluated = met + deviations
+    score = round((met - deviations) / evaluated, 4) if evaluated else 0.0
+    return score, {"met": met, "evaluated": evaluated, "deviations": deviations,
+                   "text": f"{met}/{evaluated}, {deviations} deviation{'s' if deviations != 1 else ''}"}
 
 
 def _key(count: dict):
@@ -106,9 +123,9 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
         complete = last_t is not None and count["anchors"][-1][0] < last_t
         judged = validate_count(count, policy, complete=complete)
         judged["complete"] = complete
-        book, points = guide_scores(judged, bar_rows, policy)
+        book, _ = guide_scores(judged, bar_rows, policy)
         judged["guides"] = {**judged["guides"], **book}
-        judged["score"] = points + sum(judged["guides"].get(k) == PASS for k in M3_ONLY_GUIDES)
+        judged["score"], judged["score_detail"] = score_guides(judged["guides"])
         judged["warnings"] = list(judged.get("warnings", [])) + post_mortem(judged)
         return judged
 

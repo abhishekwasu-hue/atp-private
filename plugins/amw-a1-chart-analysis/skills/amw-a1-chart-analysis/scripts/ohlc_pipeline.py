@@ -518,6 +518,10 @@ def run(data, output, analyze):
         "structure_model_lookback_bars":{"value":data.get("structure_model_lookback_bars",375),
             "source":"USER" if "structure_model_lookback_bars" in data else "PLUGIN_CONVENTION"},
         "structure_model_expiry_bars":data.get("structure_model_expiry_bars","NOT_SET"),
+        # Owner decision (1 Dec): "fib_fit_tolerance 0.05 ani cluster_tolerance 8% set kar".
+        **{key:{"value":(data.get("ew_policy") or {}).get(key,default),
+                "source":"USER" if key in (data.get("ew_policy") or {}) else "OWNER_DECISION_1_DEC"}
+           for key,default in (("fib_fit_tolerance",.05),("cluster_tolerance",.08))},
     }
     (root/"Advance_Plans_MR.md").write_text(marathi_report(data.get("instrument","OHLC"),
                                                            all_projections,advanced,approximate=False,
@@ -526,7 +530,7 @@ def run(data, output, analyze):
                                             encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.9.1","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.9.2","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,
