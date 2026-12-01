@@ -250,9 +250,48 @@ def _count_lines(count, levels, approximate, definitions=()):
     return lines+[""]
 
 
+def engine_lines(plan, engine):
+    """v0.9.0 Elliott engine (book M3-M7): primary / alternate with guide score, invalidation, setup levels,
+    clusters and flags. Structural context only; no order, size or R:R."""
+    if not engine or not engine.get("primary"):
+        return []
+    def name(c):
+        return str(c.get("subtype") or c["pattern"]).replace("flat_family_subtype_provisional","flat (subtype provisional)")
+    lines = [f"### Elliott engine · {plan}","","| Count | Pattern | नियम स्थिती | Guide score | Anchors | Invalidation |",
+             "|---|---|---|---:|---|---:|"]
+    for key, title in (("primary","Primary"),("alternate","Alternate")):
+        c = engine.get(key)
+        if c:
+            inv = (c.get("invalidation") or {}).get("price")
+            lines.append(f'| {title} | {name(c)} | {c["status"]} | {c.get("score",0):g} | '
+                         f'{" → ".join(_fmt(a[1]) for a in c["anchors"])} | {_fmt(inv)} |')
+    agreement = {"AGREE":"दोन्ही counts एकाच दिशेला","OPPOSE":"counts विरुद्ध दिशेला: dual plan (OCO)"}.get(engine.get("agreement"))
+    if agreement:
+        lines.append(f"- Agreement: {agreement}")
+    for lim in (engine.get("primary") or {}).get("live_limits",[]):
+        lines.append(f'- Live limit: {_fmt(lim["price"])} ({lim["reason"]})')
+    setups = engine.get("setups") or []
+    if setups:
+        lines.extend(("","| Setup | बाजू | शैली | Trigger | Invalidation | स्थिती |","|---|---|---|---:|---:|---|"))
+        for x in setups:
+            lines.append(f'| {x["id"]} | {x["side"]} | {x["style"]} | {_fmt(x.get("trigger_level"))} | '
+                         f'{_fmt(x.get("invalidation_level"))} | {x["state"]} |')
+    for c in engine.get("clusters",[])[:3]:
+        lines.append(f'- Fibonacci cluster: {_fmt(c["low"])}–{_fmt(c["high"])} ({c["count"]} स्वतंत्र मोजमापे)')
+    if not engine.get("clusters"):
+        lines.append("- Fibonacci cluster: cluster_tolerance सेट नाही, म्हणून cluster मोजले नाहीत.")
+    for w in engine.get("warnings",[]):
+        lines.append(f"- Flag: {w}")
+    for tag in engine.get("confirmations",[]):
+        if tag.get("pair"):
+            lines.append(f'- RSI {tag["pair"]} ({tag["count"]}): {tag.get("type")}')
+    lines.append("")
+    return lines
+
+
 def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, parent_context=None,
                    rejected_alternates=(), references=(), zones=(), screenshot_timeframe=None, definitions=(),
-                   settings=None):
+                   settings=None, engines=None):
     lines = [f"# {instrument} · AMW A1 आगाऊ ट्रेड प्लॅन","",
              "आगाऊ पातळ्या निरीक्षणासाठी आहेत. Pullback, बंद break आणि त्यानंतरचा बंद directional retest आवश्यक आहे. Broker execution बंद आहे.",
              ("स्क्रीनशॉटचे भाव अंदाजे आहेत. TOUCHED म्हणजे दिसलेल्या wave-leg च्या किंमत पट्ट्यात पातळी येते." if approximate else "पातळ्या बंद OHLC bars वरून मोजल्या आहेत."),"",
@@ -270,6 +309,8 @@ def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, 
                 lines.append(f'| {p.get("hypothesis","").title()} {p["count"]} | {p["wave_role"]} | {_kind(p)} | {p["ratio"]:g} | {p["formula"]} | {anchors} | '
                              f'{_fmt(p["price"])} | {p["state"]} | {limit} |')
         lines.append("")
+    for name, engine in (engines or {}).items():
+        lines.extend(engine_lines(name, engine))
     if parent_context:
         lines.append(f'- Parent context: {parent_context["label"]} — {parent_context["status"]} (स्वतंत्र count नाही; anchors, validation किंवा projections नाहीत).')
     for r in rejected_alternates:

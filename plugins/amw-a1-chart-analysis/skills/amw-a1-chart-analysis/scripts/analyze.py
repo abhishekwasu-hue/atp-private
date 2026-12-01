@@ -72,6 +72,33 @@ def wave_candidates(bars, swings, cutoff, options):
         x["detected_at"]),reverse=True)
 
 
+def m5_levels(count, timeframe):
+    """M5 levels for the next leg of a count, in the analyzer's level shape (anchors as (t, price))."""
+    from ew_engine import base_pattern, count_levels
+    anchors = [(t,p) for t,p,_ in count["anchors"]]
+    if len(anchors) < 2 or anchors[0][1] == anchors[1][1]:
+        return []
+    when = {p:t for t,p in reversed(anchors)}                  # anchor price -> its time
+    d = 1 if anchors[1][1] > anchors[0][1] else -1
+    out = []
+    for lv in count_levels({"pattern":base_pattern(count["pattern"]),"subtype":count["pattern"],
+                            "direction":d,"anchors":count["anchors"]}):
+        used = tuple((when.get(v,anchors[-1][0]),v) for _,v in lv["anchors"])
+        out.append({"name":lv["name"],"ratio":lv["ratio"],"price":lv["price"],"formula":lv["formula"],
+                    "anchors":used,"timeframe":timeframe,"swing":tuple(sorted({t for t,_ in used})),
+                    "role":lv["role"],"source":lv["source"],**({"condition":lv["condition"]} if "condition" in lv else {})})
+    return out
+
+
+def ew_run(bars, data, cutoff):
+    """M1-M10 engine output (context only; never changes the A1 status)."""
+    from ew_engine import run
+    try:
+        return run(bars,data,cutoff)
+    except ValueError as error:
+        return {"error":str(error),"execution_eligible":False}
+
+
 def anchor_momentum(count, samples):
     """EW-12 evidence only: RSI at the matched anchors (impulse P3 vs P5, zigzag/flat A vs C end).
     RSI divergence is the owner's indicator; it never changes a count or a gate here."""
@@ -164,8 +191,9 @@ def analyze(data):
     for c in good:
         c["momentum_at_anchors"] = anchor_momentum(c,momentum_samples)
     primary = next(iter(good),None)
-    alternate = next((c for c in good[1:] if c["status"]==Result.PASS
-                      and (c["pattern"],c["anchors"])!=(primary["pattern"],primary["anchors"])),None)
+    # Review H1: the alternate is the best non-FAIL count that differs from the primary (book: the contingency plan).
+    alternate = next((c for c in good[1:]
+                      if (c["pattern"],c["anchors"])!=(primary["pattern"],primary["anchors"])),None)
     conflict = {c["next_bias"] for c in good if c["status"]==Result.PASS} >= {"BULLISH","BEARISH"}
     bias = evidence.get(profile[0],{}).get("external",{}).get("bias","NEUTRAL")
     intermediate_biases = {evidence[t]["external"]["bias"] for t in profile[:-1] if t in evidence}
@@ -183,21 +211,8 @@ def analyze(data):
     support = None
     levels = []
     if primary and wave_bars:
-        anchors = [(t,p) for t,p,_ in primary["anchors"]]
-        if primary["pattern"] == "zigzag" or "flat" in primary["pattern"]:
-            if len(anchors)>=3:
-                levels = fibonacci("B retracement",*anchors[:2],timeframe=wave_tf)
-                levels += fibonacci("C projection",*anchors[:3],timeframe=wave_tf)
-        elif len(anchors)>=3 and primary["pattern"].startswith(
-            ("impulse","leading","ending","truncated","extended_")
-        ):
-            levels = fibonacci("Wave 2 retracement",*anchors[:2],timeframe=wave_tf)
-            levels += fibonacci("Wave 3 projection",*anchors[:3],timeframe=wave_tf)
-            if len(anchors)>=5:
-                levels += fibonacci("Wave 4 retracement",*anchors[2:4],timeframe=wave_tf)
-                # EW-1: by book, never merged - VG p.272 (net 1-3) and Sanden p31 (wave 1).
-                levels += fibonacci("Wave 5 projection (VG net 1-3)",anchors[0],anchors[3],anchors[4],timeframe=wave_tf)
-                levels += fibonacci("Wave 5 projection (Sanden wave 1)",anchors[0],anchors[1],anchors[4],timeframe=wave_tf)
+        # M5 (ew_fib) replaces the old global-ratio Fibonacci groups: per-wave book ratio sets only.
+        levels = m5_levels(primary,wave_tf)
     if not setup and zones and bias in ("BULLISH","BEARISH") and all_bars[profile[-1]]:
         side = 1 if bias=="BULLISH" else -1
         price = all_bars[profile[-1]][-1].close
@@ -252,6 +267,7 @@ def analyze(data):
             status,signal_at,entry_price = "WAIT",None,None
             evidence["execution_gate"] = "EXECUTION_ZONE_TOO_WIDE"
     fib_clusters = clusters(levels,data["fib_cluster_tolerance"]) if "fib_cluster_tolerance" in data else []
+    elliott = ew_run(wave_bars,data,cutoff)
     return {"instrument":data.get("instrument"),"exchange":data.get("exchange"),"as_of":cutoff,
             "refinement":refinements,
             "reversal_areas":reversal_areas(fib_clusters,zones),
@@ -263,7 +279,7 @@ def analyze(data):
             "support":support,"signal_at":signal_at,
             "retest_at":trigger,"invalidation":invalidation,"fibonacci":levels,
             "wave_timeframe":wave_tf,"entry_price":entry_price,"setup_visit":setup["visit"] if setup else None,
-            "prz":fib_clusters,
+            "prz":fib_clusters,"elliott":elliott,
             "momentum":momentum,"a1":status=="SETUP_CONFIRMED"}
 
 
