@@ -115,23 +115,50 @@ def thrust(count: dict | None, bars: list[dict]) -> dict | None:
     return lv
 
 
-def run(bars, data: dict | None = None, cutoff: int | None = None) -> dict:
+CLUSTER_MIN_LEVELS, CLUSTER_MIN_SOURCES = 3, 2           # notes_FibDecks C2
+
+
+def cluster_band(count: dict | None, policy: Policy) -> float | None:
+    """Price band = policy.cluster_tolerance x |reference swing|; the reference swing is the count's span P0 -> last."""
+    if policy.cluster_tolerance is None or not count or len(count["anchors"]) < 2:
+        return None
+    return policy.cluster_tolerance * abs(count["anchors"][-1][1] - count["anchors"][0][1])
+
+
+def price_clusters(levels: list[dict], count: dict | None, policy: Policy) -> list[dict]:
+    """M5 clusters inside the band, kept only with >= 3 levels from >= 2 different source swings (anchor sets)."""
+    band = cluster_band(count, policy)
+    if band is None:
+        return []
+    out = []
+    for c in fib.clusters(levels, band):
+        sources = {lv["anchors"] for lv in c["levels"]}
+        if c["count"] >= CLUSTER_MIN_LEVELS and len(sources) >= CLUSTER_MIN_SOURCES:
+            out.append(dict(c, band=band))
+    return out
+
+
+def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict | None = None) -> dict:
+    """ranked: an ew_counts.rank result to use instead of the automatic counts (analyst hypotheses, v0.9.1)."""
     data = data or {}
     policy = Policy.from_data(data)
     rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
     if len(rows) < 3:
         return {"primary": None, "alternate": None, "agreement": None, "dual_plan": False, "levels": [],
                 "clusters": [], "channels": [], "thrust": None, "setups": [], "confirmations": [],
-                "management": [], "policy": policy.as_dict(), "warnings": ["not enough closed bars"],
+                "management": [], "ranked": [], "demoted": [], "rejected": 0,
+                "policy": policy.as_dict(), "warnings": ["not enough closed bars"],
                 "execution_eligible": False}
     last = rows[-1]["close"]
-    counts = build(rows, policy, cutoff=cutoff, last_price=last)
+    counts = ranked if ranked is not None else build(rows, policy, cutoff=cutoff, last_price=last)
     primary, alternate = counts["primary"], counts["alternate"]
     levels = count_levels(primary) + [dict(lv, alternate=True) for lv in count_levels(alternate)]
     out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
            "dual_plan": counts["dual_plan"], "demoted": counts["demoted"], "rejected": counts["rejected"],
-           "levels": levels, "clusters": fib.clusters(levels, policy.cluster_tolerance),
-           "channels": channels(primary, rows, policy), "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "ranked": counts["ranked"],
+           "levels": levels, "clusters": price_clusters(levels, primary, policy),
+           "channels": channels(primary, rows, policy) + [dict(c, name="Alt " + c["name"], alternate=True)
+                                                        for c in channels(alternate, rows, policy)], "thrust": thrust(primary, rows) or thrust(alternate, rows),
            "setups": [], "confirmations": [], "management": [], "policy": policy.as_dict(),
            "warnings": (primary or {}).get("warnings", []), "execution_eligible": False}
     _attach_m7_m9(out, rows, data, policy)
@@ -164,7 +191,8 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
     targets = [lv for lv in out["levels"] if not lv.get("alternate")]
     alt_targets = [lv for lv in out["levels"] if lv.get("alternate")]
     try:
-        found = st.setups(primary, policy, bars=bars, lower_count=_lower_counts(rows, primary, policy) or None,
+        band = cluster_band(primary, policy)                  # S14 compares price with clusters in price units
+        found = st.setups(primary, Policy(**{**policy.as_dict(), "cluster_tolerance": band}), bars=bars, lower_count=_lower_counts(rows, primary, policy) or None,
                           alternate=alternate, targets=targets, alternate_targets=alt_targets,
                           alternate_lower_count=_lower_counts(rows, alternate, policy) or None,
                           clusters=out["clusters"])

@@ -1,6 +1,7 @@
 """M6 count manager: primary + alternate counts, agreement flag, breach demotion, post-mortem warnings.
 
 Ranking (book ch.2-4): rule status first (PASS > PENDING > INSUFFICIENT_DATA; FAIL never ranks), then the
+rules missing evidence (fewer first, Q11), then the
 guideline score (GUIDE only scores, C4), then recency (newer end anchor first). The alternate is the best
 non-FAIL count that differs from the primary in pattern or anchors (book: "the alternate is the contingency
 plan"). Closed bars only (C1): every pivot used has known <= cutoff. No clock logic (C2), no orders (C3).
@@ -33,7 +34,10 @@ def guide_scores(count: dict, bars, policy: Policy, lower: dict | None = None) -
 
 def _key(count: dict):
     # Final tie-break (OPEN_QUESTIONS Q10): the count that explains more confirmed pivots (more anchors) first.
-    return (STATUS_RANK.get(count["status"], 9), -count.get("score", 0.0), -count["anchors"][-1][0],
+    # v0.9.1 (Q11): rules still missing evidence rank a count lower, so a shape without its required evidence
+    # (e.g. a diagonal with no position, D-R4: "never shape alone") does not outrank a fully checked count.
+    missing = sum(v == INSUFFICIENT for v in count.get("rules", {}).values())
+    return (STATUS_RANK.get(count["status"], 9), missing, -count.get("score", 0.0), -count["anchors"][-1][0],
             -len(count["anchors"]))
 
 
@@ -41,6 +45,9 @@ def implied_direction(count: dict) -> int:
     """Direction of the next leg: the last anchor is a confirmed pivot, so the next leg runs against the
     last leg. For a full 5- or 3-wave structure that is -d (the correction after a motive wave, or the
     resumption after a correction), which is the same formula."""
+    stated = count.get("next_direction") or {"BULLISH": 1, "BEARISH": -1}.get(count.get("next_bias"))
+    if stated in (1, -1):
+        return stated                                     # the analyst's stated next bias wins
     legs = len(count["anchors"]) - 1
     last_leg = count["direction"] if legs % 2 == 1 else -count["direction"]
     return -last_leg

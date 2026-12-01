@@ -6,6 +6,11 @@ RATIOS = (.382,.5,.618,.786,1,1.272,1.618,2,2.618)
 C_RATIOS = (.618,1,1.618)
 
 
+# Book ratio sets per measurement where the book fixes them: wave 5 from wave 1 (wave 3 extended) is
+# 1.0 or .618 x wave 1 from P4 only (VG App. A; ew_types.RATIOS["w5_of_w1_w3_extended"]).
+MEASUREMENT_RATIOS = {"EXTENSION_SAN_WAVE_1":(1.0,.618)}
+
+
 def projections(count, timeframe, *, observed=(), approximate=False):
     """Derive each applicable measurement from the count's own anchors."""
     if not count or count["status"]=="FAIL":
@@ -52,7 +57,7 @@ def projections(count, timeframe, *, observed=(), approximate=False):
         frozen = bool(count.get("invalidation") is not None)
         eligible_bars = [b for b in observed if b.t>points[-1][0]]
         for level in fibonacci(role,*points,timeframe=timeframe):
-            if level["ratio"] not in RATIOS:
+            if level["ratio"] not in MEASUREMENT_RATIOS.get(kind,RATIOS):
                 continue
             invalidated = frozen and any(
                 (b.high>invalidation if count.get("next_bias")=="BEARISH" else b.low<invalidation)

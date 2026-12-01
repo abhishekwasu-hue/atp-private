@@ -104,8 +104,11 @@ class PatternTests(unittest.TestCase):
 
     def _check(self, sign):
         counts = candidates(self._middle(sign), self.policy)
-        impulses = [c for c in counts if c["pattern"] == "impulse"]
+        impulses = [c for c in counts if c["pattern"] == "impulse" and len(c["anchors"]) == 6]
         self.assertEqual(len(impulses), 1)
+        live = [c for c in counts if len(c["anchors"]) == 5]     # v0.9.1 in-progress window (newest only)
+        self.assertEqual({c["pattern"] for c in live}, {"impulse", "leading", "ending", "triangle"})
+        self.assertEqual([a[1] for a in live[0]["anchors"]], [sign * v for v in SWINGS[1:]])
         imp = impulses[0]
         self.assertEqual(len(imp["anchors"]), 6)
         self.assertEqual([a[1] for a in imp["anchors"]], [sign * v for v in SWINGS])
@@ -137,18 +140,22 @@ class PatternTests(unittest.TestCase):
         counts = candidates(middle, self.policy, cutoff=last.known - 1)
         self.assertTrue(counts)
         self.assertTrue(all(a[2] <= last.known - 1 for c in counts for a in c["anchors"]))
-        self.assertFalse([c for c in counts if c["pattern"] == "impulse"])   # only 5 anchors confirmed
+        self.assertFalse([c for c in counts if c["pattern"] == "impulse" and len(c["anchors"]) == 6])  # 5 confirmed
+        live = [c for c in counts if c["pattern"] == "impulse"]
+        self.assertEqual([len(c["anchors"]) for c in live], [5])    # v0.9.1: waves 1-4 as an in-progress window
 
     def test_validate_is_applied(self):
         def judge(count):
-            count["status"] = PASS if count["pattern"] == "impulse" else FAIL
+            count["status"] = PASS if count["pattern"] == "impulse" and len(count["anchors"]) == 6 else FAIL
             return count
         counts = candidates(self._middle(), self.policy, validate=judge)
-        self.assertEqual({c["status"] for c in counts if c["pattern"] == "impulse"}, {PASS})
-        self.assertEqual({c["status"] for c in counts if c["pattern"] != "impulse"}, {FAIL})
+        full = lambda c: c["pattern"] == "impulse" and len(c["anchors"]) == 6
+        self.assertEqual({c["status"] for c in counts if full(c)}, {PASS})
+        self.assertEqual({c["status"] for c in counts if not full(c)}, {FAIL})
 
     def test_subdivision_unverified_without_lower_pivots(self):
-        imp = [c for c in candidates(self._middle(), self.policy) if c["pattern"] == "impulse"][0]
+        imp = [c for c in candidates(self._middle(), self.policy) if c["pattern"] == "impulse"
+               and len(c["anchors"]) == 6][0]
         self.assertEqual(subdivision_evidence(imp, [], lambda c: c)["subdivisions"], UNVERIFIED)
         self.assertEqual(subdivision_evidence(imp, None, lambda c: c)["subdivisions"], UNVERIFIED)
         self.assertEqual(subdivision_evidence(imp, [pv(120, 1, HIGH)], None)["subdivisions"], UNVERIFIED)
@@ -156,7 +163,8 @@ class PatternTests(unittest.TestCase):
         self.assertTrue(all(c["subdivisions"] == UNVERIFIED for c in counts))
 
     def test_subdivision_reports_best_non_fail_per_leg(self):
-        imp = [c for c in candidates(self._middle(), self.policy) if c["pattern"] == "impulse"][0]
+        imp = [c for c in candidates(self._middle(), self.policy) if c["pattern"] == "impulse"
+               and len(c["anchors"]) == 6][0]
         (t0, _, _), (t1, _, _) = imp["anchors"][0], imp["anchors"][1]
         inner_t = [t0 + k * STEP for k in (2, 4, 6, 8)]      # leg 1 (0 -> 10) seen as 0-3-1-6-4-10
         lower = [pv(inner_t[0], 3, HIGH), pv(inner_t[1], 1, LOW), pv(inner_t[2], 6, HIGH), pv(inner_t[3], 4, LOW)]
@@ -175,7 +183,8 @@ class PatternTests(unittest.TestCase):
         self.assertEqual(legs[1:], [UNVERIFIED] * 4)
 
     def test_subdivision_tie_between_families_is_unverified(self):
-        imp = [c for c in candidates(self._middle(), self.policy) if c["pattern"] == "impulse"][0]
+        imp = [c for c in candidates(self._middle(), self.policy) if c["pattern"] == "impulse"
+               and len(c["anchors"]) == 6][0]
         t0 = imp["anchors"][0][0]
         lower = [pv(t0 + 2 * STEP, 3, HIGH), pv(t0 + 4 * STEP, 1, LOW), pv(t0 + 6 * STEP, 6, HIGH),
                  pv(t0 + 8 * STEP, 4, LOW)]

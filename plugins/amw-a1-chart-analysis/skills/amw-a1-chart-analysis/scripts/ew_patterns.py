@@ -25,6 +25,9 @@ PATTERNS_BY_SIZE: dict[int, tuple[str, ...]] = {
     6: ("impulse", "extended_1", "extended_3", "extended_5", "truncated", "leading", "ending", "triangle",
         "triple_zigzag", "triple_three"),
 }
+# In-progress windows (v0.9.1): waves 1-4 of a motive wave or A-D of a triangle, so that wave-5 / E levels,
+# live limits and the setups that need them exist while the last wave forms. Only the newest window uses them.
+IN_PROGRESS: dict[int, tuple[str, ...]] = {5: ("impulse", "leading", "ending", "triangle")}
 MOTIVE = frozenset({"impulse", "extended_1", "extended_3", "extended_5", "truncated", "leading", "ending"})
 CORRECTIVE = frozenset({"zigzag", "flat", "triangle", "double_zigzag", "triple_zigzag", "double_three",
                         "triple_three"})
@@ -44,7 +47,8 @@ def _counts_for_window(window: Sequence[Pivot]) -> list[dict]:
     d = direction(window[0].price, window[1].price)
     anchors = [(p.t, p.price, p.known) for p in window]
     degree = window[-1].degree
-    return [new_count(pattern, d, anchors, degree=degree) for pattern in PATTERNS_BY_SIZE[len(window)]]
+    names = PATTERNS_BY_SIZE.get(len(window)) or IN_PROGRESS[len(window)]
+    return [new_count(pattern, d, anchors, degree=degree) for pattern in names]
 
 
 def candidates(pivots_middle: Sequence[Pivot], policy: Policy, *, validate: Validate | None = None,
@@ -62,7 +66,8 @@ def candidates(pivots_middle: Sequence[Pivot], policy: Policy, *, validate: Vali
     out: list[dict] = []
     for back in range(n_windows):
         end = len(swings) - back
-        for size in sorted(PATTERNS_BY_SIZE):
+        sizes = sorted(set(PATTERNS_BY_SIZE) | (set(IN_PROGRESS) if back == 0 else set()))
+        for size in sizes:
             if end - size < 0:
                 continue
             try:
