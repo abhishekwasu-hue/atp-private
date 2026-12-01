@@ -23,14 +23,30 @@ def projections(count, timeframe, *, observed=(), approximate=False):
     elif name.startswith(("impulse","leading","ending","extended_","truncated")):
         for role,kind,points,minimum in (
             ("2","RETRACEMENT",a[:2],2),("3","EXTENSION",a[:3],3),
-            ("4","RETRACEMENT",a[2:4],4),("5","EXTENSION",a[2:5],5)):
+            ("4","RETRACEMENT",a[2:4],4)):
             if len(a)>=minimum:
                 groups.append((role,kind,points))
+        if len(a)>=5:
+            # Wave 5 by book, never merged (EW-1): VG p.272 r x net distance of waves 1-3 from the
+            # end of wave 4; Sanden p31 r x wave 1 from the end of wave 4.
+            groups.append(("5","EXTENSION_VG_NET_1_3",(a[0],a[3],a[4])))
+            groups.append(("5","EXTENSION_SAN_WAVE_1",(a[0],a[1],a[4])))
     output = []
+    impulse = name.startswith(("impulse","extended_","truncated"))
+    cap = None
+    if len(a)>=5:
+        # VG p.32: when wave 3 is shorter than wave 1, wave 5 may not exceed wave 3.
+        side = 1 if a[1][1]>a[0][1] else -1
+        w1,w3 = side*(a[1][1]-a[0][1]),side*(a[3][1]-a[2][1])
+        if w3<w1:
+            cap = a[4][1]+side*w3
     for role,kind,points in groups:
         invalidation = count.get("invalidation")
         if invalidation is None and (name=="zigzag" or role=="2"):
             invalidation = a[0][1]
+        if invalidation is None and role=="4" and impulse:
+            # VG p.262 rule 3: wave 4 never enters wave 1's territory (end of wave 1).
+            invalidation = a[1][1]
         # A Zigzag origin is a B-wave constraint. A post-C reversal
         # through it is not a retroactive invalidation of a completed count.
         frozen = bool(count.get("invalidation") is not None)
@@ -50,11 +66,48 @@ def projections(count, timeframe, *, observed=(), approximate=False):
                 start = points[-1][1]
                 hit = min(start,endpoint)<=level["price"]<=max(start,endpoint)
             output.append({**level,"wave_role":role,"measurement":kind,"count":name,
+                           "wave_5_cap":cap if role=="5" else None,
                            "count_status":count["status"],"count_invalidation":invalidation,
                            "invalidation_scope":"FROZEN_COUNT" if frozen else
                            "WAVE_RULE_REFERENCE" if invalidation is not None else None,
                            "approximate":approximate,
                            "state":"INVALIDATED" if invalidated else "TOUCHED" if hit else "PENDING"})
+    output.extend(_book_variants(name,a,count,timeframe,observed,approximate))
+    return output
+
+
+def _book_variants(name, a, count, timeframe, observed, approximate):
+    """EW-10 conditional levels from VG Appendix A, each with its own formula and page."""
+    if not (name=="zigzag" or "flat" in name) or len(a)<3:
+        return []
+    side = 1 if a[1][1]>a[0][1] else -1
+    length_a = side*(a[1][1]-a[0][1])
+    rows = [("C","PAST_A",.618,a[1][1]+side*.618*length_a,"A_end + r*(A_end-Start)","VG p.273")]
+    if "flat" in name:
+        for r in (1.236,1.382):
+            # VG p.274: in an expanded flat, B = 1.236 or 1.382 x A (beyond the start of A).
+            rows.append(("B","EXPANDED_FLAT_B",r,a[1][1]-side*r*length_a,"A_end - r*(A_end-Start)","VG p.274"))
+    output = []
+    after = a[2][0]
+    supplied = count.get("invalidation")
+    for role,kind,ratio,price,formula,source in rows:
+        # The zigzag origin is the same B-wave rule reference used for every zigzag level.
+        limit = supplied if supplied is not None else a[0][1] if name=="zigzag" else None
+        target_index = {"B":2,"C":3}[role]
+        endpoint = a[target_index][1] if len(a)>target_index else None
+        if approximate and endpoint is not None:
+            start = a[target_index-1][1]
+            hit = min(start,endpoint)<=price<=max(start,endpoint)
+        else:
+            hit = any(b.low<=price<=b.high for b in observed if b.t>(after if role=="C" else a[1][0]))
+        output.append({"name":f"{role} {kind.lower().replace('_',' ')}","ratio":ratio,"price":price,
+                       "formula":formula,"anchors":tuple(a[:3] if role=="C" else a[:2]),"timeframe":timeframe,
+                       "swing":(a[0][0],a[1][0]),"wave_role":role,"measurement":kind,"count":name,
+                       "wave_5_cap":None,"count_status":count["status"],"count_invalidation":limit,
+                       "invalidation_scope":("FROZEN_COUNT" if supplied is not None else
+                                             "WAVE_RULE_REFERENCE" if limit is not None else None),
+                       "approximate":approximate,"source":source,
+                       "state":"TOUCHED" if hit else "PENDING"})
     return output
 
 
@@ -147,6 +200,25 @@ def _plan_table(plans, category):
     return lines
 
 
+def _kind(level):
+    return {"RETRACEMENT":"retracement","EXTENSION":"extension","COMPLETION":"C = r × A (B पासून)","PAST_A":"C = .618 × A, A च्या पलीकडे (VG p.273)",
+            "EXPANDED_FLAT_B":"Expanded flat B = r × A (VG p.274)",
+            "EXTENSION_VG_NET_1_3":"Wave 5 = r × net 1–3 (VG p.272)",
+            "EXTENSION_SAN_WAVE_1":"Wave 5 = r × wave 1 (Sanden p31)"}.get(level["measurement"],level["measurement"])
+
+
+def _formula(level):
+    a = level["anchors"]
+    r = f'{level["ratio"]:g}'
+    if level["measurement"]=="PAST_A":
+        return f'{level["formula"]} = {_fmt(a[1][1])} + {r}×({_fmt(a[1][1])} − {_fmt(a[0][1])})'
+    if level["measurement"]=="EXPANDED_FLAT_B":
+        return f'{level["formula"]} = {_fmt(a[1][1])} − {r}×({_fmt(a[1][1])} − {_fmt(a[0][1])})'
+    if len(a)==3:
+        return f'{level["formula"]} = {_fmt(a[2][1])} + {r}×({_fmt(a[1][1])} − {_fmt(a[0][1])})'
+    return f'{level["formula"]} = {_fmt(a[1][1])} − {r}×({_fmt(a[1][1])} − {_fmt(a[0][1])})'
+
+
 def _count_lines(count, levels, approximate, definitions=()):
     state = "REJECTED (mandatory rule FAIL)" if count["status"]=="FAIL" else "PROVISIONAL"
     lines = [f'### {count["hypothesis"].title()} · {count["pattern"]} · {state} · `{count["count_id"]}`',"",
@@ -162,13 +234,19 @@ def _count_lines(count, levels, approximate, definitions=()):
                   f'- Invalidation: {_fmt(count.get("invalidation_price"))} ({count.get("invalidation_basis")})'))
     if count.get("provisional_reason"):
         lines.append(f'- Provisional कारण: {count["provisional_reason"]}')
-    rows = [l for l in levels if l.get("count_id")==count["count_id"] and l["wave_role"]=="C" and l["ratio"] in C_RATIOS]
+    guidelines = count.get("guidelines") or {}
+    if guidelines:
+        lines.append("- Guidelines (नियम नाहीत; पुस्तकात 'usually / almost always'): "+
+                     ", ".join(f"{k} = {v}" for k,v in guidelines.items()))
+    rows = [l for l in levels if l.get("count_id")==count["count_id"] and
+            ((l["wave_role"]=="C" and (l["measurement"]!="COMPLETION" or l["ratio"] in C_RATIOS))
+             or l["measurement"]=="EXPANDED_FLAT_B")]
     if rows:
-        lines.extend(("","| C ratio | Formula | भाव | Chart | स्थिती |","|---:|---|---:|---|---|"))
+        lines.extend(("","| Wave | प्रकार | Ratio | Formula | भाव | Chart | स्थिती |","|---|---|---:|---|---:|---|---|"))
         for l in rows:
             where = {"ON_CHART":"chart वर","ABOVE_CHART":"chart बाहेर ↑","BELOW_CHART":"chart बाहेर ↓"}.get(l.get("chart_position"),"—")
-            formula = f'{l["formula"]} = {_fmt(l["anchors"][2][1])} + {l["ratio"]:g}×({_fmt(l["anchors"][1][1])} − {_fmt(l["anchors"][0][1])})'
-            lines.append(f'| {l["ratio"]:g} | {formula} | {"≈ " if approximate else ""}{_fmt(l["price"])} | {where} | {l["state"]} |')
+            lines.append(f'| {l["wave_role"]} | {_kind(l)} | {l["ratio"]:g} | {_formula(l)} | '
+                         f'{"≈ " if approximate else ""}{_fmt(l["price"])} | {where} | {l["state"]} |')
     return lines+[""]
 
 
@@ -183,12 +261,14 @@ def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, 
         for count in counts:
             lines.extend(_count_lines(count,levels,approximate,definitions))
     else:
-        lines.extend(("| Count | Wave | Ratio | Formula | Anchors | भाव | स्थिती | Invalidation |","|---|---|---:|---|---|---:|---|---:|"))
+        lines.extend(("| Count | Wave | प्रकार | Ratio | Formula | Anchors | भाव | स्थिती | Invalidation / cap |","|---|---|---|---:|---|---|---:|---|---:|"))
         for p in levels:
-            if (p["wave_role"]=="C" and p["ratio"] in C_RATIOS) or (p["wave_role"]!="C" and p["ratio"] in (.618,1,1.618)):
+            if (p["ratio"] in (.618,1,1.618) or p["measurement"] in ("PAST_A","EXPANDED_FLAT_B")
+                    or (p["wave_role"]=="5" and p["ratio"]==.382)):
                 anchors = " → ".join(_fmt(a[1]) for a in p["anchors"])
-                lines.append(f'| {p.get("hypothesis","").title()} {p["count"]} | {p["wave_role"]} | {p["ratio"]:g} | {p["formula"]} | {anchors} | '
-                             f'{_fmt(p["price"])} | {p["state"]} | {_fmt(p.get("count_invalidation"))} |')
+                limit = _fmt(p.get("count_invalidation"))+(f' / cap {_fmt(p["wave_5_cap"])}' if p.get("wave_5_cap") is not None else "")
+                lines.append(f'| {p.get("hypothesis","").title()} {p["count"]} | {p["wave_role"]} | {_kind(p)} | {p["ratio"]:g} | {p["formula"]} | {anchors} | '
+                             f'{_fmt(p["price"])} | {p["state"]} | {limit} |')
         lines.append("")
     if parent_context:
         lines.append(f'- Parent context: {parent_context["label"]} — {parent_context["status"]} (स्वतंत्र count नाही; anchors, validation किंवा projections नाहीत).')

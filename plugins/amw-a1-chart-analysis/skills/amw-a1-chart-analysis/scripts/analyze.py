@@ -50,6 +50,7 @@ def wave_candidates(bars, swings, cutoff, options):
         children = item.get("children")
         result_count = validate(item["pattern"],prices,times=times,
                                 subdivisions=item.get("subdivisions"),position=item.get("position"),
+                                forms=item.get("forms"),
                                 complete=bool(bars and item.get("complete", False)),
                                 **options.get("wave_policy",{}),
                                 children=None if children is None or not bars else [validate_child(c) for c in children])
@@ -59,11 +60,32 @@ def wave_candidates(bars, swings, cutoff, options):
                        "detected_at":max(known),"degree":item.get("degree"),
                        "next_bias":item.get("next_bias"),"invalidation":item.get("invalidation"),
                        "current_wave":item.get("current_wave")})
+    # Guidelines that were mandatory rules before v0.5.0 keep their ranking weight: MET still
+    # supports a count, and a deviating count ranks below every non-deviating one (it used to FAIL).
+    # Newer informational guidelines carry no ranking weight, so the primary choice is unchanged.
+    former_rules = ("flat_B_at_least_flat_min","wave_4_overlaps_wave_1")
     return sorted(result,key=lambda x:(
         x["status"]==Result.PASS,
         x["status"]!=Result.FAIL,
-        sum(s==Result.PASS for s in x["rules"].values()),
+        -sum(x["guidelines"].get(g)=="DEVIATES" for g in former_rules),
+        sum(s==Result.PASS for s in x["rules"].values())+sum(x["guidelines"].get(g)=="MET" for g in former_rules),
         x["detected_at"]),reverse=True)
+
+
+def anchor_momentum(count, samples):
+    """EW-12 evidence only: RSI at the matched anchors (impulse P3 vs P5, zigzag/flat A vs C end).
+    RSI divergence is the owner's indicator; it never changes a count or a gate here."""
+    anchors = count["anchors"]
+    pair = (3,5) if len(anchors)==6 else (1,3) if len(anchors)==4 else None
+    if pair is None:
+        return {"status":"NOT_APPLICABLE"}
+    (t1,p1,_),(t2,p2,_) = anchors[pair[0]],anchors[pair[1]]
+    r1,r2 = samples.get(t1),samples.get(t2)
+    if r1 is None or r2 is None:
+        return {"status":"UNAVAILABLE","anchors":[t1,t2],"reason":"No RSI sample at both anchors on the wave timeframe"}
+    side = 1 if p2>p1 else -1 if p2<p1 else 0
+    diverges = side!=0 and side*(r2-r1)<0
+    return {"status":"DIVERGENCE" if diverges else "NO_DIVERGENCE","anchors":[t1,t2],"prices":[p1,p2],"rsi":[r1,r2]}
 
 
 def analyze(data):
@@ -128,6 +150,10 @@ def analyze(data):
     }
     counts = wave_candidates(wave_bars,alternating(wave_pivots),cutoff,wave_options)
     good = [c for c in counts if c["status"]!=Result.FAIL]
+    momentum_samples = {s["t"]:s["rsi"] for s in data.get("indicators",{}).get(wave_tf,[])
+                        if isinstance(s.get("rsi"),(int,float)) and s.get("known",s["t"])<=cutoff}
+    for c in good:
+        c["momentum_at_anchors"] = anchor_momentum(c,momentum_samples)
     primary = next(iter(good),None)
     alternate = next((c for c in good[1:] if c["status"]==Result.PASS
                       and (c["pattern"],c["anchors"])!=(primary["pattern"],primary["anchors"])),None)
@@ -160,7 +186,9 @@ def analyze(data):
             levels += fibonacci("Wave 3 projection",*anchors[:3],timeframe=wave_tf)
             if len(anchors)>=5:
                 levels += fibonacci("Wave 4 retracement",*anchors[2:4],timeframe=wave_tf)
-                levels += fibonacci("Wave 5 projection",*anchors[2:5],timeframe=wave_tf)
+                # EW-1: by book, never merged - VG p.272 (net 1-3) and Sanden p31 (wave 1).
+                levels += fibonacci("Wave 5 projection (VG net 1-3)",anchors[0],anchors[3],anchors[4],timeframe=wave_tf)
+                levels += fibonacci("Wave 5 projection (Sanden wave 1)",anchors[0],anchors[1],anchors[4],timeframe=wave_tf)
     if not setup and zones and bias in ("BULLISH","BEARISH") and all_bars[profile[-1]]:
         side = 1 if bias=="BULLISH" else -1
         price = all_bars[profile[-1]][-1].close

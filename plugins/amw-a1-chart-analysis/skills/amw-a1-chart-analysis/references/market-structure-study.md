@@ -28,7 +28,7 @@
 | Triangle | A–B–C–D–E, पाच corrective legs. साधारण wave 4 किंवा B. काही X किंवा अंतिम combination संदर्भही ग्राह्य. Standalone wave 2 म्हणून घेऊ नका. | Wave 4 आणि B या पर्यायी अर्थांनी दिशा बदलत असेल तर WAIT. |
 | Combination | W–X–Y किंवा W–X–Y–X–Z. Triangle असल्यास शेवटच्या भागात. | खोली आणि subdivision दोन्ही पाहा. Price sideways असताना count जबरदस्तीने पूर्ण करू नका. |
 
-Trade च्या project notes मध्ये leading diagonal साठी 5–3–5–3–5 दिले आहे. Visual Guide च्या टिपणांत 3–3–3–3–3 पर्यायही आहे. अशा chart ला एकच निर्विवाद label देण्याऐवजी वापरलेली पद्धत आणि पर्यायी count नमूद करा. Wave 2 जवळ 61.8%, wave 4 जवळ 38.2% आणि zigzag C=A किंवा 1.618×A ही मार्गदर्शक प्रमाणे आहेत. Pivot किंवा pattern चा invalidation Fibonacci ने बदलू नये. एकच swing वेगवेगळ्या मोजपट्ट्यांनी मोजून कृत्रिम confluence तयार करू नका.
+Leading diagonal साठी Visual Guide स्वतःच 5–3–5–3–5 आणि 3–3–3–3–3 दोन्ही देते (VG p.234/265, p.250/281); Trade च्या project notes मध्ये 5–3–5–3–5 आहे. अशा chart ला एकच निर्विवाद label देण्याऐवजी वापरलेली पद्धत आणि पर्यायी count नमूद करा. Wave 2 जवळ 61.8%, wave 4 जवळ 38.2% आणि zigzag C=A किंवा 1.618×A ही मार्गदर्शक प्रमाणे आहेत. Pivot किंवा pattern चा invalidation Fibonacci ने बदलू नये. एकच swing वेगवेगळ्या मोजपट्ट्यांनी मोजून कृत्रिम confluence तयार करू नका.
 
 [Visual Guide टिपणे](https://github.com/abhishekwasu-hue/trade-data/blob/main/research/books/notes/notes_VisualGuideEW.md) · [Trade चे Elliott नियम](https://github.com/abhishekwasu-hue/Trade/blob/main/docs/research/elliott_rules.md)
 
@@ -68,3 +68,31 @@ Trade च्या project notes मध्ये leading diagonal साठी 5
 **पडताळणी** — Expanded flat विरुद्ध Zigzag, leading विरुद्ध ending diagonal, zone wick विरुद्ध close violation, failed retest, missing HTF, आणि bullish/bearish mirrored charts वापरा. Chronological replay मध्ये confirmed, rejected आणि missed setups वेगळे नोंदवा. या अभ्यासातून कोणतीही win rate किंवा validated edge मोजलेली नाही.
 
 [ATP private book-view सूचना](https://github.com/abhishekwasu-hue/atp-private/blob/main/atp_private/chart_reader/prompts/system_book_v1.md)
+
+## v0.5.0 — पुस्तकांशी पडताळलेले Elliott नियम (PDF मजकुरावरून)
+
+- **Rule vs guideline:** पुस्तकात "never / cannot / always" = rule (count FAIL). "usually / almost always" = guideline: तो count कधीच FAIL करत नाही, फक्त MET / DEVIATES / NOT_YET म्हणून दाखवतो.
+- **Diagonal मधील wave 4 overlap:** wave 4 "almost always" wave 1 च्या territory मध्ये येतो (VG p.265) → guideline.
+- **Flat B:** B "usually" A च्या किमान 90% परततो (VG p.267) → guideline. Flat मध्ये A आणि B कधीच triangle नसतात (VG p.267) → rule (subwave forms दिल्यास).
+- **Zigzag B:** B कधीच A च्या start पलीकडे जात नाही (VG p.267) → rule. C "almost always" A च्या end पलीकडे जातो; नाही गेला तर truncated C (VG p.267) → guideline.
+- **Barrier triangle:** B-D line horizontal (D ≈ B) असते (VG p.270). A-C line horizontal असलेला converging triangle हा contracting triangle आहे.
+- **Double zigzag:** X, W च्या start पलीकडे जाऊ शकत नाही (VG p.73) → rule.
+- **Wave 5 चा cap:** wave 3 < wave 1 असेल तर wave 5, wave 3 पेक्षा मोठी होऊ शकत नाही (VG p.32 + rule 2). Wave 5 ने तो ओलांडताच count FAIL होतो, count पूर्ण झालेला नसला तरी.
+- **Wave 5 projection, स्रोतानुसार वेगळे (एकत्र कधीच नाही):**
+  - VG p.272: wave 4 च्या end पासून .618 / .382 × net 1–3 अंतर.
+  - Sanden p31: wave 4 च्या end पासून = wave 1.
+  - Plugin चे जुने "r × wave 3" कोणत्याही पुस्तकात नाही, म्हणून काढले.
+- **Wave 4 projection invalidation:** wave 1 चा end (rule 3, VG p.262).
+- **Zigzag मधील B चा band, B च्या form प्रमाणे (VG Fig. A.21, p.272):**
+  - zigzag 50–79%;
+  - triangle 38–50%;
+  - running triangle 10–40%;
+  - flat 38–79%;
+  - combination 38–50%.
+- **अतिरिक्त conditional पातळ्या (VG p.273-274):**
+  - C = .618 × A, A च्या पलीकडे;
+  - expanded flat मध्ये B = 1.236 / 1.382 × A.
+- **RSI at anchors (EW-12):** impulse मध्ये P3 विरुद्ध P5 आणि zigzag/flat मध्ये A विरुद्ध C च्या end वरचा RSI. हा फक्त पुरावा आहे; तो count किंवा gate बदलत नाही.
+- **"Wave 4 should not enter wave 2 territory" (VG p.262 strong guideline):** याच degree वर wave 2 चा range wave 1 च्या territory मध्येच असतो, म्हणून rule 3 तो आधीच तपासतो. Lower-degree अर्थासाठी subwave count लागतो; म्हणून वेगळी तपासणी जोडलेली नाही.
+- **पुस्तकांमधील मतभेद** (Wave 2/4 ची खोली, wave 5 target, C ने A ओलांडणे "must" की "almost always"): दोन्ही बाजू trade-data `research/amw_a1/2026-12-01_books_backtest/PLAN.md` §5 मध्ये. Plugin यापैकी कोणतीही बाजू निवडत नाही.
+
