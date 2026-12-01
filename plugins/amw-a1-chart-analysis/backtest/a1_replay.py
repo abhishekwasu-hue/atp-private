@@ -76,14 +76,14 @@ def frames_for(rows, sessions, timeframes):
     return frames
 
 
-def replay(rows, *, instrument, profile_name, start_index, lookback, stride, progress=None):
+def replay(rows, *, instrument, profile_name, start_index, lookback, stride, progress=None, zone_options=None):
     profile = PROFILES[profile_name]
     sessions = sessions_from(rows)
     frames = frames_for(rows,sessions,profile)
     exec_tf = profile[-1]
     exec_bars = frames[exec_tf]
     samples = {"15m":rsi_samples(closed_bars(frames["15m"],sessions[-1][1]),14)} if "15m" in frames else {}
-    policy = {tf:dict(ZONE_POLICY) for tf in frames}
+    policy = {tf:{**ZONE_POLICY,**(zone_options or {})} for tf in frames}
     gate_template = {"status":"PASS"}
     setups = {}
     cutoffs = [b["t"] for b in exec_bars][start_index::stride]
@@ -165,10 +165,13 @@ def main():
     p.add_argument("--lookback",type=int,default=400,help="closed bars per timeframe passed to the engine")
     p.add_argument("--stride",type=int,default=1)
     p.add_argument("--out",type=Path,required=True)
+    p.add_argument("--zone-option",action="append",default=[],metavar="KEY=VALUE",
+                   help="zone-policy option, e.g. max_base_candles=5 (JSON value)")
     a = p.parse_args()
     rows = load_1m(a.csv)
+    zone_options = {k:json.loads(v) for k,v in (o.split("=",1) for o in a.zone_option)}
     setups,frames,sessions = replay(rows,instrument=a.instrument,profile_name=a.profile,start_index=a.start_index,
-                                    lookback=a.lookback,stride=a.stride,progress=200)
+                                    lookback=a.lookback,stride=a.stride,progress=200,zone_options=zone_options)
     records = []
     for key,s in setups.items():
         side = key[0]
@@ -182,7 +185,7 @@ def main():
             "sessions":len(sessions),"first_session":datetime.fromtimestamp(sessions[0][0],IST).isoformat(),
             "last_session":datetime.fromtimestamp(sessions[-1][0],IST).isoformat(),
             "bars":{tf:len(v) for tf,v in frames.items()},"lookback":a.lookback,"start_index":a.start_index,
-            "stride":a.stride,"minimum_clearance":0.0,"indicator_gate":NEUTRAL_GATE_NOTE,
+            "stride":a.stride,"zone_options":zone_options,"minimum_clearance":0.0,"indicator_gate":NEUTRAL_GATE_NOTE,
             "engine":"amw-a1-chart-analysis scripts (analyze, discover, resample, ZONE_POLICY)"}
     a.out.parent.mkdir(parents=True,exist_ok=True)
     a.out.write_text(json.dumps({"meta":meta,"setups":records},indent=1,default=str))

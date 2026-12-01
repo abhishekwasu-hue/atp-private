@@ -15,7 +15,13 @@ Supply `instrument`, `exchange`, `as_of` (Unix seconds), `profile` (scalping, in
 
 Optional `indicators` are keyed by timeframe. Supply samples with `t`, `known`, and configured `rsi` and/or `supertrend`. RSI is read at corresponding confirmed price pivots. ATR and relative volume in the evidence are descriptive SMA measurements. Strategy settings belong in the upstream indicator engine.
 
-For zones, supply a `zone_policy` per timeframe with `atr_period`, `base_body`, `base_width_atr`, `departure_atr`, `departure_body` and `plotting` (full_range or wick_body). The executable detector uses the earlier AMW historical replay's one-base method and requires an explicit policy. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
+For zones, supply a `zone_policy` per timeframe with `atr_period`, `base_body`, `base_width_atr`, `departure_atr`, `departure_body` and `plotting` (full_range or wick_body). The executable detector uses the earlier AMW historical replay's one-base method and requires an explicit policy. Optional book-based keys, all off by default (P3a):
+
+- `max_base_candles` (1–5): a base of up to N consecutive NRC candles before the departure. MK p30-31 says "less than six". One contiguous run only; bases are never merged.
+- `leg_in_body` (0–1): the leg-in must be a leg candle with body ≥ this share of its range. MK's ideal leg candle (ERC) is 0.75.
+- `validity_close` (true/false): the zone counts only from the first later candle that closes without touching it (SD24 p8). Visits before that are not counted.
+
+The defaults reproduce the one-base method exactly. Existing ATP policies should be carried through by the caller. A detected zone records the base, departure, boundaries, formation and confirmation. Revisit depth can exceed 100% after a wick through the distal boundary.
 
 For A1, provide a frozen `setup` with `side` (+1 or -1), the exact detected `zone` object, `visit` close timestamp, `level` local structure pivot price, `minimum_clearance` in instrument points, and the upstream `indicator_gate` with `status` and `known`. A setup requires HTF alignment, a relevant confirmed shift, a closed break, a later directional retest and independently measured opposing zone clearance. Keep these anchors fixed for replay. Missing opposing-zone evidence keeps the classifier at WAIT. The status is analytical and creates no broker action.
 

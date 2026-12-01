@@ -203,9 +203,20 @@ def zone_state(zone, bars):
 
 
 def zone_candidates(bars, *, atr_period, base_body, base_width_atr, departure_atr,
-                    departure_body, plotting):
-    """Single-base replay method. Policy must be explicit, including thresholds."""
+                    departure_body, plotting, max_base_candles=1, leg_in_body=None, validity_close=False):
+    """Replay zone method. Policy must be explicit, including thresholds.
+
+    Book options (P3a), all off by default so the single-base method is unchanged:
+    - max_base_candles: a base of 1..N consecutive NRC candles before the departure (MK p30-31:
+      "less than six"). Only one contiguous run is used; separate bases are never merged.
+    - leg_in_body: the leg-in must be a leg candle with body >= leg_in_body x range (MK p13, p21;
+      MK's ideal leg candle is 0.75). None keeps the old check (not a doji).
+    - validity_close: a zone counts only from the first later candle that closes without touching
+      it (SD24 p8, "not valid until a candle closed and not touching"); visits before that are not counted.
+    """
     if plotting not in {"full_range","wick_body"} or atr_period < 1:
+        raise ValueError("Invalid zone policy")
+    if not 1 <= int(max_base_candles) <= 5 or (leg_in_body is not None and not 0 < leg_in_body <= 1):
         raise ValueError("Invalid zone policy")
     ranges = []
     for i, bar in enumerate(bars):
@@ -214,25 +225,44 @@ def zone_candidates(bars, *, atr_period, base_body, base_width_atr, departure_at
         if i < max(2,atr_period):
             continue
         atr = sum(ranges[i-atr_period:i])/atr_period
-        base = bars[i-1]
-        leg = bars[i-2]
-        width = base.high-base.low
         body = abs(bar.close-bar.open)
-        if not (0 < width <= atr*base_width_atr and abs(base.close-base.open)<=base_body*width
-                and body>=atr*departure_atr and body>=departure_body*(bar.high-bar.low)):
+        if not (body>=atr*departure_atr and body>=departure_body*(bar.high-bar.low)):
             continue
-        side = 1 if bar.close>base.high and bar.close>bar.open else -1 if bar.close<base.low and bar.close<bar.open else 0
+
+        def nrc(b):
+            width = b.high-b.low
+            return 0 < width <= atr*base_width_atr and abs(b.close-b.open)<=base_body*width
+
+        run = []
+        for j in range(i-1,max(0,i-1-int(max_base_candles)),-1):
+            if not nrc(bars[j]):
+                break
+            run.insert(0,bars[j])
+        if not run or i-len(run)-1 < 0:
+            continue
+        leg = bars[i-len(run)-1]
+        top,bottom = max(b.high for b in run),min(b.low for b in run)
+        side = 1 if bar.close>top and bar.close>bar.open else -1 if bar.close<bottom and bar.close<bar.open else 0
         if not side or leg.open==leg.close:
             continue
+        if leg_in_body is not None and abs(leg.close-leg.open) < leg_in_body*(leg.high-leg.low):
+            continue
         pattern = ("R" if leg.close>leg.open else "D") + "B" + ("R" if side==1 else "D")
-        lo,hi = base.low,base.high
+        lo,hi = bottom,top
         if plotting == "wick_body":
             if side == 1:
-                hi = max(base.open,base.close)
+                hi = max(max(b.open,b.close) for b in run)
             else:
-                lo = min(base.open,base.close)
-        if lo < hi:
-            yield Zone(side,lo,hi,base.t,bar.t,pattern,plotting,leg.t,(base.t,),body/atr)
+                lo = min(min(b.open,b.close) for b in run)
+        if lo >= hi:
+            continue
+        confirmed = bar.t
+        if validity_close:
+            valid = next((b for b in bars[i+1:] if b.low>hi or b.high<lo),None)
+            if valid is None:
+                continue
+            confirmed = valid.t
+        yield Zone(side,lo,hi,run[0].t,confirmed,pattern,plotting,leg.t,tuple(b.t for b in run),body/atr)
 
 
 def opposing(side, price, zones):
