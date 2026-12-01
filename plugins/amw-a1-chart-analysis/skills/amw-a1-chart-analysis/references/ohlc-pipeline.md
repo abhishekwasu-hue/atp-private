@@ -5,3 +5,15 @@ Run `python scripts/analyze.py input.json --ohlc-output output` with Python 3.10
 Set `source_timeframe` and chronological nonoverlapping `sessions` as Unix-second [open, close] pairs to synthesize requested higher frames from intraday inputs. The engine uses only fully covered, closed groups within a session. Uncovered groups and unfinished session tails are omitted. Supply Weekly directly. Smaller bars cannot be recovered from larger bars. Source bars with unavailable volume produce null aggregate volume.
 
 The engine checks recent structure shifts for a matching prior zone visit and sends a frozen candidate through the existing pullback verifier. Set `indicator_gates` by profile with timestamped, validated evidence and set `minimum_clearance` and `minimum_reward_risk` as appropriate. The bundled standalone zone policy is used unless overridden, and can be disabled with `auto_zone_policy: false`. Set profile-specific `setup` when supplying externally validated setup anchors. A detected candidate can remain WAIT, and all signal execution eligibility remains false.
+
+## Settings and their source (v0.4.9)
+
+- `minimum_reward_risk` is the user's own setting.
+  - When it is unset, no watch, plan or signal is filtered by R:R: the first-target R:R is reported, and the signal gate reads `NOT_SET`.
+  - When it is set, a first target below it is rejected.
+- `minimum_clearance` is also the user's setting. Without it, A1 confirmation stays WAIT.
+- `structure_model_lookback_bars` sets how many closed 1m bars structure models read. The default of 375 is a plugin convention.
+  - The chart is read as one continuous unit, across session boundaries.
+  - A model expires only after `structure_model_expiry_bars` execution bars, when the user sets it; otherwise it stays until invalidated.
+- Zone-policy numbers (`atr_period`, `base_body`, `base_width_atr`, `departure_atr`, `departure_body`, `plotting`) are a plugin convention, not a book rule, unless the user supplies a `zone_policy` for that timeframe.
+- `--ohlc-output` reports every value with its source (`USER` / `PLUGIN_CONVENTION` / `NOT_SET`) in `settings` and in the Marathi report's Settings table.

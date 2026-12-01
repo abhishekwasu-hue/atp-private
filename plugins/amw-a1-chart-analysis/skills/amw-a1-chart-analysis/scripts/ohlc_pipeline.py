@@ -256,8 +256,9 @@ def run(data, output, analyze):
     watches = {}
     records = scan({**inputs,"plans":plans},analyze)
     seen_watches = {}
-    minimum_rr = data.get("minimum_reward_risk",1.5)
-    if minimum_rr<=0:
+    # The user's own setting only; unset means no R:R filter anywhere (OWNER_RULES C.3).
+    minimum_rr = data.get("minimum_reward_risk")
+    if minimum_rr is not None and minimum_rr<=0:
         raise ValueError("Minimum reward/risk must be positive")
     for name in ("INTRADAY","SWING","SHORT_SWING"):
         if name not in summaries:
@@ -352,7 +353,9 @@ def run(data, output, analyze):
     one_minute = summaries.get("SCALPING",{}).get("evidence",{}).get("1m",{})
     models = structural_models(closed_bars(frames.get("1m",[]),cutoff),one_minute,
                                technical["gaps"],intraday.get("primary"),session_rows,cutoff,
-                               minimum_rr,intraday.get("bias"))
+                               minimum_rr,intraday.get("bias"),
+                               lookback_bars=data.get("structure_model_lookback_bars",375),
+                               expiry_bars=data.get("structure_model_expiry_bars"))
     all_projections = []
     advanced = []
     for category in ("INTRADAY","SWING"):
@@ -391,7 +394,7 @@ def run(data, output, analyze):
             # existing OHLC setup engine can attest an eligible entry.
             confirmed = bool(result and result.get("a1") and result.get("trade_plan")
                              and result["trade_plan"]["side"]==side and not missing
-                             and targets and targets[0]["reward_risk"]>=minimum_rr)
+                             and targets and (minimum_rr is None or targets[0]["reward_risk"]>=minimum_rr))
             expires = watch.get("expiry") if watch else None
             facts = []
             same_side = result and result.get("trade_plan") and result["trade_plan"]["side"]==side
@@ -445,11 +448,23 @@ def run(data, output, analyze):
                                         "opposing_level":opposing_zone} if clearance is not None else
                                        {"status":"PENDING","value":None,"reason":"No frozen trigger and validated opposing zone"})
             advanced.append(plan)
+    user_policy = data.get("zone_policy",{})
+    settings = {
+        # OR-3: every number says where it came from. Plugin conventions are not book rules.
+        "zone_policy":{tf:{"source":"USER" if tf in user_policy else "PLUGIN_CONVENTION",**values}
+                       for tf,values in sorted(policy.items())},
+        "minimum_reward_risk":minimum_rr if minimum_rr is not None else "NOT_SET",
+        "minimum_clearance":data.get("minimum_clearance","NOT_SET"),
+        "structure_model_lookback_bars":{"value":data.get("structure_model_lookback_bars",375),
+            "source":"USER" if "structure_model_lookback_bars" in data else "PLUGIN_CONVENTION"},
+        "structure_model_expiry_bars":data.get("structure_model_expiry_bars","NOT_SET"),
+    }
     (root/"Advance_Plans_MR.md").write_text(marathi_report(data.get("instrument","OHLC"),
-                                                           all_projections,advanced,approximate=False),encoding="utf-8")
+                                                           all_projections,advanced,approximate=False,
+                                                           settings=settings),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"provenance":{"strategy_version":"0.4.8","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.4.9","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

@@ -245,7 +245,10 @@ def nested_execution(watch, parents, execution, reference_price):
 
 
 def qualify_watch(watch, opposing, minimum_rr, tolerance):
-    """Reject weak first-obstacle reward/risk. Merge adjacent target edges."""
+    """Grade a watch against its opposing levels. Merge adjacent target edges.
+
+    minimum_rr is the user's own setting. None means no R:R filter: the first-target
+    R:R is reported, never used to reject (CLAUDE.md 3, OWNER_RULES C.3)."""
     side = watch["side"]
     entry, stop = watch.get("trigger"), watch.get("stop")
     trade = dict(watch,targets=[])
@@ -260,10 +263,15 @@ def qualify_watch(watch, opposing, minimum_rr, tolerance):
         if side*(level-entry)>0 and (not distinct or abs(level-distinct[-1])>tolerance):
             distinct.append(level)
     targets = [{"price":p,"reward_risk":side*(p-entry)/risk} for p in distinct[:3]]
-    quality = "CONDITIONAL" if targets and targets[0]["reward_risk"]>=minimum_rr else "REJECTED"
-    return dict(trade,targets=targets,quality=quality,
-                quality_reason="First opposing target passes minimum R:R" if quality=="CONDITIONAL" else
-                               "Missing target or insufficient first-target R:R")
+    if not targets:
+        return dict(trade,targets=targets,quality="REJECTED",quality_reason="No opposing target ahead of the trigger")
+    if minimum_rr is None:
+        return dict(trade,targets=targets,quality="CONDITIONAL",
+                    quality_reason="No minimum R:R setting: first-target R:R shown, not filtered")
+    if targets[0]["reward_risk"]>=minimum_rr:
+        return dict(trade,targets=targets,quality="CONDITIONAL",
+                    quality_reason="First opposing target meets the user's minimum R:R")
+    return dict(trade,targets=targets,quality="REJECTED",quality_reason="First-target R:R below the user's minimum")
 
 
 def trendlines(bars):
@@ -294,7 +302,9 @@ def reversal_confluence(regions, gaps, levels):
 
 
 def retest_lifecycle(bars, side, trigger, stop, broken_at, expires, cutoff):
-    """A break must precede its retest; all times are closed-bar timestamps."""
+    """A break must precede its retest; all times are closed-bar timestamps.
+
+    expires=None means no expiry (only the user's own setting can set one)."""
     trail = ["TRIGGER_CONFIRMED","WAITING_FOR_RETEST"]
     break_bar = next((b for b in bars if b.t==broken_at and b.t<=cutoff),None)
     if not break_bar or side*(trigger-stop)<=0 or side*(break_bar.close-trigger)<=0:
@@ -302,7 +312,7 @@ def retest_lifecycle(bars, side, trigger, stop, broken_at, expires, cutoff):
     for b in bars:
         if b.t<=broken_at or b.t>cutoff:
             continue
-        if b.t>expires:
+        if expires is not None and b.t>expires:
             break
         if side*(b.close-trigger)<0 or side*(b.close-stop)<=0:
             return trail+["INVALIDATED"],None
@@ -311,23 +321,42 @@ def retest_lifecycle(bars, side, trigger, stop, broken_at, expires, cutoff):
             if side*((b.low if side==1 else b.high)-stop)<=0:
                 return trail+["INVALIDATED"],None
             return trail+["ENTRY_CONFIRMED"],b
-    return trail+(["EXPIRED"] if cutoff>=expires else []),None
+    return trail+(["EXPIRED"] if expires is not None and cutoff>=expires else []),None
 
 
-def structural_models(bars, frame, gap_history, count, sessions, cutoff, minimum_rr, context):
-    """Replay independent structural seeds using a shared pullback gate."""
+def structural_models(bars, frame, gap_history, count, sessions, cutoff, minimum_rr, context, *,
+                      lookback_bars=375, expiry_bars=None):
+    """Replay independent structural seeds using a shared pullback gate.
+
+    The chart is read as one continuous unit (OWNER_RULES C.4): events come from the last
+    lookback_bars closed execution bars, across session boundaries. A model expires only after
+    expiry_bars execution bars when the user sets it; otherwise it stays until invalidated.
+    `sessions` is kept for call compatibility and no longer frames the read."""
+    del sessions
     if not bars or not frame:
         return []
+    if lookback_bars<1 or (expiry_bars is not None and expiry_bars<1):
+        raise ValueError("Structure-model lookback and expiry must be positive bar counts")
     candle = {b.t:b for b in bars}
-    last_session = next(((a,b) for a,b in reversed(sessions) if a<cutoff),None)
-    if not last_session:
+    closed = [b for b in bars if b.t<=cutoff]
+    if not closed:
         return []
-    start,end = last_session
+    order = {b.t:i for i,b in enumerate(closed)}
+    start = closed[max(0,len(closed)-lookback_bars)].t
+    end = cutoff
+    step = closed[-1].t-closed[-2].t if len(closed)>1 else 60
+
+    def expiry_time(broken_at):
+        """Close time of the expiry_bars-th execution bar after the break (projected if not closed yet)."""
+        if expiry_bars is None:
+            return None
+        i = order[broken_at]+expiry_bars
+        return closed[i].t if i<len(closed) else closed[-1].t+(i-len(closed)+1)*step
     structure = frame.get("internal",{})
     zones = [item["zone"] for item in frame.get("zones",[]) if item["active"] and item["zone"]["base"]]
     output = []
     for tag,t,p in structure.get("events",[]):
-        if tag not in ("BOS","CHoCH","MSS") or not start<t<end or t not in candle:
+        if tag not in ("BOS","CHoCH","MSS") or not start<=t<=end or t not in candle:
             continue
         side = p.side
         pivot = next((q for _,q in reversed(structure.get("swings",[]))
@@ -340,14 +369,15 @@ def structural_models(bars, frame, gap_history, count, sessions, cutoff, minimum
                 seeds.append(("LIQUIDITY_SWEEP_REVERSAL",sweep["extreme"]))
                 break
         for gap in gap_history:
-            if gap["side"]==side and start<gap["start"]<t and gap["filled_at"] and gap["filled_at"]<t:
+            if gap["side"]==side and start<=gap["start"]<t and gap["filled_at"] and gap["filled_at"]<t:
                 seeds.append(("GAP_FILL_REVERSAL",pivot.price))
                 break
         if (count and count["status"]=="PASS" and count["detected_at"]<t and
             count.get("next_bias")==("BULLISH" if side==1 else "BEARISH")):
             seeds.append(("WAVE_COMPLETION_RETEST",pivot.price))
+        expires = expiry_time(t)
         for model,stop in seeds:
-            trail,entry = retest_lifecycle(bars,side,p.price,stop,t,end,cutoff)
+            trail,entry = retest_lifecycle(bars,side,p.price,stop,t,expires,cutoff)
             # At a historical cutoff, do not use an obstacle formed after the break.
             # Current active status can hide an older obstacle, so require retest-time
             # zone evidence before grading a replayed retest.
@@ -359,13 +389,13 @@ def structural_models(bars, frame, gap_history, count, sessions, cutoff, minimum
                 # A structural retest is a historical event. The report has no
                 # point-in-time zone-state / context snapshot for it.
                 trail[-1] = "RETEST_OBSERVED"
-                state = "EXPIRED" if cutoff>=end else "WAIT"
+                state = "EXPIRED" if expires is not None and cutoff>=expires else "WAIT"
                 trail.append(state)
             elif state=="WAITING_FOR_RETEST":
                 state = "REJECTED" if q["quality"]=="REJECTED" else "WAIT"
                 trail.append(state)
             output.append({"model":model,"side":side,"trigger":p.price,"retest":p.price,"stop":stop,
-                           "broken_at":t,"retest_at":entry.t if entry else None,"expiry":end,
+                           "broken_at":t,"retest_at":entry.t if entry else None,"expiry":expires,
                            "status":state,"lifecycle":trail,"quality":q["quality"],"targets":q["targets"],
                            "context":context,"execution_timeframe":"1m","execution_eligible":False})
     return output

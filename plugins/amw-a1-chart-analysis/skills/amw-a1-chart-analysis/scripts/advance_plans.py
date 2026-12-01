@@ -173,7 +173,8 @@ def _count_lines(count, levels, approximate, definitions=()):
 
 
 def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, parent_context=None,
-                   rejected_alternates=(), references=(), zones=(), screenshot_timeframe=None, definitions=()):
+                   rejected_alternates=(), references=(), zones=(), screenshot_timeframe=None, definitions=(),
+                   settings=None):
     lines = [f"# {instrument} · AMW A1 आगाऊ ट्रेड प्लॅन","",
              "आगाऊ पातळ्या निरीक्षणासाठी आहेत. Pullback, बंद break आणि त्यानंतरचा बंद directional retest आवश्यक आहे. Broker execution बंद आहे.",
              ("स्क्रीनशॉटचे भाव अंदाजे आहेत. TOUCHED म्हणजे दिसलेल्या wave-leg च्या किंमत पट्ट्यात पातळी येते." if approximate else "पातळ्या बंद OHLC bars वरून मोजल्या आहेत."),"",
@@ -223,6 +224,23 @@ def marathi_report(instrument, levels, plans, *, approximate=True, counts=None, 
                 lines.append(f'| {name} | visual distance from {vd["from"]} {_fmt(vd["from_price"])} | {vd["to"]} ≈ {_fmt(vd["to_price"])} | ≈ {_fmt(vd["points"])} (visual distance) | PENDING — {trade.get("reason","")} |')
             else:
                 lines.append(f'| {name} | — | — | — | PENDING — {trade.get("reason","")} |')
+    if settings:
+        lines.extend(("","## Settings (स्रोत)","","| Setting | मूल्य | स्रोत |","|---|---|---|"))
+        for tf,values in settings.get("zone_policy",{}).items():
+            shown = ", ".join(f"{k}={v}" for k,v in values.items() if k!="source")
+            source = "तुमचे setting" if values.get("source")=="USER" else "plugin convention (पुस्तकाचा नियम नाही)"
+            lines.append(f"| Zone policy {tf} | {shown} | {source} |")
+        unset = {"minimum_reward_risk":"सेट केलेले नाही: R:R फक्त दाखवला, filter नाही",
+                 "minimum_clearance":"सेट केलेले नाही: A1 confirmation WAIT राहते",
+                 "structure_model_expiry_bars":"सेट केलेले नाही: expiry नाही, invalidation पर्यंत"}
+        for key,text in unset.items():
+            value = settings.get(key)
+            lines.append(f'| {key} | {text if value=="NOT_SET" else value} | '
+                         f'{"—" if value=="NOT_SET" else "तुमचे setting"} |')
+        lookback = settings.get("structure_model_lookback_bars")
+        if lookback:
+            lines.append(f'| structure_model_lookback_bars | {lookback["value"]} | '
+                         f'{"तुमचे setting" if lookback["source"]=="USER" else "plugin convention (पुस्तकाचा नियम नाही)"} |')
     lines.extend(("","## पुष्टीचे नियम",""))
     for p in plans:
         lines.append(f'- **{p["category"].title()} {"Buy" if p["direction"]=="LONG" else "Sell"}** · {p["confirmation_rule"]}')
