@@ -49,4 +49,6 @@ class OwnerDefaults(unittest.TestCase):
         from ohlc_pipeline import OWNER_ZONE_CHOICES, ZONE_POLICY
         self.assertEqual((ZONE_POLICY["max_base_candles"],ZONE_POLICY["validity_close"]),(5,True))
         self.assertNotIn("leg_in_body",ZONE_POLICY)               # pending his look at the 50% replay
-        self.assertEqual(OWNER_ZONE_CHOICES,("max_base_candles","validity_close"))
+        self.assertEqual(ZONE_POLICY["spring_window_bars"],6)        # owner "Defaults 6 candle"
+        self.assertIs(ZONE_POLICY["spring_reactivates"],False)       # pending his decision
+        self.assertEqual(OWNER_ZONE_CHOICES,("max_base_candles","validity_close","spring_window_bars"))
