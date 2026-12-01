@@ -119,7 +119,11 @@ class FifteenMinuteScreenshot(unittest.TestCase):
     def test_same_anchors_give_same_values_in_json_report_and_chart(self):
         primary = self.result["primary_count"]
         a = [x["price"] for x in primary["anchor_set"]]
-        for level in [l for l in self.result["wave_projections"] if l["count_id"]=="P-zigzag" and l["wave_role"]=="C"]:
+        past = [l for l in self.result["wave_projections"] if l["count_id"]=="P-zigzag" and l["measurement"]=="PAST_A"]
+        self.assertEqual([round(l["price"],2) for l in past],[round(a[1]-.618*(a[0]-a[1]),2)])   # VG p.273
+        self.assertIn(f'{past[0]["price"]:,.2f}',self.report)
+        for level in [l for l in self.result["wave_projections"] if l["count_id"]=="P-zigzag"
+                      and l["wave_role"]=="C" and l["measurement"]=="COMPLETION"]:
             self.assertAlmostEqual(level["price"],a[2]+level["ratio"]*(a[1]-a[0]))
             self.assertEqual([p[1] for p in level["anchors"]],a[:3])
         for chart in self.result["chart_levels"]:
@@ -132,7 +136,7 @@ class FifteenMinuteScreenshot(unittest.TestCase):
         self.assertEqual(self.saved["wave_projections"],json.loads(json.dumps(self.result["wave_projections"])))
         self.assertEqual(self.result["conditional_projections"],
                          [l for l in self.result["wave_projections"] if l["count_id"]=="P-zigzag"
-                          and l["wave_role"]=="C" and l["ratio"] in (.618,1,1.618)])
+                          and l["wave_role"]=="C" and l["measurement"]=="COMPLETION" and l["ratio"] in (.618,1,1.618)])
         off = next(c for c in self.result["chart_levels"] if c["ratio"]==1.618 and c["count_id"]=="P-zigzag")
         self.assertEqual(off["chart_position"],"BELOW_CHART")
         self.assertIn("chart बाहेर ↓",self.report)

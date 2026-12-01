@@ -1,7 +1,25 @@
 """Validate explicit, chronological wave hypotheses. Prices are directionalized."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from math import isfinite
+
+
+# VG p.272 Figure A.21: typical net retracement of A by B in zigzags, by the form of B.
+B_BANDS = {"zigzag":(.50,.79),"triangle":(.38,.50),"running_triangle":(.10,.40),
+           "flat":(.38,.79),"combination":(.38,.50)}
+
+
+def b_form(name):
+    name = str(name)
+    if name.startswith("running") and name.endswith("triangle"):
+        return "running_triangle"
+    if name.endswith("triangle"):
+        return "triangle"
+    if "flat" in name:
+        return "flat"
+    if name in ("double_three","triple_three"):
+        return "combination"
+    return "zigzag" if name.endswith("zigzag") else None
 
 
 class Result(str, Enum):
@@ -16,6 +34,9 @@ class Count:
     pattern: str
     rules: dict[str, Result]
     b_retracement: float | None = None
+    # Book guidelines ("usually", "almost always"): MET / DEVIATES / NOT_YET / UNKNOWN.
+    # They never fail a count; mandatory rules live in `rules` (VG Appendix A).
+    guidelines: dict[str, str] = field(default_factory=dict)
 
     @property
     def status(self):
@@ -27,11 +48,18 @@ class Count:
 
 def validate(pattern, prices, *, subdivisions=None, complete=False, position=None,
              times=None, flat_min=.90, equal_tolerance=.02, extension_ratio=1.618,
-             children=None):
-    """Subdivisions are verified lower-degree evidence, supplied by the caller."""
+             children=None, forms=None):
+    """Subdivisions and subwave forms are verified lower-degree evidence, supplied by the caller.
+
+    forms: optional subwave pattern names in order (e.g. ["zigzag","flat","impulse"] for A,B,C)."""
     if not 0<flat_min<=1 or not 0<=equal_tolerance<1 or extension_ratio<=1:
         raise ValueError("Invalid wave policy")
     rules = {"completion": Result.PASS if complete else Result.PENDING}
+    guidelines = {}
+
+    def guide(name, condition, pending=False):
+        guidelines[name] = ("UNKNOWN" if condition is None else "MET" if condition else
+                            "NOT_YET" if pending else "DEVIATES")
 
     def check(name, condition):
         rules[name] = (Result.INSUFFICIENT_DATA if condition is None else
@@ -80,16 +108,34 @@ def validate(pattern, prices, *, subdivisions=None, complete=False, position=Non
                 check("zigzag_limit", sum(c.pattern == "zigzag" for c in components) <= 1)
             for i, child in enumerate(children):
                 rules[f"component_{i+1}"] = child.status
-        return Count(pattern, rules)
+        if pattern.endswith("zigzag") and n >= 3:
+            # VG p.73: in a double zigzag, wave X cannot go beyond the start of wave W.
+            check("X_not_beyond_W_start", p[2] > 0)
+        return Count(pattern, rules, guidelines=guidelines)
     if expected == 4:
         wanted = {(5,3,5)} if pattern == "zigzag" else {(3,3,5)}
         check("subdivisions", None if subdivisions is None else tuple(subdivisions) in wanted)
         b = (p[1]-p[2])/p[1] if n > 2 and p[1] else None
         if b is not None:
-            check("B_retracement", b <= 1 if pattern == "zigzag" else b >= flat_min)
+            if pattern == "zigzag":
+                # VG p.267: in a zigzag, wave B can never go beyond the start of wave A (rule).
+                check("B_retracement", b <= 1)
+            else:
+                # VG p.267: flat B "usually" retraces at least 90% of A - a guideline, not a rule.
+                guide("flat_B_at_least_flat_min", b >= flat_min)
+        if forms is not None and len(forms) >= 2:
+            if pattern == "flat":
+                # VG p.267: in flats, waves A and B are never triangles.
+                check("A_B_not_triangles", not any(str(f).endswith("triangle") for f in forms[:2]))
+        if pattern == "zigzag" and b is not None and forms is not None and len(forms) >= 2:
+            band = B_BANDS.get(b_form(forms[1]))
+            guide("B_band_for_form", None if band is None else band[0] <= b <= band[1])
+        if pattern == "zigzag" and n == 4:
+            # VG p.267: C "almost always" goes beyond the end of A; otherwise a truncated C.
+            guide("C_beyond_A_end", p[3] > p[1], pending=not complete)
         if pattern == "flat":
             name = "flat_family_subtype_provisional"
-            if (n == 4 and b is not None and rules.get("B_retracement") == Result.PASS
+            if (n == 4 and b is not None and guidelines.get("flat_B_at_least_flat_min") == "MET"
                 and rules["subdivisions"] == Result.PASS and complete):
                 if b > 1:
                     name = "expanded_flat" if p[3] > p[1] else "running_flat" if p[3] < p[1] else name
@@ -97,7 +143,7 @@ def validate(pattern, prices, *, subdivisions=None, complete=False, position=Non
                     name = "regular_flat"
                 check("subtype_geometry", name != "flat_family_subtype_provisional")
             pattern = name
-        return Count(pattern, rules, b)
+        return Count(pattern, rules, b, guidelines)
 
     if diagonal:
         positions = {"1","ZIGZAG_A"} if pattern == "leading" else {"5","C"}
@@ -119,26 +165,36 @@ def validate(pattern, prices, *, subdivisions=None, complete=False, position=Non
             running = p[2] < 0
             if all(v > tolerance for v in near) and far < -tolerance:
                 pattern = "expanding_triangle"
-            elif ((all(v < -tolerance for v in near) and abs(far)<=tolerance) or
-                  (all(abs(v)<=tolerance for v in near) and far>tolerance)):
+            elif all(v < -tolerance for v in near) and abs(far)<=tolerance:
+                # VG p.270: in a barrier triangle the B-D line is horizontal (D ends at about B).
                 pattern = "barrier_triangle"
-            elif all(v < 0 for v in near) and far > 0:
+            elif all(v <= tolerance for v in near) and far > 0:
+                # Converging lines; C/E at (about) the end of A/C is "not beyond" (VG p.270).
                 pattern = "running_triangle" if running else "contracting_triangle"
             check("boundary_geometry", pattern.endswith("_triangle"))
             check("running_B", running if pattern == "running_triangle" else True)
             check("overlap", max(p[2],p[4]) < min(p[1],p[3],p[5]))
-        return Count(pattern, rules)
+        return Count(pattern, rules, guidelines=guidelines)
 
     if n >= 3:
         check("wave_2_origin", p[2] >= 0)
     if n >= 4:
         check("wave_3_progress", p[3] > p[1])
     if n >= 5:
-        check("wave_4_territory", p[4] > p[1] if not diagonal else p[2] < p[4] <= p[1])
+        if diagonal:
+            check("wave_4_above_wave_2_end", p[2] < p[4])
+            # VG p.265: in a diagonal wave 4 "almost always" enters wave 1's territory (guideline).
+            guide("wave_4_overlaps_wave_1", p[4] <= p[1])
+        else:
+            check("wave_4_territory", p[4] > p[1])
     if n == 6:
         lengths = (p[1],p[3]-p[2],p[5]-p[4])
         if complete:
             check("wave_3_not_shortest", lengths[1] >= min(lengths[0],lengths[2]))
+        elif lengths[1] < lengths[0] and lengths[2] > lengths[1]:
+            # VG p.32: when wave 3 < wave 1, wave 5 may not exceed wave 3. Once it does,
+            # wave 3 is the shortest whatever follows, so the live count already fails.
+            check("wave_3_not_shortest", False)
         if diagonal:
             check("wave_5_progress", p[5] > p[3])
             if times is None or rules["chronology"] == Result.FAIL:
@@ -158,4 +214,4 @@ def validate(pattern, prices, *, subdivisions=None, complete=False, position=Non
                 index = int(pattern[-1]) // 2
                 check("extension_threshold", lengths[index] >= extension_ratio *
                       max(v for i,v in enumerate(lengths) if i != index))
-    return Count(pattern, rules)
+    return Count(pattern, rules, guidelines=guidelines)

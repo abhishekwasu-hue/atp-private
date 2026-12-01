@@ -1,0 +1,3436 @@
+{
+  "instrument": "NIFTY (synthetic fixture)",
+  "timeframe": "15m",
+  "image_size": [
+    1200,
+    700
+  ],
+  "price_calibration": {
+    "scale": "linear",
+    "price_axis": [
+      [
+        22000,
+        540
+      ],
+      [
+        22200,
+        340
+      ],
+      [
+        22400,
+        140
+      ]
+    ],
+    "rule": "ascending price with descending pixel Y"
+  },
+  "coverage": [
+    {
+      "x": [
+        60,
+        393
+      ],
+      "observation": "Rise into the Start high"
+    },
+    {
+      "x": [
+        394,
+        727
+      ],
+      "observation": "A decline, demand base, B rally to supply"
+    },
+    {
+      "x": [
+        728,
+        1060
+      ],
+      "observation": "Decline from B through the A low; C in progress"
+    }
+  ],
+  "anchors": [
+    {
+      "label": "Start",
+      "pixel": [
+        215,
+        90
+      ],
+      "side": "high",
+      "status": "WICK_PIXEL_MATCH"
+    },
+    {
+      "label": "A",
+      "pixel": [
+        465,
+        390
+      ],
+      "side": "low",
+      "status": "WICK_PIXEL_MATCH"
+    },
+    {
+      "label": "B",
+      "pixel": [
+        665,
+        170
+      ],
+      "side": "high",
+      "status": "WICK_PIXEL_MATCH"
+    },
+    {
+      "label": "S2",
+      "pixel": [
+        815,
+        340
+      ],
+      "side": "low",
+      "status": "WICK_PIXEL_MATCH"
+    },
+    {
+      "label": "LH",
+      "pixel": [
+        885,
+        280
+      ],
+      "side": "high",
+      "status": "WICK_PIXEL_MATCH"
+    },
+    {
+      "label": "C",
+      "pixel": [
+        1015,
+        440
+      ],
+      "side": "low",
+      "status": "WICK_PIXEL_MATCH"
+    }
+  ],
+  "counts": [
+    {
+      "count_id": "P-zigzag",
+      "hypothesis": "PRIMARY",
+      "pattern": "zigzag",
+      "status": "PENDING",
+      "rules": {
+        "completion": "PENDING",
+        "chronology": "PASS",
+        "alternating_legs": "PASS",
+        "subdivisions": "INSUFFICIENT_DATA",
+        "B_retracement": "PASS"
+      },
+      "b_retracement": 0.7333333333333333,
+      "guidelines": {
+        "C_beyond_A_end": "MET"
+      },
+      "roles": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "anchor_set": [
+        {
+          "label": "Start",
+          "pixel": [
+            215,
+            90
+          ],
+          "price": 22450.0,
+          "screenshot_estimate": 22450.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "A",
+          "pixel": [
+            465,
+            390
+          ],
+          "price": 22150.0,
+          "screenshot_estimate": 22150.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "B",
+          "pixel": [
+            665,
+            170
+          ],
+          "price": 22370.0,
+          "screenshot_estimate": 22370.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "C",
+          "pixel": [
+            1015,
+            440
+          ],
+          "price": 22100.0,
+          "screenshot_estimate": 22100.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        }
+      ],
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ],
+        [
+          1015,
+          22100.0
+        ]
+      ],
+      "pixel_anchors": [
+        [
+          215,
+          90
+        ],
+        [
+          465,
+          390
+        ],
+        [
+          665,
+          170
+        ],
+        [
+          1015,
+          440
+        ]
+      ],
+      "visual_prices": [
+        22450.0,
+        22150.0,
+        22370.0,
+        22100.0
+      ],
+      "subdivisions": {
+        "required": "5–3–5",
+        "status": "UNVERIFIED"
+      },
+      "c_completion": "UNVERIFIED",
+      "provisional": true,
+      "provisional_reason": "5–3–5 subdivisions and C completion are not verified on a screenshot",
+      "invalidation": null,
+      "invalidation_price": 22450.0,
+      "invalidation_basis": "ZIGZAG_ORIGIN (B must not move beyond the origin; rule reference)",
+      "current_wave": null
+    },
+    {
+      "count_id": "P-flat",
+      "hypothesis": "PRIMARY",
+      "pattern": "flat",
+      "status": "PENDING",
+      "rules": {
+        "completion": "PENDING",
+        "chronology": "PASS",
+        "alternating_legs": "PASS",
+        "subdivisions": "INSUFFICIENT_DATA"
+      },
+      "b_retracement": 0.7333333333333333,
+      "guidelines": {
+        "flat_B_at_least_flat_min": "DEVIATES"
+      },
+      "roles": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "anchor_set": [
+        {
+          "label": "Start",
+          "pixel": [
+            215,
+            90
+          ],
+          "price": 22450.0,
+          "screenshot_estimate": 22450.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "A",
+          "pixel": [
+            465,
+            390
+          ],
+          "price": 22150.0,
+          "screenshot_estimate": 22150.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "B",
+          "pixel": [
+            665,
+            170
+          ],
+          "price": 22370.0,
+          "screenshot_estimate": 22370.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "C",
+          "pixel": [
+            1015,
+            440
+          ],
+          "price": 22100.0,
+          "screenshot_estimate": 22100.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        }
+      ],
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ],
+        [
+          1015,
+          22100.0
+        ]
+      ],
+      "pixel_anchors": [
+        [
+          215,
+          90
+        ],
+        [
+          465,
+          390
+        ],
+        [
+          665,
+          170
+        ],
+        [
+          1015,
+          440
+        ]
+      ],
+      "visual_prices": [
+        22450.0,
+        22150.0,
+        22370.0,
+        22100.0
+      ],
+      "subdivisions": {
+        "required": "3–3–5",
+        "status": "UNVERIFIED"
+      },
+      "c_completion": "UNVERIFIED",
+      "provisional": true,
+      "provisional_reason": "3–3–5 subdivisions and C completion are not verified on a screenshot; Running/Expanded Flat subtype needs a completed C",
+      "invalidation": null,
+      "invalidation_price": null,
+      "invalidation_basis": "UNAVAILABLE",
+      "current_wave": null
+    }
+  ],
+  "wave_limitations": {},
+  "parent_context": {
+    "label": "Possible higher-degree Wave 4",
+    "status": "CONTEXT_ONLY",
+    "note": "Parent-degree context. Not an independent count: no anchors, validation or projections."
+  },
+  "visual_zones": [
+    {
+      "side": "Demand",
+      "timeframe": "15m",
+      "price_range": [
+        22156.0,
+        22170.0
+      ],
+      "proximal": 22170.0,
+      "distal": 22156.0,
+      "status": "POTENTIAL_VISUAL_ONLY",
+      "verified": false,
+      "state": "BROKEN_BY_LAST_PRICE",
+      "role": "POTENTIAL_RETEST_AREA",
+      "role_reversal": "UNVERIFIED",
+      "evidence_quality": "VISUAL: base candles + departure candle ink check; no OHLC, ATR or freshness",
+      "base_pixels": [
+        472,
+        370,
+        488,
+        384
+      ],
+      "departure_pixel": [
+        495,
+        340
+      ],
+      "freshness": null,
+      "width_atr": null,
+      "execution_eligible": false
+    },
+    {
+      "side": "Supply",
+      "timeframe": "15m",
+      "price_range": [
+        22344.0,
+        22358.0
+      ],
+      "proximal": 22344.0,
+      "distal": 22358.0,
+      "status": "POTENTIAL_VISUAL_ONLY",
+      "verified": false,
+      "state": "ACTIVE_POTENTIAL",
+      "role": "Supply",
+      "role_reversal": null,
+      "evidence_quality": "VISUAL: base candles + departure candle ink check; no OHLC, ATR or freshness",
+      "base_pixels": [
+        672,
+        182,
+        688,
+        196
+      ],
+      "departure_pixel": [
+        695,
+        220
+      ],
+      "freshness": null,
+      "width_atr": null,
+      "execution_eligible": false
+    }
+  ],
+  "rejected_zones": [],
+  "last_price": {
+    "price": 22120.0,
+    "source": "DISPLAYED_LABEL"
+  },
+  "conditional_projections": [
+    {
+      "name": "C",
+      "ratio": 0.618,
+      "price": 22184.6,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1,
+      "price": 22070.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1.618,
+      "price": 21884.6,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "BELOW_CHART"
+    }
+  ],
+  "primary_hypothesis": "zigzag",
+  "primary_count": {
+    "count_id": "P-zigzag",
+    "hypothesis": "PRIMARY",
+    "pattern": "zigzag",
+    "status": "PENDING",
+    "rules": {
+      "completion": "PENDING",
+      "chronology": "PASS",
+      "alternating_legs": "PASS",
+      "subdivisions": "INSUFFICIENT_DATA",
+      "B_retracement": "PASS"
+    },
+    "b_retracement": 0.7333333333333333,
+    "guidelines": {
+      "C_beyond_A_end": "MET"
+    },
+    "roles": [
+      "Start",
+      "A",
+      "B",
+      "C"
+    ],
+    "anchor_set": [
+      {
+        "label": "Start",
+        "pixel": [
+          215,
+          90
+        ],
+        "price": 22450.0,
+        "screenshot_estimate": 22450.0,
+        "price_source": "SCREENSHOT_ESTIMATE"
+      },
+      {
+        "label": "A",
+        "pixel": [
+          465,
+          390
+        ],
+        "price": 22150.0,
+        "screenshot_estimate": 22150.0,
+        "price_source": "SCREENSHOT_ESTIMATE"
+      },
+      {
+        "label": "B",
+        "pixel": [
+          665,
+          170
+        ],
+        "price": 22370.0,
+        "screenshot_estimate": 22370.0,
+        "price_source": "SCREENSHOT_ESTIMATE"
+      },
+      {
+        "label": "C",
+        "pixel": [
+          1015,
+          440
+        ],
+        "price": 22100.0,
+        "screenshot_estimate": 22100.0,
+        "price_source": "SCREENSHOT_ESTIMATE"
+      }
+    ],
+    "anchors": [
+      [
+        215,
+        22450.0
+      ],
+      [
+        465,
+        22150.0
+      ],
+      [
+        665,
+        22370.0
+      ],
+      [
+        1015,
+        22100.0
+      ]
+    ],
+    "pixel_anchors": [
+      [
+        215,
+        90
+      ],
+      [
+        465,
+        390
+      ],
+      [
+        665,
+        170
+      ],
+      [
+        1015,
+        440
+      ]
+    ],
+    "visual_prices": [
+      22450.0,
+      22150.0,
+      22370.0,
+      22100.0
+    ],
+    "subdivisions": {
+      "required": "5–3–5",
+      "status": "UNVERIFIED"
+    },
+    "c_completion": "UNVERIFIED",
+    "provisional": true,
+    "provisional_reason": "5–3–5 subdivisions and C completion are not verified on a screenshot",
+    "invalidation": null,
+    "invalidation_price": 22450.0,
+    "invalidation_basis": "ZIGZAG_ORIGIN (B must not move beyond the origin; rule reference)",
+    "current_wave": null
+  },
+  "alternate_counts": [
+    {
+      "count_id": "ALT-zigzag",
+      "hypothesis": "ALTERNATE",
+      "pattern": "zigzag",
+      "status": "PENDING",
+      "rules": {
+        "completion": "PENDING",
+        "chronology": "PASS",
+        "alternating_legs": "PASS",
+        "subdivisions": "INSUFFICIENT_DATA",
+        "B_retracement": "PASS"
+      },
+      "b_retracement": 0.35294117647058826,
+      "guidelines": {
+        "C_beyond_A_end": "MET"
+      },
+      "roles": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "anchor_set": [
+        {
+          "label": "B",
+          "pixel": [
+            665,
+            170
+          ],
+          "price": 22370.0,
+          "screenshot_estimate": 22370.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "S2",
+          "pixel": [
+            815,
+            340
+          ],
+          "price": 22200.0,
+          "screenshot_estimate": 22200.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "LH",
+          "pixel": [
+            885,
+            280
+          ],
+          "price": 22260.0,
+          "screenshot_estimate": 22260.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        },
+        {
+          "label": "C",
+          "pixel": [
+            1015,
+            440
+          ],
+          "price": 22100.0,
+          "screenshot_estimate": 22100.0,
+          "price_source": "SCREENSHOT_ESTIMATE"
+        }
+      ],
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ],
+        [
+          1015,
+          22100.0
+        ]
+      ],
+      "pixel_anchors": [
+        [
+          665,
+          170
+        ],
+        [
+          815,
+          340
+        ],
+        [
+          885,
+          280
+        ],
+        [
+          1015,
+          440
+        ]
+      ],
+      "visual_prices": [
+        22370.0,
+        22200.0,
+        22260.0,
+        22100.0
+      ],
+      "subdivisions": {
+        "required": "5–3–5",
+        "status": "UNVERIFIED"
+      },
+      "c_completion": "UNVERIFIED",
+      "provisional": true,
+      "provisional_reason": "5–3–5 subdivisions and C completion are not verified on a screenshot",
+      "invalidation": null,
+      "invalidation_price": 22370.0,
+      "invalidation_basis": "ZIGZAG_ORIGIN (B must not move beyond the origin; rule reference)",
+      "current_wave": null
+    }
+  ],
+  "rejected_alternates": [],
+  "wave_projections": [
+    {
+      "name": "B",
+      "ratio": 0.382,
+      "price": 22264.6,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.5,
+      "price": 22300.0,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.618,
+      "price": 22335.4,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.786,
+      "price": 22385.8,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 1,
+      "price": 22450.0,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 1.272,
+      "price": 22531.6,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ABOVE_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 1.618,
+      "price": 22635.4,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ABOVE_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 2,
+      "price": 22750.0,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ABOVE_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 2.618,
+      "price": 22935.4,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ABOVE_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.382,
+      "price": 22255.4,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.5,
+      "price": 22220.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.618,
+      "price": 22184.6,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.786,
+      "price": 22134.2,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1,
+      "price": 22070.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1.272,
+      "price": 21988.4,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1.618,
+      "price": 21884.6,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "BELOW_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 2,
+      "price": 21770.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "BELOW_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 2.618,
+      "price": 21584.6,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "BELOW_CHART"
+    },
+    {
+      "name": "C past a",
+      "ratio": 0.618,
+      "price": 21964.6,
+      "formula": "A_end + r*(A_end-Start)",
+      "anchors": [
+        [
+          215,
+          22450.0
+        ],
+        [
+          465,
+          22150.0
+        ],
+        [
+          665,
+          22370.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        215,
+        465
+      ],
+      "wave_role": "C",
+      "measurement": "PAST_A",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22450.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "source": "VG p.273",
+      "state": "PENDING",
+      "hypothesis": "PRIMARY",
+      "count_id": "P-zigzag",
+      "anchor_labels": [
+        "Start",
+        "A",
+        "B",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.382,
+      "price": 22264.94,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.5,
+      "price": 22285.0,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.618,
+      "price": 22305.06,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 0.786,
+      "price": 22333.62,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 1,
+      "price": 22370.0,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 1.272,
+      "price": 22416.24,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 1.618,
+      "price": 22475.06,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 2,
+      "price": 22540.0,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ABOVE_CHART"
+    },
+    {
+      "name": "B",
+      "ratio": 2.618,
+      "price": 22645.06,
+      "formula": "B-r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "B",
+      "measurement": "RETRACEMENT",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ABOVE_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.382,
+      "price": 22195.06,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.5,
+      "price": 22175.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.618,
+      "price": 22154.94,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 0.786,
+      "price": 22126.38,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "TOUCHED",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1,
+      "price": 22090.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1.272,
+      "price": 22043.76,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 1.618,
+      "price": 21984.94,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 2,
+      "price": 21920.0,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    },
+    {
+      "name": "C",
+      "ratio": 2.618,
+      "price": 21814.94,
+      "formula": "C+r*(B-A)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "COMPLETION",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "BELOW_CHART"
+    },
+    {
+      "name": "C past a",
+      "ratio": 0.618,
+      "price": 22094.94,
+      "formula": "A_end + r*(A_end-Start)",
+      "anchors": [
+        [
+          665,
+          22370.0
+        ],
+        [
+          815,
+          22200.0
+        ],
+        [
+          885,
+          22260.0
+        ]
+      ],
+      "timeframe": "15m",
+      "swing": [
+        665,
+        815
+      ],
+      "wave_role": "C",
+      "measurement": "PAST_A",
+      "count": "zigzag",
+      "wave_5_cap": null,
+      "count_status": "PENDING",
+      "count_invalidation": 22370.0,
+      "invalidation_scope": "WAVE_RULE_REFERENCE",
+      "approximate": true,
+      "source": "VG p.273",
+      "state": "PENDING",
+      "hypothesis": "ALTERNATE",
+      "count_id": "ALT-zigzag",
+      "anchor_labels": [
+        "B",
+        "S2",
+        "LH",
+        "C"
+      ],
+      "price_basis": [
+        "SCREENSHOT_ESTIMATE"
+      ],
+      "chart_position": "ON_CHART"
+    }
+  ],
+  "chart_levels": [
+    {
+      "count_id": "P-zigzag",
+      "ratio": 0.618,
+      "price": 22184.6,
+      "chart_position": "ON_CHART",
+      "label": "C 0.618 ~22,184.6",
+      "drawn": true
+    },
+    {
+      "count_id": "P-zigzag",
+      "ratio": 1,
+      "price": 22070.0,
+      "chart_position": "ON_CHART",
+      "label": "C 1 ~22,070.0",
+      "drawn": true
+    },
+    {
+      "count_id": "ALT-zigzag",
+      "ratio": 1,
+      "price": 22090.0,
+      "chart_position": "ON_CHART",
+      "label": "Alt C 1 ~22,090.0",
+      "drawn": true
+    },
+    {
+      "count_id": "P-zigzag",
+      "ratio": 1.618,
+      "price": 21884.6,
+      "chart_position": "BELOW_CHART",
+      "label": "C 1.618 ~21,884.6 (off-chart, below)",
+      "drawn": true
+    }
+  ],
+  "advance_plans": [
+    {
+      "category": "INTRADAY",
+      "direction": "LONG",
+      "status": "WAIT",
+      "lifecycle": "WATCH",
+      "timeframes": {
+        "context": "1H/30m",
+        "setup": "15m",
+        "execution": "5m"
+      },
+      "execution_timeframe": "5m",
+      "screenshot_timeframe": "15m",
+      "watch_area": null,
+      "planned_area": {
+        "kind": "WATCH_AREA",
+        "side": "LONG",
+        "range": null,
+        "timeframe": null,
+        "zone": null,
+        "supporting_projections": []
+      },
+      "trigger": null,
+      "trigger_rule": "Pullback into the watch area, then a closed 5m candle above the local lower high, then a LATER bullish 5m close on the retest of that same level.",
+      "trigger_status": "Pending: the 5m local lower high is not identifiable from a 15m screenshot",
+      "entry": null,
+      "stop": null,
+      "targets": [],
+      "reward_risk": null,
+      "reference_level": null,
+      "wave_scenario": "zigzag",
+      "wave_timeframe": "15m",
+      "wave_invalidation": null,
+      "zone_invalidation": null,
+      "visual_distance": {
+        "label": "visual distance",
+        "from": "LAST_PRICE",
+        "from_price": 22120.0,
+        "to": "Potential Supply proximal (15m, visual)",
+        "to_price": 22344.0,
+        "points": 224.0
+      },
+      "trade_clearance": {
+        "status": "PENDING",
+        "value": null,
+        "reason": "Opposing zone is visual-only (no OHLC freshness)"
+      },
+      "clearance": null,
+      "opposing_zone": null,
+      "missing": [
+        "1H/30m context",
+        "5m execution evidence",
+        "Closed 5m OHLC for the break and the later retest",
+        "Visible Demand base and departure",
+        "Trade clearance (planned entry to verified opposing zone)"
+      ],
+      "execution_eligible": false,
+      "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक lower high वर बंद 5m break आणि नंतर त्याच पातळीवर bullish 5m retest close."
+    },
+    {
+      "category": "INTRADAY",
+      "direction": "SHORT",
+      "status": "WAIT",
+      "lifecycle": "WATCH",
+      "timeframes": {
+        "context": "1H/30m",
+        "setup": "15m",
+        "execution": "5m"
+      },
+      "execution_timeframe": "5m",
+      "screenshot_timeframe": "15m",
+      "watch_area": {
+        "range": [
+          22344.0,
+          22358.0
+        ],
+        "kind": "POTENTIAL_SUPPLY_ZONE",
+        "timeframe": "15m",
+        "approximate": true,
+        "source": "VISUAL_ZONE",
+        "role_reversal": null
+      },
+      "planned_area": {
+        "kind": "WATCH_AREA",
+        "side": "SHORT",
+        "range": [
+          22344.0,
+          22358.0
+        ],
+        "timeframe": "15m",
+        "zone": {
+          "price_range": [
+            22344.0,
+            22358.0
+          ],
+          "timeframe": "15m"
+        },
+        "supporting_projections": []
+      },
+      "trigger": null,
+      "trigger_rule": "Pullback into the watch area, then a closed 5m candle below the local higher low, then a LATER bearish 5m close on the retest of that same level.",
+      "trigger_status": "Pending: the 5m local higher low is not identifiable from a 15m screenshot",
+      "entry": null,
+      "stop": null,
+      "targets": [],
+      "reward_risk": null,
+      "reference_level": null,
+      "wave_scenario": "zigzag",
+      "wave_timeframe": "15m",
+      "wave_invalidation": null,
+      "zone_invalidation": null,
+      "visual_distance": null,
+      "trade_clearance": {
+        "status": "PENDING",
+        "value": null,
+        "reason": "No active opposing Demand zone visible"
+      },
+      "clearance": null,
+      "opposing_zone": null,
+      "missing": [
+        "1H/30m context",
+        "5m execution evidence",
+        "Closed 5m OHLC for the break and the later retest",
+        "Trade clearance (planned entry to verified opposing zone)"
+      ],
+      "execution_eligible": false,
+      "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक higher low खाली बंद 5m break आणि नंतर त्याच पातळीवर bearish 5m retest close."
+    },
+    {
+      "category": "SWING",
+      "direction": "LONG",
+      "status": "WAIT",
+      "lifecycle": "WATCH",
+      "timeframes": {
+        "context": "Daily/4H",
+        "setup": null,
+        "execution": "1H"
+      },
+      "execution_timeframe": "1H",
+      "screenshot_timeframe": "15m",
+      "watch_area": null,
+      "planned_area": {
+        "kind": "WATCH_AREA",
+        "side": "LONG",
+        "range": null,
+        "timeframe": null,
+        "zone": null,
+        "supporting_projections": []
+      },
+      "trigger": null,
+      "trigger_rule": "Pullback into the watch area, then a closed 1H candle above the local lower high, then a LATER bullish 1H close on the retest of that same level.",
+      "trigger_status": "Pending: the 1H local lower high is not identifiable from a 15m screenshot",
+      "entry": null,
+      "stop": null,
+      "targets": [],
+      "reward_risk": null,
+      "reference_level": null,
+      "wave_scenario": null,
+      "wave_timeframe": null,
+      "wave_invalidation": null,
+      "zone_invalidation": null,
+      "visual_distance": null,
+      "trade_clearance": {
+        "status": "PENDING",
+        "value": null,
+        "reason": "Swing evidence unavailable on this chart"
+      },
+      "clearance": null,
+      "opposing_zone": null,
+      "missing": [
+        "Daily/4H context",
+        "1H execution evidence",
+        "Closed 1H OHLC for the break and the later retest",
+        "Trade clearance (planned entry to verified opposing zone)"
+      ],
+      "execution_eligible": false,
+      "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक lower high वर बंद 1H break आणि नंतर त्याच पातळीवर bullish 1H retest close.",
+      "note": "15m chart references are not Swing levels; see chart_references."
+    },
+    {
+      "category": "SWING",
+      "direction": "SHORT",
+      "status": "WAIT",
+      "lifecycle": "WATCH",
+      "timeframes": {
+        "context": "Daily/4H",
+        "setup": null,
+        "execution": "1H"
+      },
+      "execution_timeframe": "1H",
+      "screenshot_timeframe": "15m",
+      "watch_area": null,
+      "planned_area": {
+        "kind": "WATCH_AREA",
+        "side": "SHORT",
+        "range": null,
+        "timeframe": null,
+        "zone": null,
+        "supporting_projections": []
+      },
+      "trigger": null,
+      "trigger_rule": "Pullback into the watch area, then a closed 1H candle below the local higher low, then a LATER bearish 1H close on the retest of that same level.",
+      "trigger_status": "Pending: the 1H local higher low is not identifiable from a 15m screenshot",
+      "entry": null,
+      "stop": null,
+      "targets": [],
+      "reward_risk": null,
+      "reference_level": null,
+      "wave_scenario": null,
+      "wave_timeframe": null,
+      "wave_invalidation": null,
+      "zone_invalidation": null,
+      "visual_distance": null,
+      "trade_clearance": {
+        "status": "PENDING",
+        "value": null,
+        "reason": "Swing evidence unavailable on this chart"
+      },
+      "clearance": null,
+      "opposing_zone": null,
+      "missing": [
+        "Daily/4H context",
+        "1H execution evidence",
+        "Closed 1H OHLC for the break and the later retest",
+        "Trade clearance (planned entry to verified opposing zone)"
+      ],
+      "execution_eligible": false,
+      "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक higher low खाली बंद 1H break आणि नंतर त्याच पातळीवर bearish 1H retest close.",
+      "note": "15m chart references are not Swing levels; see chart_references."
+    }
+  ],
+  "chart_references": [
+    {
+      "id": "R1",
+      "name": "Alternate zigzag B",
+      "rule": "Latest visible swing high (rightmost wick-verified high anchor)",
+      "side": "high",
+      "pixel": [
+        885,
+        280
+      ],
+      "price": 22260.0,
+      "price_source": "SCREENSHOT_ESTIMATE",
+      "timeframe": "15m",
+      "use": "Chart reference only: not a trigger, an entry or a Swing level"
+    },
+    {
+      "id": "R2",
+      "name": "Primary zigzag Start",
+      "rule": "Highest visible swing high (extreme wick-verified high anchor)",
+      "side": "high",
+      "pixel": [
+        215,
+        90
+      ],
+      "price": 22450.0,
+      "price_source": "SCREENSHOT_ESTIMATE",
+      "timeframe": "15m",
+      "use": "Chart reference only: not a trigger, an entry or a Swing level"
+    },
+    {
+      "id": "R3",
+      "name": "Primary zigzag C",
+      "rule": "Latest visible swing low (rightmost wick-verified low anchor); Lowest visible swing low (extreme wick-verified low anchor)",
+      "side": "low",
+      "pixel": [
+        1015,
+        440
+      ],
+      "price": 22100.0,
+      "price_source": "SCREENSHOT_ESTIMATE",
+      "timeframe": "15m",
+      "use": "Chart reference only: not a trigger, an entry or a Swing level"
+    }
+  ],
+  "views": {
+    "Wave": "NIFTY_15m_Wave.png",
+    "Fibonacci": "NIFTY_15m_Fibonacci.png",
+    "Structure": "NIFTY_15m_Structure.png",
+    "Demand_Supply": "NIFTY_15m_Demand_Supply.png",
+    "Intraday": "NIFTY_15m_Intraday.png",
+    "Swing": "NIFTY_15m_Swing.png"
+  },
+  "drawn_labels": {
+    "Wave": [
+      "Provisional counts | subdivisions unverified",
+      "Start",
+      "A?",
+      "B?",
+      "C?",
+      "alt Start",
+      "alt A?",
+      "alt B?",
+      "alt C?",
+      "C 0.618 ~22,184.6",
+      "C 1 ~22,070.0",
+      "Alt C 1 ~22,090.0"
+    ],
+    "Fibonacci": [
+      "C projections from the recorded anchors | conditional",
+      "C 0.618 ~22,184.6",
+      "C 1 ~22,070.0",
+      "Alt C 1 ~22,090.0",
+      "C 1.618 ~21,884.6 (off-chart, below)",
+      "B retrace ~73%"
+    ],
+    "Structure": [
+      "15m references only | closed BOS/MSS unverified",
+      "Alternate zigzag A",
+      "Alternate zigzag B",
+      "R1 15m ref ~22,260.0",
+      "R2 15m ref ~22,450.0",
+      "R3 15m ref ~22,100.0"
+    ],
+    "Demand_Supply": [
+      "Visual areas only | zone confirmation needs OHLC",
+      "Potential retest area (broken Demand)",
+      "Potential Supply | visual"
+    ],
+    "Intraday": [
+      "Intraday WAIT | 5m closed break + later retest required",
+      "Sell watch area ~22,344-22,358"
+    ],
+    "Swing": [
+      "Swing WAIT | Daily/4H context + 1H execution missing"
+    ]
+  },
+  "execution_enabled": false,
+  "signals": [
+    {
+      "schema_version": "2.0",
+      "strategy": "AMW_A1",
+      "strategy_version": "0.5.0",
+      "signal_id": "f48227f0b2faab5b0b006464",
+      "instrument": "NIFTY (synthetic fixture)",
+      "exchange": "NSE",
+      "instrument_type": null,
+      "timestamp": null,
+      "trade_category": "INTRADAY",
+      "direction": "LONG",
+      "setup_type": "STRUCTURE_REVIEW",
+      "classification": "TREND_CONTINUATION",
+      "timeframes": {
+        "context": [
+          "1H/30m"
+        ],
+        "setup": "15m",
+        "execution": "5m"
+      },
+      "wave_degree": null,
+      "current_wave": null,
+      "primary_count": "zigzag",
+      "alternate_count": "zigzag",
+      "parent_zone": null,
+      "entry_zone": null,
+      "trigger_price": null,
+      "reference_level": null,
+      "retest_price": null,
+      "entry_reference": null,
+      "stop_loss": null,
+      "risk_points": null,
+      "targets": [],
+      "conditional_plan": {
+        "category": "INTRADAY",
+        "direction": "LONG",
+        "status": "WAIT",
+        "lifecycle": "WATCH",
+        "timeframes": {
+          "context": "1H/30m",
+          "setup": "15m",
+          "execution": "5m"
+        },
+        "execution_timeframe": "5m",
+        "screenshot_timeframe": "15m",
+        "watch_area": null,
+        "planned_area": {
+          "kind": "WATCH_AREA",
+          "side": "LONG",
+          "range": null,
+          "timeframe": null,
+          "zone": null,
+          "supporting_projections": []
+        },
+        "trigger": null,
+        "trigger_rule": "Pullback into the watch area, then a closed 5m candle above the local lower high, then a LATER bullish 5m close on the retest of that same level.",
+        "trigger_status": "Pending: the 5m local lower high is not identifiable from a 15m screenshot",
+        "entry": null,
+        "stop": null,
+        "targets": [],
+        "reward_risk": null,
+        "reference_level": null,
+        "wave_scenario": "zigzag",
+        "wave_timeframe": "15m",
+        "wave_invalidation": null,
+        "zone_invalidation": null,
+        "visual_distance": {
+          "label": "visual distance",
+          "from": "LAST_PRICE",
+          "from_price": 22120.0,
+          "to": "Potential Supply proximal (15m, visual)",
+          "to_price": 22344.0,
+          "points": 224.0
+        },
+        "trade_clearance": {
+          "status": "PENDING",
+          "value": null,
+          "reason": "Opposing zone is visual-only (no OHLC freshness)"
+        },
+        "clearance": null,
+        "opposing_zone": null,
+        "missing": [
+          "1H/30m context",
+          "5m execution evidence",
+          "Closed 5m OHLC for the break and the later retest",
+          "Visible Demand base and departure",
+          "Trade clearance (planned entry to verified opposing zone)"
+        ],
+        "execution_eligible": false,
+        "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक lower high वर बंद 5m break आणि नंतर त्याच पातळीवर bullish 5m retest close."
+      },
+      "record_type": "STRUCTURAL_OBSERVATION",
+      "nearest_opposing_zone": null,
+      "opposing_clearance": null,
+      "supporting_evidence": {
+        "event_at": null,
+        "break_at": null,
+        "retest_at": null
+      },
+      "conflicting_evidence": {
+        "timeframes": false,
+        "counter_trend": false
+      },
+      "confirmation_requirements": [
+        "Qualified zone visit",
+        "Closed structure break",
+        "Subsequent directional retest"
+      ],
+      "signal_expiry": null,
+      "invalidation": null,
+      "status": "IDENTIFIED",
+      "lifecycle": [
+        "IDENTIFIED"
+      ],
+      "grade": "C",
+      "risk_gates": {
+        "fresh_ohlc": "UNVERIFIED_EXTERNAL",
+        "risk_sizing": "UNVERIFIED_EXTERNAL",
+        "margin": "UNVERIFIED_EXTERNAL",
+        "daily_loss": "UNVERIFIED_EXTERNAL",
+        "position_count": "UNVERIFIED_EXTERNAL",
+        "duplicate_position": "UNVERIFIED_EXTERNAL",
+        "correlated_exposure": "UNVERIFIED_EXTERNAL",
+        "session": "UNVERIFIED_EXTERNAL",
+        "connectivity": "UNVERIFIED_EXTERNAL",
+        "kill_switch": "UNVERIFIED_EXTERNAL",
+        "closed_confirmation": false,
+        "positive_structural_risk": false,
+        "minimum_reward_risk": "NOT_SET",
+        "unexpired": false
+      },
+      "data_quality": {
+        "missing": [
+          "1H/30m",
+          "15m",
+          "5m",
+          "OHLC"
+        ],
+        "source": "SCREENSHOT"
+      },
+      "execution_eligible": false,
+      "blocking_reasons": [
+        "Trusted external execution and account attestations unavailable",
+        "Pullback, closed break and retest are not fully qualified",
+        "Missing data: 1H/30m, 15m, 5m, OHLC",
+        "Closed OHLC, tested zones and execution levels unavailable"
+      ],
+      "broker_position": null,
+      "assessment": "BLOCKED_NO_SETUP_EVIDENCE",
+      "reference_quality": null
+    },
+    {
+      "schema_version": "2.0",
+      "strategy": "AMW_A1",
+      "strategy_version": "0.5.0",
+      "signal_id": "4aeafd0c4bd1042ea892ee54",
+      "instrument": "NIFTY (synthetic fixture)",
+      "exchange": "NSE",
+      "instrument_type": null,
+      "timestamp": null,
+      "trade_category": "INTRADAY",
+      "direction": "SHORT",
+      "setup_type": "STRUCTURE_REVIEW",
+      "classification": "TREND_CONTINUATION",
+      "timeframes": {
+        "context": [
+          "1H/30m"
+        ],
+        "setup": "15m",
+        "execution": "5m"
+      },
+      "wave_degree": null,
+      "current_wave": null,
+      "primary_count": "zigzag",
+      "alternate_count": "zigzag",
+      "parent_zone": null,
+      "entry_zone": null,
+      "trigger_price": null,
+      "reference_level": null,
+      "retest_price": null,
+      "entry_reference": null,
+      "stop_loss": null,
+      "risk_points": null,
+      "targets": [],
+      "conditional_plan": {
+        "category": "INTRADAY",
+        "direction": "SHORT",
+        "status": "WAIT",
+        "lifecycle": "WATCH",
+        "timeframes": {
+          "context": "1H/30m",
+          "setup": "15m",
+          "execution": "5m"
+        },
+        "execution_timeframe": "5m",
+        "screenshot_timeframe": "15m",
+        "watch_area": {
+          "range": [
+            22344.0,
+            22358.0
+          ],
+          "kind": "POTENTIAL_SUPPLY_ZONE",
+          "timeframe": "15m",
+          "approximate": true,
+          "source": "VISUAL_ZONE",
+          "role_reversal": null
+        },
+        "planned_area": {
+          "kind": "WATCH_AREA",
+          "side": "SHORT",
+          "range": [
+            22344.0,
+            22358.0
+          ],
+          "timeframe": "15m",
+          "zone": {
+            "price_range": [
+              22344.0,
+              22358.0
+            ],
+            "timeframe": "15m"
+          },
+          "supporting_projections": []
+        },
+        "trigger": null,
+        "trigger_rule": "Pullback into the watch area, then a closed 5m candle below the local higher low, then a LATER bearish 5m close on the retest of that same level.",
+        "trigger_status": "Pending: the 5m local higher low is not identifiable from a 15m screenshot",
+        "entry": null,
+        "stop": null,
+        "targets": [],
+        "reward_risk": null,
+        "reference_level": null,
+        "wave_scenario": "zigzag",
+        "wave_timeframe": "15m",
+        "wave_invalidation": null,
+        "zone_invalidation": null,
+        "visual_distance": null,
+        "trade_clearance": {
+          "status": "PENDING",
+          "value": null,
+          "reason": "No active opposing Demand zone visible"
+        },
+        "clearance": null,
+        "opposing_zone": null,
+        "missing": [
+          "1H/30m context",
+          "5m execution evidence",
+          "Closed 5m OHLC for the break and the later retest",
+          "Trade clearance (planned entry to verified opposing zone)"
+        ],
+        "execution_eligible": false,
+        "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक higher low खाली बंद 5m break आणि नंतर त्याच पातळीवर bearish 5m retest close."
+      },
+      "record_type": "STRUCTURAL_OBSERVATION",
+      "nearest_opposing_zone": null,
+      "opposing_clearance": null,
+      "supporting_evidence": {
+        "event_at": null,
+        "break_at": null,
+        "retest_at": null
+      },
+      "conflicting_evidence": {
+        "timeframes": false,
+        "counter_trend": false
+      },
+      "confirmation_requirements": [
+        "Qualified zone visit",
+        "Closed structure break",
+        "Subsequent directional retest"
+      ],
+      "signal_expiry": null,
+      "invalidation": null,
+      "status": "IDENTIFIED",
+      "lifecycle": [
+        "IDENTIFIED"
+      ],
+      "grade": "C",
+      "risk_gates": {
+        "fresh_ohlc": "UNVERIFIED_EXTERNAL",
+        "risk_sizing": "UNVERIFIED_EXTERNAL",
+        "margin": "UNVERIFIED_EXTERNAL",
+        "daily_loss": "UNVERIFIED_EXTERNAL",
+        "position_count": "UNVERIFIED_EXTERNAL",
+        "duplicate_position": "UNVERIFIED_EXTERNAL",
+        "correlated_exposure": "UNVERIFIED_EXTERNAL",
+        "session": "UNVERIFIED_EXTERNAL",
+        "connectivity": "UNVERIFIED_EXTERNAL",
+        "kill_switch": "UNVERIFIED_EXTERNAL",
+        "closed_confirmation": false,
+        "positive_structural_risk": false,
+        "minimum_reward_risk": "NOT_SET",
+        "unexpired": false
+      },
+      "data_quality": {
+        "missing": [
+          "1H/30m",
+          "15m",
+          "5m",
+          "OHLC"
+        ],
+        "source": "SCREENSHOT"
+      },
+      "execution_eligible": false,
+      "blocking_reasons": [
+        "Trusted external execution and account attestations unavailable",
+        "Pullback, closed break and retest are not fully qualified",
+        "Missing data: 1H/30m, 15m, 5m, OHLC",
+        "Closed OHLC, tested zones and execution levels unavailable"
+      ],
+      "broker_position": null,
+      "assessment": "CONDITIONAL_WATCH",
+      "reference_quality": null
+    },
+    {
+      "schema_version": "2.0",
+      "strategy": "AMW_A1",
+      "strategy_version": "0.5.0",
+      "signal_id": "781cd4616c7c077aecfadc96",
+      "instrument": "NIFTY (synthetic fixture)",
+      "exchange": "NSE",
+      "instrument_type": null,
+      "timestamp": null,
+      "trade_category": "SWING",
+      "direction": "LONG",
+      "setup_type": "STRUCTURE_REVIEW",
+      "classification": "TREND_CONTINUATION",
+      "timeframes": {
+        "context": [
+          "Daily/4H"
+        ],
+        "setup": null,
+        "execution": "1H"
+      },
+      "wave_degree": null,
+      "current_wave": null,
+      "primary_count": "zigzag",
+      "alternate_count": "zigzag",
+      "parent_zone": null,
+      "entry_zone": null,
+      "trigger_price": null,
+      "reference_level": null,
+      "retest_price": null,
+      "entry_reference": null,
+      "stop_loss": null,
+      "risk_points": null,
+      "targets": [],
+      "conditional_plan": {
+        "category": "SWING",
+        "direction": "LONG",
+        "status": "WAIT",
+        "lifecycle": "WATCH",
+        "timeframes": {
+          "context": "Daily/4H",
+          "setup": null,
+          "execution": "1H"
+        },
+        "execution_timeframe": "1H",
+        "screenshot_timeframe": "15m",
+        "watch_area": null,
+        "planned_area": {
+          "kind": "WATCH_AREA",
+          "side": "LONG",
+          "range": null,
+          "timeframe": null,
+          "zone": null,
+          "supporting_projections": []
+        },
+        "trigger": null,
+        "trigger_rule": "Pullback into the watch area, then a closed 1H candle above the local lower high, then a LATER bullish 1H close on the retest of that same level.",
+        "trigger_status": "Pending: the 1H local lower high is not identifiable from a 15m screenshot",
+        "entry": null,
+        "stop": null,
+        "targets": [],
+        "reward_risk": null,
+        "reference_level": null,
+        "wave_scenario": null,
+        "wave_timeframe": null,
+        "wave_invalidation": null,
+        "zone_invalidation": null,
+        "visual_distance": null,
+        "trade_clearance": {
+          "status": "PENDING",
+          "value": null,
+          "reason": "Swing evidence unavailable on this chart"
+        },
+        "clearance": null,
+        "opposing_zone": null,
+        "missing": [
+          "Daily/4H context",
+          "1H execution evidence",
+          "Closed 1H OHLC for the break and the later retest",
+          "Trade clearance (planned entry to verified opposing zone)"
+        ],
+        "execution_eligible": false,
+        "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक lower high वर बंद 1H break आणि नंतर त्याच पातळीवर bullish 1H retest close.",
+        "note": "15m chart references are not Swing levels; see chart_references."
+      },
+      "record_type": "STRUCTURAL_OBSERVATION",
+      "nearest_opposing_zone": null,
+      "opposing_clearance": null,
+      "supporting_evidence": {
+        "event_at": null,
+        "break_at": null,
+        "retest_at": null
+      },
+      "conflicting_evidence": {
+        "timeframes": false,
+        "counter_trend": false
+      },
+      "confirmation_requirements": [
+        "Qualified zone visit",
+        "Closed structure break",
+        "Subsequent directional retest"
+      ],
+      "signal_expiry": null,
+      "invalidation": null,
+      "status": "IDENTIFIED",
+      "lifecycle": [
+        "IDENTIFIED"
+      ],
+      "grade": "C",
+      "risk_gates": {
+        "fresh_ohlc": "UNVERIFIED_EXTERNAL",
+        "risk_sizing": "UNVERIFIED_EXTERNAL",
+        "margin": "UNVERIFIED_EXTERNAL",
+        "daily_loss": "UNVERIFIED_EXTERNAL",
+        "position_count": "UNVERIFIED_EXTERNAL",
+        "duplicate_position": "UNVERIFIED_EXTERNAL",
+        "correlated_exposure": "UNVERIFIED_EXTERNAL",
+        "session": "UNVERIFIED_EXTERNAL",
+        "connectivity": "UNVERIFIED_EXTERNAL",
+        "kill_switch": "UNVERIFIED_EXTERNAL",
+        "closed_confirmation": false,
+        "positive_structural_risk": false,
+        "minimum_reward_risk": "NOT_SET",
+        "unexpired": false
+      },
+      "data_quality": {
+        "missing": [
+          "Daily/4H",
+          "1H",
+          "OHLC"
+        ],
+        "source": "SCREENSHOT"
+      },
+      "execution_eligible": false,
+      "blocking_reasons": [
+        "Trusted external execution and account attestations unavailable",
+        "Pullback, closed break and retest are not fully qualified",
+        "Missing data: Daily/4H, 1H, OHLC",
+        "Closed OHLC, tested zones and execution levels unavailable"
+      ],
+      "broker_position": null,
+      "assessment": "BLOCKED_HTF_CONTEXT",
+      "reference_quality": null
+    },
+    {
+      "schema_version": "2.0",
+      "strategy": "AMW_A1",
+      "strategy_version": "0.5.0",
+      "signal_id": "263d3f6a04e2426a53657ce7",
+      "instrument": "NIFTY (synthetic fixture)",
+      "exchange": "NSE",
+      "instrument_type": null,
+      "timestamp": null,
+      "trade_category": "SWING",
+      "direction": "SHORT",
+      "setup_type": "STRUCTURE_REVIEW",
+      "classification": "TREND_CONTINUATION",
+      "timeframes": {
+        "context": [
+          "Daily/4H"
+        ],
+        "setup": null,
+        "execution": "1H"
+      },
+      "wave_degree": null,
+      "current_wave": null,
+      "primary_count": "zigzag",
+      "alternate_count": "zigzag",
+      "parent_zone": null,
+      "entry_zone": null,
+      "trigger_price": null,
+      "reference_level": null,
+      "retest_price": null,
+      "entry_reference": null,
+      "stop_loss": null,
+      "risk_points": null,
+      "targets": [],
+      "conditional_plan": {
+        "category": "SWING",
+        "direction": "SHORT",
+        "status": "WAIT",
+        "lifecycle": "WATCH",
+        "timeframes": {
+          "context": "Daily/4H",
+          "setup": null,
+          "execution": "1H"
+        },
+        "execution_timeframe": "1H",
+        "screenshot_timeframe": "15m",
+        "watch_area": null,
+        "planned_area": {
+          "kind": "WATCH_AREA",
+          "side": "SHORT",
+          "range": null,
+          "timeframe": null,
+          "zone": null,
+          "supporting_projections": []
+        },
+        "trigger": null,
+        "trigger_rule": "Pullback into the watch area, then a closed 1H candle below the local higher low, then a LATER bearish 1H close on the retest of that same level.",
+        "trigger_status": "Pending: the 1H local higher low is not identifiable from a 15m screenshot",
+        "entry": null,
+        "stop": null,
+        "targets": [],
+        "reward_risk": null,
+        "reference_level": null,
+        "wave_scenario": null,
+        "wave_timeframe": null,
+        "wave_invalidation": null,
+        "zone_invalidation": null,
+        "visual_distance": null,
+        "trade_clearance": {
+          "status": "PENDING",
+          "value": null,
+          "reason": "Swing evidence unavailable on this chart"
+        },
+        "clearance": null,
+        "opposing_zone": null,
+        "missing": [
+          "Daily/4H context",
+          "1H execution evidence",
+          "Closed 1H OHLC for the break and the later retest",
+          "Trade clearance (planned entry to verified opposing zone)"
+        ],
+        "execution_eligible": false,
+        "confirmation_rule": "पात्र watch area मध्ये pullback, स्थानिक higher low खाली बंद 1H break आणि नंतर त्याच पातळीवर bearish 1H retest close.",
+        "note": "15m chart references are not Swing levels; see chart_references."
+      },
+      "record_type": "STRUCTURAL_OBSERVATION",
+      "nearest_opposing_zone": null,
+      "opposing_clearance": null,
+      "supporting_evidence": {
+        "event_at": null,
+        "break_at": null,
+        "retest_at": null
+      },
+      "conflicting_evidence": {
+        "timeframes": false,
+        "counter_trend": false
+      },
+      "confirmation_requirements": [
+        "Qualified zone visit",
+        "Closed structure break",
+        "Subsequent directional retest"
+      ],
+      "signal_expiry": null,
+      "invalidation": null,
+      "status": "IDENTIFIED",
+      "lifecycle": [
+        "IDENTIFIED"
+      ],
+      "grade": "C",
+      "risk_gates": {
+        "fresh_ohlc": "UNVERIFIED_EXTERNAL",
+        "risk_sizing": "UNVERIFIED_EXTERNAL",
+        "margin": "UNVERIFIED_EXTERNAL",
+        "daily_loss": "UNVERIFIED_EXTERNAL",
+        "position_count": "UNVERIFIED_EXTERNAL",
+        "duplicate_position": "UNVERIFIED_EXTERNAL",
+        "correlated_exposure": "UNVERIFIED_EXTERNAL",
+        "session": "UNVERIFIED_EXTERNAL",
+        "connectivity": "UNVERIFIED_EXTERNAL",
+        "kill_switch": "UNVERIFIED_EXTERNAL",
+        "closed_confirmation": false,
+        "positive_structural_risk": false,
+        "minimum_reward_risk": "NOT_SET",
+        "unexpired": false
+      },
+      "data_quality": {
+        "missing": [
+          "Daily/4H",
+          "1H",
+          "OHLC"
+        ],
+        "source": "SCREENSHOT"
+      },
+      "execution_eligible": false,
+      "blocking_reasons": [
+        "Trusted external execution and account attestations unavailable",
+        "Pullback, closed break and retest are not fully qualified",
+        "Missing data: Daily/4H, 1H, OHLC",
+        "Closed OHLC, tested zones and execution levels unavailable"
+      ],
+      "broker_position": null,
+      "assessment": "BLOCKED_HTF_CONTEXT",
+      "reference_quality": null
+    }
+  ]
+}

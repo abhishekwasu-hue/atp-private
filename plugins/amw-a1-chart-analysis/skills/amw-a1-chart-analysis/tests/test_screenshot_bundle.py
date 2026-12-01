@@ -20,7 +20,10 @@ class ScreenshotViews(unittest.TestCase):
         ],"log")
         self.assertEqual(results[0]["status"],"PENDING")
         self.assertAlmostEqual(results[0]["b_retracement"],.83,places=2)
-        self.assertEqual(results[1]["rules"]["B_retracement"],"FAIL")
+        # VG p.267: flat B "usually" retraces >= 90% of A: a guideline, never a FAIL (v0.5.0).
+        self.assertNotIn("B_retracement",results[1]["rules"])
+        self.assertEqual(results[1]["guidelines"]["flat_B_at_least_flat_min"],"DEVIATES")
+        self.assertNotEqual(results[1]["status"],"FAIL")
 
 
 class VisualChartReferences(unittest.TestCase):

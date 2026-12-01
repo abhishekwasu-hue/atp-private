@@ -98,7 +98,7 @@ def record_count(count_id, hypothesis, pattern, order, valid, price, displayed, 
         level,basis = None,"UNAVAILABLE"
     count = {"count_id":count_id,"hypothesis":hypothesis,"pattern":pattern,
              "status":result.status.value,"rules":{k:v.value for k,v in result.rules.items()},
-             "b_retracement":result.b_retracement,"roles":list(ROLES[pattern]),"anchor_set":anchors,
+             "b_retracement":result.b_retracement,"guidelines":dict(result.guidelines),"roles":list(ROLES[pattern]),"anchor_set":anchors,
              "anchors":[(a["pixel"][0],a["price"]) for a in anchors],
              "pixel_anchors":[a["pixel"] for a in anchors],"visual_prices":prices,
              "subdivisions":{"required":SUBDIVISIONS[pattern],"status":"UNVERIFIED"},
@@ -282,7 +282,7 @@ def bundle(config, destination):
                                      "price_basis":sorted({a["price_source"] for a in count["anchor_set"]}),
                                      "chart_position":"ON_CHART" if y0<=y<=y1 else "ABOVE_CHART" if y<y0 else "BELOW_CHART"})
     conditional = [l for l in wave_projections if l["count_id"]==(primary or {}).get("count_id")
-                   and l["wave_role"]=="C" and l["ratio"] in C_RATIOS]
+                   and l["wave_role"]=="C" and l["measurement"]=="COMPLETION" and l["ratio"] in C_RATIOS]
 
     # --- zones, references, plans --------------------------------------------
     last_price,last_source = None,None
@@ -354,7 +354,7 @@ def bundle(config, destination):
     chart_projection_items = []
     off_chart = []
     for level in wave_projections:
-        if level["wave_role"]!="C" or level["ratio"] not in C_RATIOS:
+        if level["wave_role"]!="C" or level["measurement"]!="COMPLETION" or level["ratio"] not in C_RATIOS:
             continue
         if level["hypothesis"]=="ALTERNATE" and level["ratio"]!=1:
             continue
@@ -442,7 +442,8 @@ def bundle(config, destination):
     for item in fib_marks:
         if "_key" in item:
             count_id,ratio = item["_key"]
-            level = next(l for l in wave_projections if l["count_id"]==count_id and l["ratio"]==ratio and l["wave_role"]=="C")
+            level = next(l for l in wave_projections if l["count_id"]==count_id and l["ratio"]==ratio
+                         and l["wave_role"]=="C" and l["measurement"]=="COMPLETION")
             chart_levels.append({"count_id":count_id,"ratio":ratio,"price":level["price"],
                                  "chart_position":level["chart_position"],"label":item["label"],
                                  "drawn":item["label"] in drawn["Fibonacci"]})
