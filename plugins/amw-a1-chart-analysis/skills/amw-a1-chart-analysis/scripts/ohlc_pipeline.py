@@ -15,7 +15,11 @@ from signals import PROFILES, scan, validate_signals, to_signal
 
 MINUTES = {"1m":1,"5m":5,"15m":15,"30m":30,"1H":60,"4H":240,"1D":1440,"1W":10080}
 ZONE_POLICY = {"atr_period":14,"base_body":.5,"base_width_atr":1,
-               "departure_atr":1,"departure_body":.6,"plotting":"full_range"}
+               "departure_atr":1,"departure_body":.6,"plotting":"full_range",
+               # Owner decision 1 Dec ("A", after web research): MK base of up to 5 NRC candles and
+               # SD24 p8 validity (a later close not touching the zone). Other numbers: plugin conventions.
+               "max_base_candles":5,"validity_close":True}
+OWNER_ZONE_CHOICES = ("max_base_candles","validity_close")
 
 
 def resample(rows, source_tf, target_tf, cutoff, sessions, *, include_tail=False):
@@ -458,7 +462,9 @@ def run(data, output, analyze):
     user_policy = data.get("zone_policy",{})
     settings = {
         # OR-3: every number says where it came from. Plugin conventions are not book rules.
-        "zone_policy":{tf:{"source":"USER" if tf in user_policy else "PLUGIN_CONVENTION",**values}
+        "zone_policy":{tf:{"source":"USER" if tf in user_policy else "PLUGIN_CONVENTION",
+                           "owner_decision_keys":[k for k in OWNER_ZONE_CHOICES
+                                                  if tf not in user_policy or k not in user_policy[tf]],**values}
                        for tf,values in sorted(policy.items())},
         "minimum_reward_risk":minimum_rr if minimum_rr is not None else "NOT_SET",
         "minimum_clearance":data.get("minimum_clearance","NOT_SET"),
@@ -473,7 +479,7 @@ def run(data, output, analyze):
                                                            settings=settings),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.6.0","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.6.1","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,
