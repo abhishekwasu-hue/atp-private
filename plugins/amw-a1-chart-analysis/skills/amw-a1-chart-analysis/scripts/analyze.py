@@ -210,6 +210,9 @@ def analyze(data):
         clearance, nearest = opposing(side,bars[-1].close,opposing_zones)
         if nearest:
             nearest = asdict(nearest)
+        # Owner decision (1 Dec): no opposing zone ahead = trade with the structural stop and no
+        # target. Unlimited room passes the clearance gate; the reported clearance stays None.
+        open_room = nearest is None
         intermediate = [evidence[t]["external"]["bias"] for t in profile[:-1] if t in evidence]
         mixed = any(n not in ("NEUTRAL",expected) for n in intermediate)
         context = (Result.PASS if bias==expected and not mixed and len(intermediate)==len(profile)-1
@@ -225,7 +228,7 @@ def analyze(data):
         if support is not None and any(Zone(**row["zone"])==z for row in evidence[tf].get("zones",[])):
             status, broke, trigger = pullback(bars,side,z,setup["level"],setup["visit"],context=context,
                                              shift=shift,count_conflict=conflict,
-                                             clearance=clearance if zone_coverage else None,
+                                             clearance=(float("inf") if open_room else clearance) if zone_coverage else None,
                                              minimum=setup.get("minimum_clearance"),indicator_gate=indicator_result,
                                              shift_times=shifts)
             evidence["trigger_break_at"] = broke
@@ -246,6 +249,8 @@ def analyze(data):
             "trade_plan":trade_plan(setup,status,entry_price,zones,nearest),
             "profile":profile,"evidence":evidence,"counts":counts,"primary":primary,"alternate":alternate,
             "bias":bias,"status":status,"clearance":clearance,"nearest_opposing":nearest,
+            "clearance_status":("NO_OPPOSING_ZONE_AHEAD" if setup and all_bars[profile[-1]] and nearest is None
+                                else "MEASURED" if clearance is not None else None),
             "support":support,"signal_at":signal_at,
             "retest_at":trigger,"invalidation":invalidation,"fibonacci":levels,
             "wave_timeframe":wave_tf,"entry_price":entry_price,"setup_visit":setup["visit"] if setup else None,

@@ -77,13 +77,15 @@ def to_signal(dataset, result, name, candidate=None):
     risk = side*(entry-stop) if entry is not None and stop is not None and side else None
     minimum = dataset.get("minimum_reward_risk")
     # R:R is the user's setting. Unset: reported as NOT_SET and never blocks (OWNER_RULES C.3).
-    rr_valid = True if minimum is None else bool(targets and minimum>0 and targets[0]["reward_risk"]>=minimum)
+    # Owner decision (1 Dec): a trade with no opposing target stands on its stop loss; R:R is not applicable.
+    no_target = bool(plan) and not targets
+    rr_valid = True if minimum is None or no_target else bool(targets and minimum>0 and targets[0]["reward_risk"]>=minimum)
     missing = [t for t in tf if t not in evidence]
     missing += ["OHLC"] if result.get("screenshot") else []
     gates = {key:"UNVERIFIED_EXTERNAL" for key in GATES}
     gates.update({"closed_confirmation":state=="ENTRY_CONFIRMED",
                   "positive_structural_risk":risk is not None and risk>0,
-                  "minimum_reward_risk":"NOT_SET" if minimum is None else rr_valid,"unexpired":expires is not None and cutoff<expires})
+                  "minimum_reward_risk":"NOT_SET" if minimum is None else "NO_TARGET" if no_target else rr_valid,"unexpired":expires is not None and cutoff<expires})
     blocking = ["Trusted external execution and account attestations unavailable"]
     if state!="ENTRY_CONFIRMED":
         blocking.append("Pullback, closed break and retest are not fully qualified")
@@ -98,7 +100,7 @@ def to_signal(dataset, result, name, candidate=None):
     if counter:
         blocking.append("Counter-trend confirmation required")
     return {
-        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.5.0",
+        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.5.1",
         "signal_id":identifier(result.get("instrument"),result.get("exchange"),dataset.get("instrument_type"),
                                name,tf,side,kind,source_at,level,stop,zone),
         "instrument":result.get("instrument"),"exchange":result.get("exchange"),

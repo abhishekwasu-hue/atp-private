@@ -385,7 +385,10 @@ def run(data, output, analyze):
             trigger = watch.get("trigger") if watch and zone else None
             if trigger is None:
                 missing.append("Frozen execution trigger")
-            if not targets:
+            # Owner decision (1 Dec): a qualified watch with no opposing zone ahead is a stop-loss
+            # trade with no target; only a missing watch/zone still counts as missing evidence.
+            stop_loss_only = bool(watch and zone and not targets and watch.get("quality")!="REJECTED")
+            if not targets and not stop_loss_only:
                 missing.append("Validated opposing zone / clearance")
             if watch and watch.get("quality")=="REJECTED":
                 missing.append(watch["quality_reason"])
@@ -394,7 +397,7 @@ def run(data, output, analyze):
             # existing OHLC setup engine can attest an eligible entry.
             confirmed = bool(result and result.get("a1") and result.get("trade_plan")
                              and result["trade_plan"]["side"]==side and not missing
-                             and targets and (minimum_rr is None or targets[0]["reward_risk"]>=minimum_rr))
+                             and (not targets or minimum_rr is None or targets[0]["reward_risk"]>=minimum_rr))
             expires = watch.get("expiry") if watch else None
             facts = []
             same_side = result and result.get("trade_plan") and result["trade_plan"]["side"]==side
@@ -464,7 +467,7 @@ def run(data, output, analyze):
                                                            settings=settings),encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.5.0","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.5.1","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,

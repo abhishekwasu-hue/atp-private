@@ -24,9 +24,14 @@ class NoUnstatedRewardRiskFilter(unittest.TestCase):
         self.assertEqual(qualify_watch(self.watch,self.opposing,1.5,.05)["quality"],"REJECTED")
         self.assertEqual(qualify_watch(self.watch,self.opposing,.25,.05)["quality"],"CONDITIONAL")
 
-    def test_missing_target_is_not_an_rr_rejection(self):
-        q = qualify_watch(self.watch,[],None,.05)
-        self.assertEqual((q["quality"],q["quality_reason"]),("REJECTED","No opposing target ahead of the trigger"))
+    def test_no_opposing_zone_ahead_is_a_stop_loss_trade(self):
+        # Owner decision (1 Dec): "Trade ghyaycha with stop loss" - not rejected, no target.
+        for minimum in (None,1.5):
+            q = qualify_watch(self.watch,[],minimum,.05)
+            self.assertEqual((q["quality"],q["targets"],q["stop"]),("CONDITIONAL",[],90.0))
+            self.assertIn("stop-loss trade",q["quality_reason"])
+        inside = qualify_watch(self.watch,[{"side":-1,"low":99.0,"high":101.0}],None,.05)
+        self.assertEqual(inside["quality"],"REJECTED")             # trigger inside an opposing zone
 
     def test_signal_gate_not_set_does_not_block(self):
         result = {"instrument":"X","profile":("1H","15m","5m"),"as_of":None,"screenshot":True,"bias":"NEUTRAL"}
@@ -36,6 +41,18 @@ class NoUnstatedRewardRiskFilter(unittest.TestCase):
         configured = to_signal({"minimum_reward_risk":2},result,"INTRADAY")
         self.assertIs(configured["risk_gates"]["minimum_reward_risk"],False)
         self.assertTrue(any("reward/risk" in r for r in configured["blocking_reasons"]))
+
+
+class A1WithoutOpposingZone(unittest.TestCase):
+    def test_open_room_passes_the_clearance_gate_but_missing_evidence_waits(self):
+        from market import Zone, pullback
+        from waves import Result
+        zone = Zone(side=1,low=95,high=97,formed=60,confirmed=120,pattern="DBR",plotting="full_range")
+        bars = [Bar(180,98,98.5,96,96.5),Bar(240,96.5,101,96.4,100.8),Bar(300,100.2,101,99.5,100.7)]   # retest: touches 100, bullish close above
+        kwargs = dict(context=Result.PASS,shift=Result.PASS,count_conflict=False,minimum=0,
+                      indicator_gate=Result.PASS,shift_times={240})
+        self.assertEqual(pullback(bars,1,zone,100,180,clearance=float("inf"),**kwargs)[0],"SETUP_CONFIRMED")
+        self.assertEqual(pullback(bars,1,zone,100,180,clearance=None,**kwargs)[0],"WAIT")
 
 
 class ContinuousChartModels(unittest.TestCase):
