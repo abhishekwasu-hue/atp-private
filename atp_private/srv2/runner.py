@@ -156,6 +156,44 @@ def alert_path(symbol):
     return os.path.join(C.DATA_DIR, f"engine_signal_alerts_{str(symbol).upper()}.json")
 
 
+def area_path(symbol):
+    """The area-visit alert state (Trade: data/area_visits.json next to its code) in the bot's state folder, one per symbol."""
+    from atp_private.trade_engine import config as C
+    return os.path.join(C.DATA_DIR, f"area_visits_{str(symbol).upper()}.json")
+
+
+def area_alert_fn(ESR, settings_fn=None):
+    """Owner 2 Dec ("Message khuup yetat"): Trade's area-visit alert (bots_common.area_alert: ONE message per visit, silent edits
+    after, a daily cap) keeps its state in data/ next to its code. In ATP that is inside the installed package, where the state
+    cannot be saved, so every 5M close sent each open visit again as a new message (a visit since 09:15 re-sent at 14:30) and the
+    cap never counted. The same call, AS IS, with the state in the bot's folder, one file per symbol (the symbols run in parallel).
+    The settings are read as Trade reads them (the engine bot's dashboard settings)."""
+    from atp_private.trade_engine.bots_common import area_alert as AA
+
+    def fn(sym, armed):
+        if settings_fn is not None:
+            st = settings_fn(sym)
+        else:
+            from atp_private.trade_engine import cloud_db
+            st = cloud_db.get_strategy_settings(ESR.ES.ENGINE3_SETTINGS_KEY, sym)
+        return AA.on_bar(sym, armed, settings=st, path=area_path(sym))
+    return fn
+
+
+def area_day_counts(symbols):
+    """The digest's "Area visits" line over the per-symbol state files (area_alert.day_counts reads one file)."""
+    from atp_private.trade_engine.bots_common import area_alert as AA
+    one = AA.day_counts
+
+    def counts(path=None, day=None):
+        tot = {"visits": 0, "cards": 0, "no_entry": 0}
+        for s in symbols:
+            for k, v in (one(path=area_path(s), day=day) or {}).items():
+                tot[k] += v
+        return tot if tot["visits"] else {}
+    return counts
+
+
 # --- the end-of-day message (15:45) ----------------------------------------------------------------------------------------------
 def _digest_marker():
     from atp_private.trade_engine import config as C
@@ -219,7 +257,13 @@ def eod_digest_step(now, calendar=None, send=None):
         return False
     symbols = [str(s).upper() for s in ER_symbols()]
     watch, engine = digest_parts(symbols)
-    ok, _text = ED.send_digest(day, send=send, symbols=symbols, watch_fn=watch, engine_fn=engine)
+    from atp_private.trade_engine.bots_common import area_alert as AA
+    one = AA.day_counts
+    AA.day_counts = area_day_counts(symbols)                           # after the engine window: no engine thread writes now
+    try:
+        ok, _text = ED.send_digest(day, send=send, symbols=symbols, watch_fn=watch, engine_fn=engine)
+    finally:
+        AA.day_counts = one
     print(f"srv2 eod digest {day}: {'sent' if ok else 'not sent'}", flush=True)
     return ok
 
@@ -250,7 +294,7 @@ def engine_close(close, symbols, calendar=None):
             # Owner 1 Dec ("bot sending repeated messages"): Trade keeps its once-a-day alert state in data/ next to its code; in ATP
             # that is inside the installed package, where the state cannot be saved, so the day's "Bot chalu" line went out every
             # close. The state lives in the bot's own folder on ATP's data volume, one file per symbol (the symbols run in parallel).
-            ESR.main(["--engine", "decision3", "--symbols", sym], alert_path=alert_path(sym))
+            ESR.main(["--engine", "decision3", "--symbols", sym], alert_path=alert_path(sym), area_fn=area_alert_fn(ESR))
         except Exception as exc:                                        # noqa: BLE001 - one symbol never stops the others
             print(f"srv2 engine {sym}: {type(exc).__name__}: {exc}")
 

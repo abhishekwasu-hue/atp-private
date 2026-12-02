@@ -181,3 +181,51 @@ def test_the_digest_reads_each_symbols_alert_file(tmp_path, monkeypatch):
             _json.dump({"_watch": {"_day": "2030-01-08", f"{sym}|v1|{model}": True}}, f)
     watch, _engine = R.digest_parts(["NIFTY", "BANKNIFTY"])
     assert watch("2030-01-08") == {"NIFTY": ["E1"], "BANKNIFTY": ["E3"]}
+
+
+def test_owner_2_dec_one_area_visit_message_per_visit_its_state_kept_in_the_bots_folder(tmp_path, monkeypatch):
+    """Owner 2 Dec ("Message khuup yetat"): the area-visit state sat next to the installed code, could not be saved, and each
+    open visit went out again as a NEW message at every close. Now one message per visit, silent edits after, one file per
+    symbol in the bot's folder; the digest's visit line reads them all."""
+    from atp_private.trade_engine import config as C
+    from atp_private.trade_engine.bots_common import area_alert as AA
+    monkeypatch.setattr(C, "DATA_DIR", str(tmp_path))
+    sent, edited = [], []
+    monkeypatch.setattr(AA, "on_bar", lambda s, armed, settings=None, path=None, _f=AA.on_bar: _f(
+        s, armed, settings=settings, path=path, now=pd.Timestamp("2030-01-08 14:30"),
+        send=lambda txt: sent.append(txt) or len(sent), edit=lambda mid, txt: edited.append(mid)))
+
+    class _ESR:
+        class ES:
+            ENGINE3_SETTINGS_KEY = "engine"
+    fn = R.area_alert_fn(_ESR, settings_fn=lambda sym: {})
+    visit = {"visit_id": "a1@2030-01-08 09:15", "direction": 1, "lo": 100, "hi": 110, "tf": "1H", "visit_start": "2030-01-08 09:15",
+             "models": {"E1": {"status": "waiting"}}}
+    fn("NIFTY", [visit])
+    fn("NIFTY", [visit])                                                 # the next close: same visit, no new message
+    fn("NIFTY", [{**visit, "models": {"E1": {"status": "passed"}}}])     # a change: an edit, no sound
+    fn("BANKNIFTY", [{**visit, "visit_id": "b1@2030-01-08 10:00"}])
+    assert len(sent) == 2 and edited == [1]
+    assert R.area_path("nifty") == str(tmp_path / "area_visits_NIFTY.json")
+    assert (tmp_path / "area_visits_NIFTY.json").exists() and (tmp_path / "area_visits_BANKNIFTY.json").exists()
+    assert R.area_day_counts(["NIFTY", "BANKNIFTY"])(day="2030-01-08") == {"visits": 2, "cards": 0, "no_entry": 2}
+
+
+def test_the_engine_run_gets_the_area_alert_with_the_bots_folder(tmp_path, monkeypatch):
+    from atp_private.trade_engine import config as C
+    monkeypatch.setattr(C, "DATA_DIR", str(tmp_path))
+    got = []
+
+    class _ER:
+        settings_of = staticmethod(lambda s: {})
+        window_over = staticmethod(lambda close, syms, st: False)
+        due = staticmethod(lambda s, close, a, b: True)
+
+    class _ESR:
+        @staticmethod
+        def main(argv, **kw):
+            got.append(callable(kw.get("area_fn")))
+
+    monkeypatch.setattr(R, "_private", lambda: (_ER, _ESR, None))
+    R.engine_close(pd.Timestamp("2030-01-08 09:55"), ["NIFTY"])
+    assert got == [True]
