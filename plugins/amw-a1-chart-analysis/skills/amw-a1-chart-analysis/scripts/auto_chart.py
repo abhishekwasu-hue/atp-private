@@ -154,6 +154,18 @@ def fit_items(items, times, first):
     return out
 
 
+def _count_view(count):
+    """The engine count in the report: pattern, reading, anchor prices (APPROXIMATE: screenshot pixels), composed legs."""
+    if not count:
+        return None
+    return {"pattern":count["pattern"],"subtype":count.get("subtype"),"forming_reading":count.get("forming_reading"),
+            "anchors":[round(a[1],2) for a in count["anchors"]],"state":(count.get("count_state") or {}).get("state"),
+            "invalidation":(count.get("invalidation") or {}).get("price"),
+            "confirmation":(count.get("confirmation") or {}).get("price"),
+            "composition":[{"leg":c["leg"],"pattern":c["pattern"],"anchors":[round(a[1],2) for a in c["anchors"]]}
+                           for c in count.get("composition") or []],"values":"APPROXIMATE"}
+
+
 def screenshot_integrity(config, digitized, policy=None):
     """Prompt 4, B7: are the latest bars on the screenshot? LATEST_BARS_OFF_SCREEN when the caller saw the chart's
     scroll-to-latest control (`scroll_to_latest_visible`), or when the header / last-price label (`last_price_label`)
@@ -187,6 +199,10 @@ def run(config, destination):
     step = MINUTES[tf]*60
     scale = config.get("scale","linear")
     plot = config["plot"]
+    if config.get("axis_box"):
+        # Prompt 4, E1: the read tick values are snapped to their label text in the axis strip (exact pixel rows).
+        from digitize import refine_axis
+        config = {**config,"price_axis":refine_axis(config["source"],config["axis_box"],config["price_axis"])}
     digitized = digitize(config["source"],plot,config["price_axis"],scale=scale,
                          colours=config.get("colours"),bull=config.get("bull"))
     integrity = screenshot_integrity(config,digitized)
@@ -207,6 +223,26 @@ def run(config, destination):
         # Every plan stays WAIT: a count or setup read without the latest bars is not current (B7).
         setup,setup_result = None,None
         result["status"] = "WAIT"
+    # Prompt 4, E3: every count anchor drawn on the screenshot passes the wick-pixel test, or is drawn unverified.
+    engine = result.get("elliott") or {}
+    if engine.get("primary"):
+        from review import wick_verified
+        by_t = {r["t"]:c for r,c in zip(rows,candles)}
+        with Image.open(config["source"]) as img:
+            pixels = img.convert("RGB")
+            failed = []
+            for key in ("primary","alternate"):
+                for a in (engine.get(key) or {}).get("anchors",[]):
+                    c = by_t.get(a[0])
+                    if c is None:
+                        continue
+                    side = "high" if abs(a[1]-c["high"]) <= abs(a[1]-c["low"]) else "low"
+                    y = c["pixels"][side]
+                    xs = range(c["x_range"][0],c["x_range"][1]+1)
+                    if not any(wick_verified(pixels,x,y,side,[tuple(v) for v in digitized["colours"]],plot,
+                                             tolerance=70) for x in xs):
+                        failed.append(a[0])
+        engine["unverified_anchors"] = failed
     wave_levels = [dict(level,hypothesis=h) for h,key in (("PRIMARY","primary"),("ALTERNATE","alternate"))
                    for level in projections(result.get(key),tf,observed=closed_bars(rows,cutoff))]
     pixel,price = price_mapping(config["price_axis"],scale)
@@ -221,8 +257,9 @@ def run(config, destination):
     items = build_items(result,setup_result,tf,times=times,price_lo=price_lo,price_hi=price_hi,
                         right_t=right_t,wave_levels=wave_levels,bars=closed_bars(rows,cutoff),
                         status=a1_status(setup_result or result,off_screen=integrity["status"]!="OK"))
+    on_pane = [a for a in config["price_axis"] if plot[1] <= a[1] <= plot[3]]
     spec = {"plot":[plot[0],plot[1],max(plot[2],right_x),plot[3]],"time_axis":time_axis,
-            "price_axis":config["price_axis"],"scale":scale,"omit_crowded_labels":True,"legend":"concepts",
+            "price_axis":on_pane if len(on_pane) >= 3 else config["price_axis"],"scale":scale,"omit_crowded_labels":True,"legend":"concepts",
             "reserve_last_bars":3,"right_t":right_t}
     prefix = config.get("file_prefix","Chart")
     files,drawn = {},{}
@@ -242,6 +279,9 @@ def run(config, destination):
               "bias":result["bias"],"status":(setup_result or result)["status"],"integrity":integrity,
               "status_reason":"latest bars off-screen" if integrity["status"]!="OK" else None,
               "relabels":[{k:e[k] for k in ("old","new","trigger")} for e in (result.get("elliott") or {}).get("relabels",[])],
+              "unverified_anchors":(result.get("elliott") or {}).get("unverified_anchors",[]),
+              "engine_primary":_count_view((result.get("elliott") or {}).get("primary")),
+              "engine_alternate":_count_view((result.get("elliott") or {}).get("alternate")),
               "zones":[{"side":_name(r["zone"]["side"]),"low":r["zone"]["low"],"high":r["zone"]["high"],
                         "state":r["state"],"springs":r.get("springs",[]),"pattern":r["zone"]["pattern"]} for r in rows_z],
               "primary":(result.get("primary") or {}).get("pattern"),"alternate":(result.get("alternate") or {}).get("pattern"),

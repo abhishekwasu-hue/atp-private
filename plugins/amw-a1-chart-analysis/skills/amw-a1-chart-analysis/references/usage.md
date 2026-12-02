@@ -106,6 +106,21 @@ Unset tolerances stay unset (no silent defaults); open items and their defaults 
   grey, the alternate only when it passes the rules, a status panel (PRIMARY / ALTERNATE / rejected / STALE / RELABEL /
   STATUS / RSI divergence) in the emptier left corner; labels keep clear of the last three bars and the price axis.
 
+### Screenshot mode runs the full engine (v0.10.0, prompt 4 Part E)
+
+- E1 candles (`scripts/digitize.py`): the price axis from at least three read tick labels (`axis_box` snaps each read
+  value to its label's pixel row, `refine_axis`; `overlay.price_mapping` checks the residuals, linear or log); green /
+  red candle colours preferred over annotation colours; every candle column's high / low and body; touching columns
+  split into one bar each; horizontal price lines, dashed lines (a row where thin ink spans a quarter of the pane),
+  label boxes (with their text) and body-less strokes dropped. Bars are ordered by x (no clock time); every value is
+  APPROXIMATE.
+- E2: `auto_chart.run` feeds that series to `analyze` and the Elliott engine exactly as in OHLC mode (pivots at three
+  degrees, composition, rules, guides, clusters, gaps, post-anchor scan, relabel); the report carries
+  `engine_primary` / `engine_alternate` (anchors, composed legs, state, invalidation, confirmation).
+- E3: every drawn anchor passes the wick-pixel test (`review.wick_verified`) or is labelled "(unverified)".
+- E4: the chart draws the primary degree, the next lower degree inside each composed leg (a-b-c / w-x-y / (i)-(v)) and
+  the one below it (a'-b'-c' / 1-5); a single leg whose inner swings are not readable is marked "unverified".
+
 Tests: `python -m unittest discover -s tests -v` (CI runs the same command). Engine tests:
 `tests/test_ew_m1_m2.py`, `test_ew_m3_m6.py`, `test_ew_m4_m5.py`, `test_ew_m7_m10.py`, `test_ew_prompt4.py` (answer keys, review
 probes, mirrored bull / bear cases, replay at a cutoff).

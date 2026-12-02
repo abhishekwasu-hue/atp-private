@@ -233,3 +233,65 @@ class Coverage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PartE(unittest.TestCase):
+    """Part E: screenshot mode runs the full engine on extracted candles (E1-E4). Parity: a clean K-A screenshot with a
+    dashed price line and a label box gives the same primary count as OHLC mode, within the pixel resolution."""
+
+    @classmethod
+    def setUpClass(cls):
+        import tempfile
+        from types import SimpleNamespace
+        from PIL import Image, ImageDraw
+        from ohlc_pipeline import candle_chart
+        cls.tmp = Path(tempfile.mkdtemp())
+        rows = ka_bars()
+        src = cls.tmp / "ka_screen.png"
+        cls.spec = candle_chart([SimpleNamespace(**r) for r in rows], src, "K-A screenshot")
+        with Image.open(src) as im:
+            im = im.convert("RGB")
+            d = ImageDraw.Draw(im)
+            x0, y0, x1, y1 = cls.spec["plot"]
+            y = (y0 + y1) // 2
+            for x in range(x0, x1, 14):                                    # a dashed "live price" line, bull colour
+                d.rectangle((x, y, x + 7, y + 4), fill=(45, 212, 160))
+            d.rectangle((x0 + 330, y0 + 4, x0 + 520, y0 + 26), outline=(251, 113, 133), width=2)   # a red label box
+            d.text((x0 + 338, y0 + 8), "Invalidation", fill=(251, 113, 133))
+            im.save(src)
+        cls.src = src
+        cls.ohlc = ew_engine.run(rows, {})
+
+    def test_refine_axis_finds_the_tick_text(self):
+        from digitize import refine_axis
+        x0, y0, x1, y1 = self.spec["plot"]
+        ticks = refine_axis(self.src, [x1 + 8, y0 - 10, x1 + 100, y1 + 10],
+                            [(p, y + 4) for p, y in self.spec["price_axis"]])
+        for (p, y), (q, z) in zip(sorted(self.spec["price_axis"]), ticks):
+            self.assertEqual(p, q)
+            self.assertLessEqual(abs(y - z), 4)
+
+    def test_full_engine_on_the_screenshot_matches_ohlc_mode(self):
+        from auto_chart import run
+        out = self.tmp / "out"
+        cfg = {"source": str(self.src), "instrument": "K-A", "timeframe": "30m", "plot": self.spec["plot"],
+               "price_axis": sorted(self.spec["price_axis"]), "last_candle_closed": True}
+        report = run(cfg, out)
+        tol = 3 * report["price_resolution"]
+        got = report["engine_primary"]
+        want = [a[1] for a in self.ohlc["primary"]["anchors"]]
+        self.assertEqual(got["pattern"], self.ohlc["primary"]["pattern"])
+        self.assertEqual(len(got["anchors"]), len(want))
+        for a, b in zip(got["anchors"], want):
+            self.assertLessEqual(abs(a - b), tol)
+        self.assertEqual([c["pattern"] for c in got["composition"]], ["zigzag"])
+        self.assertEqual(got["values"], "APPROXIMATE")
+        self.assertEqual(report["integrity"]["status"], "OK")
+        self.assertTrue((out / "Chart_Waves.png").exists())
+
+    def test_degree_labels(self):
+        from ew_overlay import degree_labels
+        self.assertEqual(degree_labels("zigzag", 1)[:3], ["a", "b", "c"])
+        self.assertEqual(degree_labels("flat", 2)[:3], ["a'", "b'", "c'"])
+        self.assertEqual(degree_labels("impulse", 1)[0], "(i)")
+        self.assertEqual(degree_labels("impulse", 2)[4], "5")

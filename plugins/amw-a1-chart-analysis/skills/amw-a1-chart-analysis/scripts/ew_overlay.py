@@ -129,6 +129,15 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
     return lines
 
 
+def degree_labels(pattern: str, depth: int) -> list[str]:
+    """Lower-degree labels: one degree below the primary a-b-c(-d-e) / w-x-y / (i)-(v); two below a'-b'-c' / 1-5."""
+    motive = pattern in ("impulse", "leading", "ending")
+    if motive:
+        return ["(i)", "(ii)", "(iii)", "(iv)", "(v)"] if depth <= 1 else ["1", "2", "3", "4", "5"]
+    base = "wxyxz" if str(pattern).startswith(("double_", "triple_")) else "abcde"
+    return [ch if depth <= 1 else ch + "'" for ch in base]
+
+
 def a1_status(result: dict | None, *, off_screen: bool = False) -> dict:
     """The A1 status for the panel: its status word and the gates still pending (zone visit, closed break, retest)."""
     result = result or {}
@@ -158,6 +167,19 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
         if points and all(t in seen and price_lo <= p <= price_hi for t, p in points):
             out.append({"layer": layer, "points": [tuple(x) for x in points], **attrs})
 
+    unverified = set(engine.get("unverified_anchors") or [])
+
+    def draw_leg(leg: dict, depth: int) -> None:
+        """E4: the next lower degree inside a composed leg (a-b-c / (i)-(v)), and one more below it (a'-b'-c' / 1-5)."""
+        run = [(t, p) for t, p, *_ in leg["anchors"]]
+        add("Elliott Wave", run, shape="line", style="Subwave", thin=True)
+        names = degree_labels(leg["pattern"], depth)
+        for k, (t, p) in enumerate(run[1:-1]):
+            if k < len(names):
+                add("Elliott Wave", [(t, p)], label=names[k], style="Subwave", small=True)
+        for sub in leg.get("composition") or []:
+            draw_leg(sub, depth + 1)
+
     for st in engine.get("stale", [])[-2:]:
         pts = [(t, p) for t, p, *_ in st["anchors"]]
         add("Elliott Wave", pts, shape="line", style="Stale", thin=True, projected=True)
@@ -178,14 +200,27 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
         tag = "alt " if alt else ""
         for k, (label, anchor) in enumerate(zip(names, anchors[1:]), start=1):
             mark = "?" if forming and k == len(anchors) - 1 else ""
-            add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}", provisional=bool(mark), style=style)
+            check = " (unverified)" if anchor[0] in unverified else ""
+            add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}{check}",
+                provisional=bool(mark or check), style=style)
         add(layer, [anchors[0]], label=f"{tag}(0) {_px(anchors[0][1])} {count_name(count)}", style=style)
         if not alt:
             for leg in count.get("composition") or []:
-                run = [(t, p) for t, p, *_ in leg["anchors"]]
-                add("Elliott Wave", run, shape="line", style="Subwave", thin=True)
-                for t, p, lab in leg.get("labels", []):
-                    add("Elliott Wave", [(t, p)], label=f"({lab})", style="Subwave", small=True)
+                draw_leg(leg, 1)
+            # E4: a single leg whose inner swings are not readable is marked "unverified" (small, at its middle bar).
+            subs = count.get("subdivisions")
+            if isinstance(subs, list):
+                times = sorted(seen)
+                for k, ev in enumerate(subs):
+                    if isinstance(ev, dict) or k + 1 >= len(anchors):
+                        continue
+                    mid = [t for t in times if anchors[k][0] < t < anchors[k + 1][0]]
+                    if mid:
+                        t = mid[len(mid) // 2]
+                        price = anchors[k][1] + (anchors[k + 1][1] - anchors[k][1]) * (
+                            (t - anchors[k][0]) / max(1, anchors[k + 1][0] - anchors[k][0]))
+                        add("Elliott Wave", [(t, price)], label="unverified", style="Stale", small=True,
+                            provisional=True)
         inv = count.get("invalidation")
         if inv:
             add(layer, [(anchors[-1][0], inv["price"]), (right, inv["price"])], shape="line", projected=True,

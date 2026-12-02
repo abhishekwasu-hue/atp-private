@@ -14,6 +14,10 @@
   pivots; screenshot "latest bars off-screen" keeps every plan WAIT.
 - Part C: chart layout (solid primary with prices, dashed forming leg "?", thin sub-waves, invalidation and
   confirmation lines, "conditional" projections, grey stale counts, status panel, labels clear of the last bars).
+- Part E: screenshot mode runs the full engine on extracted candles: axis snapped from read ticks, green / red candles
+  preferred, price lines / dashed lines / label boxes / body-less strokes dropped, touching candles split, values
+  APPROXIMATE; the engine as in OHLC mode; drawn anchors wick-checked ("unverified" otherwise); lower degrees drawn
+  (a-b-c / (i)-(v), a'-b'-c' / 1-5). K-E waits for the clean source screenshot (OPEN_QUESTIONS Q21).
 - Part D: `tests/test_ew_prompt4.py` (K-A NIFTY pivots, K-B forms by position both directions, K-C relabel and
   hysteresis, K-D replay). OPEN_QUESTIONS Q16-Q20.
 
