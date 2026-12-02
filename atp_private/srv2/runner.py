@@ -39,6 +39,7 @@ BOT_AT_SECOND = 30                                                        # `sle
 MONITOR_WINDOW = ("09:15", "16:29")
 ENGINE_WINDOW = ("08:30", "15:29")                                        # resident spawns */5 3-9 UTC (it exits after its store window)
 
+DIGEST_WINDOW = ("15:45", "16:29")                                       # Trade's eod_digest cron line: 15:45 IST, Mon-Fri
 _state = {"bot_minute": None, "monitor_last": None, "engine": {}}
 _install_lock = threading.Lock()
 _installed = False
@@ -153,6 +154,86 @@ def alert_path(symbol):
     """The engine's alert state (Trade: data/engine_signal_alerts.json next to its code) in the bot's state folder, one per symbol."""
     from atp_private.trade_engine import config as C
     return os.path.join(C.DATA_DIR, f"engine_signal_alerts_{str(symbol).upper()}.json")
+
+
+# --- the end-of-day message (15:45) ----------------------------------------------------------------------------------------------
+def _digest_marker():
+    from atp_private.trade_engine import config as C
+    return os.path.join(C.DATA_DIR, "eod_digest_sent.json")
+
+
+def _digest_day_done(day):
+    try:
+        with open(_digest_marker(), encoding="utf-8") as f:
+            return json.load(f).get("day") == day
+    except (OSError, ValueError):
+        return False
+
+
+def digest_parts(symbols):
+    """The digest's WATCH and engine parts over the per-symbol alert state files (alert_path: the runner keeps one per symbol)."""
+    from atp_private.trade_engine import eod_digest as ED
+
+    def watch(day):
+        out = {}
+        for s in symbols:
+            for sym, models in (ED.watch_part(day, state_path=alert_path(s)) or {}).items():
+                out.setdefault(sym, []).extend(models)
+        return out
+
+    def engine(day, syms):
+        ok, words = True, []
+        for s in syms:
+            one_ok, why = ED.engine_part(day, [s], state_path=alert_path(s))
+            if not one_ok:
+                ok = False
+                words.append(why)
+        return ok, "; ".join(w for w in words if w)
+    return watch, engine
+
+
+def eod_digest_step(now, calendar=None, send=None):
+    """Owner 2 Dec ("market band jhalyavar sudhha analysis yet hote ... purnatah band"): Trade's ONE end-of-day message
+    (eod_digest.send_digest, its 15:45 cron line) once per trading day, AS IS; the WATCH / engine parts read the runner's per-symbol
+    alert state. One attempt a day (a marker in the bot's folder keeps a restart or a second worker from sending it twice).
+    True when it was sent."""
+    _private()
+    from atp_private.adapters import trade_config
+    from atp_private.trade_engine import eod_digest as ED
+    day = str(pd.Timestamp(now).date())
+    if _digest_day_done(day):
+        return False
+    if calendar is None:                                                # no ATP calendar handed in: Mon-Fri (holidays unknown)
+        trading = pd.Timestamp(now).weekday() < 5
+    else:
+        with trade_config.use_calendar(calendar):
+            trading = trade_config.is_trading_day(pd.Timestamp(now).to_pydatetime())
+    try:
+        os.makedirs(os.path.dirname(_digest_marker()), exist_ok=True)
+        with open(_digest_marker(), "w", encoding="utf-8") as f:
+            json.dump({"day": day, "trading_day": bool(trading)}, f)
+    except OSError as exc:
+        print(f"srv2 eod digest: marker not written ({exc}) - not sent, so it is never sent twice")
+        return False
+    if not trading:
+        return False
+    symbols = [str(s).upper() for s in ER_symbols()]
+    watch, engine = digest_parts(symbols)
+    ok, _text = ED.send_digest(day, send=send, symbols=symbols, watch_fn=watch, engine_fn=engine)
+    print(f"srv2 eod digest {day}: {'sent' if ok else 'not sent'}", flush=True)
+    return ok
+
+
+def ER_symbols():
+    """The symbols the digest covers: the bot's own signal symbols (Trade: cloud_db.get_signal_symbols), else the runner's."""
+    try:
+        from atp_private.trade_engine import cloud_db
+        got = cloud_db.get_signal_symbols()
+        if got:
+            return list(got)
+    except Exception as exc:                                            # noqa: BLE001
+        print(f"srv2 eod digest: signal symbols not read ({type(exc).__name__}) - the runner's symbols are used")
+    return list(SYMBOLS)
 
 
 # --- the engine (each 5M close) ---------------------------------------------------------------------------------------------------------
@@ -373,8 +454,14 @@ def tick(now=None, calendar=None, run=None):
     by the copied code (notify_error) and the others still run. `run` (tests) replaces the three parts."""
     from atp_private.adapters.trade_config import get_ist_now
     now = pd.Timestamp(now or get_ist_now()).floor("s")
-    run = run or {"engine": engine_due, "bot": bot_cycle, "exits": exit_cycle}
+    run = run or {"engine": engine_due, "bot": bot_cycle, "exits": exit_cycle, "digest": eod_digest_step}
     ran = []
+    if _within(now, DIGEST_WINDOW) and run.get("digest"):
+        try:
+            if run["digest"](now, calendar):
+                ran.append("digest")
+        except Exception as exc:                                        # noqa: BLE001
+            print(f"srv2 eod digest tick: {type(exc).__name__}: {exc}")
     if _within(now, ENGINE_WINDOW):
         try:
             if run["engine"](now, calendar):

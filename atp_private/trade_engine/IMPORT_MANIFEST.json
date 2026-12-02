@@ -392,6 +392,16 @@
     "paper/today_view.py"
    ],
    "tests": []
+  },
+  "srv2_eod_digest": {
+   "note": "owner 2 Dec ('market band jhalyavar sudhha analysis yet hote ... purnatah band'): Trade's ONE end-of-day message (eod_digest.py, 15:45 IST: P&L, signals, area visits, WATCH, engine, charts link) and the modules it reads, copied from the same commit with the same import rewrite; atp_private.srv2.runner sends it once per trading day",
+   "modules": [
+    "eod_digest.py",
+    "eod_trade_summary.py",
+    "pnl_reports.py",
+    "bots_common/area_alert.py"
+   ],
+   "tests": []
   }
  }
 }

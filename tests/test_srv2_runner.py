@@ -146,3 +146,38 @@ def test_the_days_alive_line_goes_once_its_state_is_kept_in_the_bots_folder(tmp_
     R.engine_close(pd.Timestamp("2030-01-08 09:55"), ["NIFTY", "BANKNIFTY"])
     assert sorted(calls) == [("BANKNIFTY", str(tmp_path / "engine_signal_alerts_BANKNIFTY.json")),
                              ("NIFTY", str(tmp_path / "engine_signal_alerts_NIFTY.json"))]
+
+
+def test_owner_2_dec_the_end_of_day_message_goes_once_per_trading_day(tmp_path, monkeypatch):
+    """Trade's eod_digest (its 15:45 cron line) from the runner: once on a trading day inside DIGEST_WINDOW, AS IS, with the
+    WATCH / engine parts read from the runner's per-symbol alert files; never twice (a marker in the bot's folder); never on a
+    weekend."""
+    from atp_private.trade_engine import config as C
+    from atp_private.trade_engine import eod_digest as ED
+    monkeypatch.setattr(C, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(R, "_private", lambda: None)
+    monkeypatch.setattr(R, "ER_symbols", lambda: ["NIFTY", "BANKNIFTY"])
+    sent = []
+
+    def send_digest(day, send=None, **kw):
+        sent.append((day, kw["symbols"], sorted(kw)))
+        return True, "text"
+    monkeypatch.setattr(ED, "send_digest", send_digest)
+    assert R.tick(t("2030-01-08 15:44:00"), run={"engine": lambda *a: False, "bot": lambda: None, "exits": lambda: None,
+                                                  "digest": R.eod_digest_step}) == ["exits"]                  # not yet
+    assert R.eod_digest_step(t("2030-01-08 15:46:00")) is True
+    assert R.eod_digest_step(t("2030-01-08 16:10:00")) is False                                        # once a day
+    assert sent == [("2030-01-08", ["NIFTY", "BANKNIFTY"], ["engine_fn", "symbols", "watch_fn"])]
+    assert R.eod_digest_step(t("2030-01-12 15:46:00")) is False and len(sent) == 1                     # a Saturday
+
+
+def test_the_digest_reads_each_symbols_alert_file(tmp_path, monkeypatch):
+    import json as _json
+
+    from atp_private.trade_engine import config as C
+    monkeypatch.setattr(C, "DATA_DIR", str(tmp_path))
+    for sym, model in (("NIFTY", "E1"), ("BANKNIFTY", "E3")):
+        with open(R.alert_path(sym), "w", encoding="utf-8") as f:
+            _json.dump({"_watch": {"_day": "2030-01-08", f"{sym}|v1|{model}": True}}, f)
+    watch, _engine = R.digest_parts(["NIFTY", "BANKNIFTY"])
+    assert watch("2030-01-08") == {"NIFTY": ["E1"], "BANKNIFTY": ["E3"]}
