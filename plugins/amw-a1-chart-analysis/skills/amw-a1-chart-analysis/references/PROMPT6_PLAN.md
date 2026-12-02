@@ -13,7 +13,7 @@ Spec: trade-data handover/amw_ew/AMW_EW_PROMPT6_full_engine.md. Base: v0.10.1 (p
 
 ## Slices
 1. Book rule IDs on every FAIL, EQUAL-AT-LIMIT band (N2, K-K), likelihood weight % / why / calibration (N4, K-N). DONE.
-2. Reading matrix: every form x partition x position per span (H1, H2, H5), rule IDs per row; K-F, K-H.
+2. Reading matrix: every form x partition x position per span, ends included (H1, H2, H5, R1 character + depth), rule IDs per row; K-F, K-H. DONE.
 3. Multiple readings (G1-G3), the cross-check loop (Q1-Q2), origin check (N5); K-I, K-J.
 4. Live state (I1-I3), scenarios (R1-R2), plans at two degrees (J2-J3), comparison (S1-S2); K-G, K-L, K-M.
 5. Self-verification table (K1-K2), Marathi tables and chart (L1-L2); reference charts to trade-data.

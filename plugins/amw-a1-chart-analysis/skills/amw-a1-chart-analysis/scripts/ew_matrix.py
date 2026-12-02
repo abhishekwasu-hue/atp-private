@@ -1,0 +1,196 @@
+"""Prompt 6 H1 / H2 / H5 / R1: the READING MATRIX of one span that can be a correction.
+
+For the alternating pivots swings[i..j] read as ONE correction in `position` (2, 4, B, X, ...), every book form is tried
+on every valid partition of the span's legs into its legs (parts of 1, 3 or 5 legs; a part longer than one leg must
+itself read, one degree lower, in the form its role allows - ew_compose, up to Policy.max_compose_depth):
+  zigzag, flat, double / triple zigzag, double / triple three (3 or 5 components), triangle (5 legs).
+Every row is judged by M3 (ew_rules) and kept - FAIL rows too, with the book rule IDs that failed - so the report can
+say which form fails which rule and which passes instead (N1). Rows that pass every rule get a likelihood weight %
+(ew_likelihood) over the span. Each row also states its character (R1): SHARP (zigzag family) or SIDEWAYS (flat,
+triangle, combination), its depth (retracement of the prior motive wave when given), its invalidation and confirmation.
+Closed pivots only; nothing here looks past swings[j].
+"""
+from __future__ import annotations
+
+from typing import Sequence
+
+from ew_compose import CORR, FORMS, LEG_ROLES, MOT, Composer, _odd_parts
+from ew_counts import score_guides
+from ew_likelihood import assign
+from ew_rules import rule_id, validate_count
+from ew_types import EQUAL_AT_LIMIT, FAIL, PASS, Pivot, Policy, direction, new_count
+
+FORM_LEGS = {"zigzag": 3, "flat": 3, "double_zigzag": 3, "double_three": 3,
+             "triangle": 5, "triple_zigzag": 5, "triple_three": 5}
+CHARACTER = {"zigzag": "SHARP", "double_zigzag": "SHARP", "triple_zigzag": "SHARP",
+             "flat": "SIDEWAYS", "triangle": "SIDEWAYS", "double_three": "SIDEWAYS", "triple_three": "SIDEWAYS"}
+# The leg rule each form's subdivision check is reported under when a composed leg cannot be read in its role.
+LEG_RULE = {"zigzag": "Z-R1", "flat": "F-R1", "triangle": "T-legs", "double_zigzag": "ZZ-R1", "triple_zigzag": "ZZ-R1",
+            "double_three": "C-R1", "triple_three": "C-R1"}
+
+
+def _row_base(name: str, position: str, parts: tuple, anchors: list) -> dict:
+    return {"form": name, "position": position, "parts": parts, "legs": [a[1] for a in anchors],
+            "anchors": anchors, "character": CHARACTER[name]}
+
+
+def judge_row(comp: Composer, i: int, parts: tuple, name: str, position: str, depth: int) -> dict:
+    """One matrix row: `name` over consecutive parts from swings[i], in `position`."""
+    idx = [i]
+    for p in parts:
+        idx.append(idx[-1] + p)
+    anchors = [comp.anchor(x) for x in idx]
+    row = _row_base(name, position, parts, anchors)
+    try:
+        d = direction(anchors[0][1], anchors[1][1])
+    except ValueError:
+        return {**row, "status": FAIL, "failed_ids": ["flat leg"], "at_limit": []}
+    roles = LEG_ROLES[name]
+    subs: list = []
+    leg_fails: list[str] = []
+    for k, p in enumerate(parts):
+        if p == 1:
+            subs.append(None)
+            continue
+        role, pos = roles[k]
+        sub = comp.reading(idx[k], idx[k + 1], role, pos, depth)
+        if sub is None:                                   # the leg cannot be read in its role: the leg rule fails
+            want = "five (motive)" if role == MOT else "three (corrective)"
+            leg_fails.append(f"{LEG_RULE[name]} (leg {k + 1}: {p} legs, not {want})")
+        subs.append(sub)
+    count = new_count(name, d, anchors, degree="middle")
+    count["position"] = position
+    count["subdivisions"] = [({"leg": k + 1, "family": s["family"], "waves": 5 if s["family"] == MOT else 3,
+                               "pattern": s["pattern"], "status": s["status"], "anchors": s["anchors"]} if s else "UNVERIFIED")
+                             for k, s in enumerate(subs)]
+    forms = [s["pattern"] if s else None for s in subs]
+    children = subs if all(subs) and name.startswith(("double_", "triple_")) else None
+    judged = validate_count(count, comp.policy, complete=True, forms=forms, children=children)
+    allowed = FORMS.get(position, {}).get(FORM_LEGS[name])
+    failed = list(judged.get("failed_ids") or []) + leg_fails
+    if allowed is not None and name not in allowed and name != "triangle":
+        failed.append(f"position {position}")            # the form is never this wave (A1); a triangle reports T-R1
+    status = FAIL if failed else judged["status"]
+    guides = dict(judged.get("guides", {}))
+    for k, sub in enumerate(subs):                        # a composed leg's own guides are this reading's evidence too
+        for g, v in ((sub or {}).get("guides") or {}).items():
+            guides[f"leg{k + 1}.{g}"] = v
+    score, detail = score_guides(guides)
+    return {**row, "status": status, "failed_ids": failed, "at_limit": judged.get("at_limit", []),
+            "rules": judged["rules"], "guides": guides, "subtype": judged.get("subtype"),
+            "score": score, "score_detail": detail, "composition": [s for s in subs if s],
+            "invalidation": judged.get("invalidation"), "pattern": name}
+
+
+def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, policy: Policy | None = None, *,
+                      prior: tuple[float, float] | None = None, forms: Sequence[str] | None = None) -> dict:
+    """Every form x partition of swings[i..j] as one correction in `position`.
+
+    prior: (start, end) prices of the motive wave this correction retraces (depth); forms: restrict the forms tried.
+    Returns {"rows": [...], "passing": [...] (weight-ranked), "rejected": n, "primary", "alternate"}."""
+    policy = policy or Policy()
+    comp = Composer(swings, policy)
+    legs = j - i
+    rows = []
+    for name in forms or FORM_LEGS:
+        k = FORM_LEGS[name]
+        if legs < k:
+            continue
+        for parts in _odd_parts(legs, k, legs):
+            if any(p > 1 for p in parts) and policy.max_compose_depth < 1:
+                continue
+            rows.append(judge_row(comp, i, parts, name, position, policy.max_compose_depth))
+    passing = [r for r in rows if r["status"] != FAIL]
+    assign(passing, policy)
+    for r in rows:
+        r["result"] = "FAIL" if r["status"] == FAIL else EQUAL_AT_LIMIT if r.get("at_limit") else r["status"]
+        r["depth"] = _depth(r, prior)
+    passing.sort(key=lambda r: (-r["weight"], -r.get("score", 0.0), sum(p > 1 for p in r["parts"]) * -1))
+    return {"rows": rows, "passing": passing, "rejected": len(rows) - len(passing),
+            "primary": passing[0] if passing else None, "alternate": passing[1] if len(passing) > 1 else None}
+
+
+def _depth(row: dict, prior: tuple[float, float] | None) -> float | None:
+    """How deep the correction retraced the prior motive wave (its extreme against the wave's length)."""
+    if not prior or prior[1] == prior[0]:
+        return None
+    d = 1 if prior[1] > prior[0] else -1
+    extreme = min(row["legs"]) if d > 0 else max(row["legs"])
+    return round(d * (prior[1] - extreme) / abs(prior[1] - prior[0]), 3)
+
+
+def label_test(swings: Sequence[Pivot], i: int, j: int, form: str, position: str, policy: Policy | None = None,
+               parts: tuple | None = None) -> dict:
+    """N1: labels supplied with the input are a hypothesis - judge that form (on single-leg parts unless `parts`) and
+    return its result, the rule IDs that fail and the best structure that passes instead."""
+    policy = policy or Policy()
+    comp = Composer(swings, policy)
+    parts = parts or tuple([1] * FORM_LEGS[form])
+    tested = judge_row(comp, i, parts, form, position, policy.max_compose_depth)
+    if sum(parts) != j - i:
+        tested = {**tested, "status": FAIL, "failed_ids": [*tested.get("failed_ids", []), "span"]}
+    best = correction_matrix(swings, i, j, position, policy)["primary"]
+    return {"hypothesis": form, "result": "FAIL" if tested["status"] == FAIL else tested["status"],
+            "failed_ids": tested.get("failed_ids", []), "instead": best}
+
+
+PASS_LIKE = (PASS, EQUAL_AT_LIMIT)
+__all__ = ["correction_matrix", "label_test", "judge_row", "CHARACTER", "FORM_LEGS", "CORR", "MOT", "rule_id"]
+
+
+def span_readings(swings: Sequence[Pivot], i: int, j: int, position: str, policy: Policy | None = None, *,
+                  prior: tuple[float, float] | None = None) -> dict:
+    """The correction starting at swings[i] may end at any later pivot of its own direction; the pivots after its end
+    are then the forming next motive wave (i, ii, ...), judged by the impulse rules (an EQUAL-AT-LIMIT there lowers the
+    reading's weight). Every (end, form, partition) reading that passes is weighted over the whole span.
+    Returns {"readings": [...] weight-ranked, "rows": all matrix rows, "primary", "alternate", "levels"}."""
+    from ew_rules import evaluate
+    policy = policy or Policy()
+    readings, rows = [], []
+    for end in range(i + 3, j + 1, 2):
+        m = correction_matrix(swings, i, end, position, policy, prior=prior)
+        rows.extend(m["rows"])
+        tail = [s.price for s in swings[end:j + 1]]
+        forming = evaluate("impulse", tail, complete=False, policy=policy) if len(tail) >= 2 else None
+        if forming is not None and forming["status"] == FAIL:
+            continue                                     # the remainder cannot start the next motive wave
+        for r in m["passing"]:
+            reading = dict(r, end=end, forming=None)
+            if forming is not None:
+                reading["forming"] = {"labels": ["i", "ii", "iii", "iv", "v"][:len(tail) - 1], "prices": tail,
+                                      "status": forming["status"], "at_limit": forming.get("at_limit", [])}
+                reading["at_limit"] = list(r.get("at_limit", [])) + [f"next wave {x}" for x in forming.get("at_limit", [])]
+            readings.append(reading)
+    for r in readings:
+        r["span"] = (i, j)
+    assign(readings, policy, group=lambda r: r["span"])          # one share over the whole span, every end
+    for r in readings:
+        r["anchors_span"] = (swings[i].t, swings[j].t)
+    readings.sort(key=lambda r: (-r["weight"], -r.get("score", 0.0)))
+    primary = readings[0] if readings else None
+    return {"readings": readings, "rows": rows, "primary": primary,
+            "alternate": next((r for r in readings[1:] if r["end"] != (primary or {}).get("end")), None)
+            or (readings[1] if len(readings) > 1 else None),
+            "levels": _levels(swings, i, primary, prior)}
+
+
+def _levels(swings: Sequence[Pivot], i: int, primary: dict | None, prior: tuple[float, float] | None) -> dict:
+    """The primary's levels: the rule level of the larger wave (the prior motive's start: wave 2 never beyond it),
+    'correction complete' void beyond its extreme, and the confirmation beyond its last counter-leg end and its
+    counter extreme."""
+    if not primary:
+        return {}
+    legs = primary["legs"]
+    d = 1 if legs[1] > legs[0] else -1                    # the correction's direction
+    extreme = min(legs) if d < 0 else max(legs)
+    end = primary.get("end", i + len(legs) - 1)
+    counter = [p for k, p in enumerate(s.price for s in swings[i:end + 1]) if k % 2 == 0 and k > 0]   # B / X ends
+    last = counter[-1] if counter else None
+    far = (min(counter) if d > 0 else max(counter)) if counter else None
+    return {"rule_level": prior[0] if prior else None, "void_beyond": extreme,
+            "confirm_beyond": [x for x in dict.fromkeys([last, far]) if x is not None]}
+
+
+def structures_rule(n_structures: int) -> list[str]:
+    """C-R1 / ZZ-R1: a combination has at most three structures (W-X-Y-X-Z); more is not a combination."""
+    return ["C-R1"] if n_structures > 3 else []

@@ -62,13 +62,13 @@ def why_text(why: dict) -> str:
     return "; ".join(parts) or "no guide evaluated"
 
 
-def assign(counts: list[dict], policy: Policy, weights: dict | None = None) -> list[dict]:
-    """Sets count["weight_raw"], count["weight"] (% within its span), count["why"] on every count (in place)."""
+def assign(counts: list[dict], policy: Policy, weights: dict | None = None, group=None) -> list[dict]:
+    """Sets count["weight_raw"], count["weight"] (% within its span, or within `group(count)`), count["why"] (in place)."""
     groups: dict[tuple, list[dict]] = {}
     for c in counts:
         c["weight_raw"], c["why"] = raw_weight(c, policy, weights)
         c["why_text"] = why_text(c["why"])
-        groups.setdefault(span(c), []).append(c)
+        groups.setdefault((group or span)(c), []).append(c)
     for members in groups.values():
         total = sum(c["weight_raw"] for c in members)
         for c in members:

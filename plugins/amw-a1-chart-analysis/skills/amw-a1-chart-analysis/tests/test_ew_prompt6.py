@@ -84,3 +84,93 @@ class KN(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- slice 2: the reading matrix (H1 / H2 / H5), K-F and K-H --------------------------------------------------------
+from ew_matrix import correction_matrix, label_test, span_readings  # noqa: E402
+from ew_types import HIGH, LOW, Pivot  # noqa: E402
+
+
+def _swings(prices, first=HIGH):
+    other = LOW if first == HIGH else HIGH
+    return [Pivot(idx=k, t=k * 10, known=k * 10, price=float(p), kind=first if k % 2 == 0 else other, degree="middle")
+            for k, p in enumerate(prices)]
+
+
+def _mirror(prices):
+    return [200000 - p for p in prices]
+
+
+class KF(unittest.TestCase):
+    """K-F: wave 2 after wave 1 53620 -> 54971; pivots 54580, 55063, 54580, 55040, 54580."""
+    P = [54971, 54580, 55063, 54580, 55040, 54580]
+
+    def test_supplied_labels_are_hypotheses(self):
+        sw = _swings(self.P)
+        self.assertIn("T-R1", label_test(sw, 0, 5, "triangle", "2")["failed_ids"])          # A-B-C-D-E as a triangle
+        flat = label_test(sw, 0, 5, "flat", "2", parts=(1, 1, 3))                           # one flat to the last 54580
+        self.assertTrue(any(x.startswith("F-R1") for x in flat["failed_ids"]))              # its C has three legs
+        self.assertIn("Z-R2", label_test(sw, 0, 5, "zigzag", "2", parts=(1, 1, 3))["failed_ids"])   # B beyond A start
+        self.assertEqual(label_test(sw, 0, 5, "triangle", "2")["instead"]["form"], "double_three")
+
+    def test_primary_alternate_and_levels(self):
+        out = span_readings(_swings(self.P), 0, 5, "2", Policy(), prior=(53620, 54971))
+        p, a = out["primary"], out["alternate"]
+        self.assertEqual((p["form"], p["parts"], p["end"]), ("double_three", (3, 1, 1), 5))
+        w = p["composition"][0]
+        self.assertEqual(w["pattern"], "flat")
+        self.assertAlmostEqual((55063 - 54580) / (54971 - 54580), 1.235, places=3)        # b / a: expanded-flat guide
+        self.assertEqual((p["character"], p["depth"]), ("SIDEWAYS", 0.289))
+        self.assertEqual((a["form"], a["end"]), ("flat", 3))                               # wave 2 ended at the first 54580
+        self.assertEqual(a["forming"]["at_limit"], ["I-R1"])                                # then i 55040, ii 54580
+        self.assertLess(a["weight"], p["weight"])
+        self.assertEqual(out["levels"], {"rule_level": 53620, "void_beyond": 54580.0, "confirm_beyond": [55040.0, 55063.0]})
+
+    def test_matrix_keeps_rejected_rows_with_ids(self):
+        m = correction_matrix(_swings(self.P), 0, 5, "2", Policy())
+        rejected = {(r["form"], r["parts"]): r["failed_ids"] for r in m["rows"] if r["result"] == "FAIL"}
+        self.assertIn("T-R1", rejected[("triangle", (1, 1, 1, 1, 1))])
+        self.assertIn("ZZ-R2", rejected[("double_zigzag", (1, 3, 1))])
+        self.assertEqual(m["rejected"], len(rejected))
+
+
+class KH(unittest.TestCase):
+    """K-H: synthetic, both directions, one per form and position."""
+
+    def both(self, prices, first=HIGH):
+        return [_swings(prices, first), _swings(_mirror(prices), LOW if first == HIGH else HIGH)]
+
+    def passes(self, prices, form, position, parts=None):
+        for sw in self.both(prices):
+            t = label_test(sw, 0, len(prices) - 1, form, position, parts=parts)
+            self.assertNotEqual(t["result"], "FAIL", (form, position, t["failed_ids"]))
+
+    def fails(self, prices, form, position, rule, parts=None):
+        for sw in self.both(prices):
+            t = label_test(sw, 0, len(prices) - 1, form, position, parts=parts)
+            self.assertEqual(t["result"], "FAIL")
+            self.assertTrue(any(x.startswith(rule) for x in t["failed_ids"]), (form, t["failed_ids"]))
+
+    def test_wave_2(self):
+        self.fails([100, 90, 98, 92, 96, 94], "triangle", "2", "T-R1")
+        self.passes([100, 94, 101, 92], "flat", "2")                                       # expanded flat
+        self.passes([100, 95, 98, 92, 96, 93, 95, 88], "double_zigzag", "2", parts=(3, 1, 3))
+        self.passes([100, 96, 101, 95, 99, 95], "double_three", "2", parts=(3, 1, 1))
+
+    def test_wave_4_triangles(self):
+        self.passes([100, 90, 98, 92, 96, 94], "triangle", "4")                            # contracting
+        self.passes([100, 90, 98, 92, 98, 95], "triangle", "4")                            # barrier (B = D)
+        self.passes([100, 90, 101, 93, 99, 95], "triangle", "4")                           # running (B beyond A start)
+
+    def test_rules(self):
+        for forms in (["triangle", None, None], [None, "triangle", None]):                  # flat with a triangle A / B
+            out = evaluate("flat", [100, 94, 99, 93], complete=True, forms=forms)
+            self.assertIn("F-R2", out["failed_ids"])
+        tri, zz = {"pattern": "triangle", "status": PASS}, {"pattern": "zigzag", "status": PASS}
+        out = evaluate("double_three", [100, 94, 98, 92], complete=True, children=[tri, zz, zz])   # triangle not last
+        self.assertIn("C-R2", out["failed_ids"])
+        self.fails([100, 95, 101, 96], "double_zigzag", "2", "ZZ-R2")                       # X beyond the start of W
+        self.fails([100, 90, 98, 89, 96, 94], "triangle", "4", "T-R2")                     # C beyond the end of A
+        from ew_matrix import structures_rule
+        self.assertEqual(structures_rule(4), ["C-R1"])                                      # four structures
+        self.assertEqual(structures_rule(3), [])

@@ -186,7 +186,9 @@ def _three(pattern, p, L, n, complete, subdivisions, forms, policy, check, guide
             check("A_B_not_triangles", not any(str(f) in TRIANGLE_FAMILIES or str(f).endswith("triangle")
                                                for f in forms[:2]))
         if pattern == "flat":
-            guide("flat_B_not_flat", "flat" not in str(forms[1]))              # "rarely a flat" -> guide
+            # F-R2 (book: A and B "rarely flats") -> guides; an unread leg is not evidence either way (prompt 6 N3).
+            guide("flat_A_not_flat", None if forms[0] is None else "flat" not in str(forms[0]))
+            guide("flat_B_not_flat", None if forms[1] is None else "flat" not in str(forms[1]))
         if pattern == "zigzag" and b is not None:
             band = B_BANDS.get(_b_form(forms[1]))
             guide("B_band_for_form", None if band is None else band[0] <= b <= band[1])
