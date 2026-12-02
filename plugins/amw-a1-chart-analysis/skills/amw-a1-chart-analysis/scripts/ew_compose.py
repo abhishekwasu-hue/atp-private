@@ -89,8 +89,12 @@ def _odd_parts(total: int, k: int, maximum: int) -> list[tuple[int, ...]]:
 
 
 def _key(reading: dict) -> tuple:
+    """Best reading of a run: rule status, fewer rules missing evidence, then the simpler form (one correction before a
+    double before a triple - OPEN_QUESTIONS Q16), then the reading with more of its own legs verified (composed)."""
     missing = sum(v == INSUFFICIENT for v in reading.get("rules", {}).values())
-    return (_RANK.get(reading["status"], 0), -missing, -reading.get("composed_parts", 0))
+    name = str(reading.get("pattern"))
+    complexity = 2 if name.startswith("triple_") else 1 if name.startswith("double_") else 0
+    return (_RANK.get(reading["status"], 0), -missing, -complexity, reading.get("composed_parts", 0))
 
 
 class Composer:

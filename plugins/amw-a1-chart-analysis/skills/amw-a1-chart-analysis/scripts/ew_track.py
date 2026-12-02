@@ -169,8 +169,10 @@ def track(rows, policy: Policy | None = None, *, cutoff: int | None = None,
             trigger = current["count_state"]["trigger"]
             stale.append(dict(current))
         elif state == COMPLETED and top is not None and not same(top, current):
+            # A finished count describes the past: it gives way when a count of the move after it exists (its last anchor
+            # is newer), or when a count ranks above it.
             from ew_counts import _key
-            if _key(top) < _key(current):
+            if top["anchors"][-1][0] > current["anchors"][-1][0] or _key(top) < _key(current):
                 trigger = {"kind": "COMPLETED", "reason": "the held count is complete and a newer count ranks above it",
                            "bar_index": len(part) - 1, "t": c, "price": part[-1]["close"], "level": None}
         elif state == ACTIVE and top is not None and not same(top, current) and outranks(top, current, policy):

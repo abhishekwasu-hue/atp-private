@@ -295,3 +295,38 @@ class PartE(unittest.TestCase):
         self.assertEqual(degree_labels("flat", 2)[:3], ["a'", "b'", "c'"])
         self.assertEqual(degree_labels("impulse", 1)[0], "(i)")
         self.assertEqual(degree_labels("impulse", 2)[4], "5")
+
+
+class KE(unittest.TestCase):
+    """K-E (owner 2 Dec): the NIFTY 15m book annotation, read by the engine from real bars instead of the screenshot. The
+    bars live in the private trade-data repo (research/amw_a1/prompt4_KE/NIFTY_15m.csv); without them this test is
+    skipped. Set AMW_KE_CSV to that file to run it."""
+
+    def setUp(self):
+        import os
+        self.path = os.environ.get("AMW_KE_CSV")
+        if not self.path or not Path(self.path).exists():
+            self.skipTest("AMW_KE_CSV not set (private trade-data bars)")
+
+    def test_ke_expanded_flat_with_b_in_three_and_b_prime_expanded(self):
+        import csv
+        from datetime import datetime
+        with open(self.path, encoding="utf-8") as fh:
+            rows = [{"t": int(datetime.fromisoformat(r["t"]).timestamp()), **{k: float(r[k]) for k in ("open", "high", "low", "close")}}
+                    for r in csv.DictReader(fh)]
+        e = ew_engine.run(rows, {})
+        p = e["primary"]
+        self.assertEqual(e["degree_width"], 12)                              # the largest width with >= 9 swings
+        self.assertEqual(p["pattern"], "flat")
+        self.assertEqual(p["forming_reading"], "expanded_flat")
+        got = [round(a[1]) for a in p["anchors"]]
+        for a, b in zip(got, [25992, 25344, 26077, 25537]):
+            self.assertLessEqual(abs(a - b), 2)
+        leg_b = next(c for c in p["composition"] if c["leg"] == 2)
+        self.assertEqual(leg_b["pattern"], "zigzag")
+        self.assertEqual([round(a[1]) for a in leg_b["anchors"]][1:3], [25952, 25566])
+        b_small = leg_b["composition"][0]
+        self.assertEqual((b_small["pattern"], [round(a[1]) for a in b_small["anchors"]][1:3]), ("flat", [25634, 25975]))
+        self.assertEqual(round(p["invalidation"]["price"]), 26077)
+        levels = {lv["name"]: round(lv["price"]) for lv in e["levels"] if not lv.get("alternate")}
+        self.assertEqual((levels["C = A"], levels["C = 1.618 x A"], levels["C = 0.618 x A beyond A end"]), (25429, 25029, 24944))
