@@ -11,9 +11,14 @@ When the user uploads a chart image, do not stop at a visual read.
 1. Read four things from the image:
    - the timeframe;
    - the price pane box `[left, top, right, bottom]` in pixels (candles only; leave out the axis and any empty space after the last candle);
-   - 2–3 price-axis values with their pixel y, in ascending price;
-   - whether the last candle is closed (default: not known).
-2. Write them to `chart.json` (keys: `source`, `instrument`, `timeframe`, `plot`, `price_axis`, `last_candle_closed`).
+   - at least three price-axis values with their approximate pixel y, in ascending price, and the axis strip box
+     `axis_box` [left, top, right, bottom] (the plugin snaps each value to its label's exact pixel row);
+   - whether the last candle is closed (default: not known);
+   - whether the chart's scroll-to-latest control is visible (`scroll_to_latest_visible`) and the header / last-price
+     label value (`last_price_label`): either one off the last visible candle means the latest bars are off-screen,
+     and every plan stays WAIT.
+2. Write them to `chart.json` (keys: `source`, `instrument`, `timeframe`, `plot`, `price_axis`, `last_candle_closed`,
+   `axis_box`, `scroll_to_latest_visible`, `last_price_label`).
 3. Run `python3 "<skill folder>/scripts/analyze.py" chart.json --chart-output OUT`.
 
 The plugin then works out the rest itself:

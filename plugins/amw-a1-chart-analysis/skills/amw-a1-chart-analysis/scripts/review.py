@@ -51,6 +51,22 @@ def review(image, spec):
             "annotation_eligible":[m["label"] for m in checked if m["status"]=="WICK_PIXEL_MATCH"]}
 
 
+def wick_verified(pixels, x, y, side, colours, plot, *, tolerance=28):
+    """Prompt 4, E3: the same wick test as review(): at least 3 of the 4 pixels from the anchor into the candle match a
+    candle colour and the pixel just beyond the tip does not. `pixels` is an RGB PIL image."""
+    x0, y0, x1, y1 = plot
+    direction = 1 if side == "high" else -1
+
+    def matches(px, py):
+        colour = pixels.getpixel((px, py))[:3]
+        return any(sum((a-b)**2 for a, b in zip(colour, ink)) <= tolerance**2 for ink in colours)
+
+    inside = [(x, y+direction*i) for i in range(4) if y0 <= y+direction*i <= y1]
+    beyond = y-direction
+    return (len(inside) == 4 and sum(matches(a, b) for a, b in inside) >= 3
+            and y0 <= beyond <= y1 and not matches(x, beyond))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image",type=Path)

@@ -1,5 +1,26 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.10.0: corrective-wave reading + automatic re-marking (prompt 4; supersedes prompt 3)
+
+- Part A: `ew_compose` builds counts whose legs are runs of 3 / 5 legs validated at the next lower degree by position
+  (root cause of the NIFTY 30m mis-marking: a three-leg B ending beyond the start of A was never proposed). Forms by
+  position (triangle only as 4 / B of a zigzag / X of a double zigzag / last component), net direction of each composed
+  leg, lower-degree labels. Live invalidation / confirmation for C forming; `forming_reading` expanded flat; diagonal
+  lengths checked as soon as the wave exists. Guides: composed-leg subdivision, flat C position, gaps inside C,
+  B of a flat not a flat; forming-C guides NOT_YET. Equal scores: simpler form, then more evidence.
+- Part B: `ew_track` re-reads the counts at each pivot confirmation and the last closed bar; ACTIVE / COMPLETED /
+  STALE / INVALIDATED from a post-anchor scan; relabel with margin + consecutive confirmation (no flip-flop); relabel
+  log (old, new, trigger level / price / bar); stale counts; old setups retired as INVALIDATED; range extremes always
+  pivots; screenshot "latest bars off-screen" keeps every plan WAIT.
+- Part C: chart layout (solid primary with prices, dashed forming leg "?", thin sub-waves, invalidation and
+  confirmation lines, "conditional" projections, grey stale counts, status panel, labels clear of the last bars).
+- Part E: screenshot mode runs the full engine on extracted candles: axis snapped from read ticks, green / red candles
+  preferred, price lines / dashed lines / label boxes / body-less strokes dropped, touching candles split, values
+  APPROXIMATE; the engine as in OHLC mode; drawn anchors wick-checked ("unverified" otherwise); lower degrees drawn
+  (a-b-c / (i)-(v), a'-b'-c' / 1-5). K-E waits for the clean source screenshot (OPEN_QUESTIONS Q21).
+- Part D: `tests/test_ew_prompt4.py` (K-A NIFTY pivots, K-B forms by position both directions, K-C relabel and
+  hysteresis, K-D replay). OPEN_QUESTIONS Q16-Q20.
+
 ## 0.9.2: guide score, flat B size, book wave-5 set, one pivot per equal extreme (owner follow-up 2)
 
 - Guide score = (PASS - WARN) / evaluated guides (INSUFFICIENT_DATA / NOT_YET not evaluated); none -> 0. Shown as

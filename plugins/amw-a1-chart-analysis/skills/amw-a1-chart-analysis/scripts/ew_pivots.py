@@ -83,10 +83,31 @@ def alternate(points: Iterable[Pivot]) -> list[Pivot]:
     return swings
 
 
+def with_extremes(points: Sequence[Pivot], bars: Sequence, degree: str, *, cutoff: int | None = None) -> list[Pivot]:
+    """Prompt 4, B6: the pivot set always holds the highest high and the lowest low of the readable range. A width
+    window cannot confirm an extreme within `width` bars of either edge, so such an extreme is added as a pivot:
+    at the left edge it is confirmed by every later bar staying inside it (known = the bar after it); at the right edge
+    it is the newest extreme, known at the last closed bar (provisional: a later bar may exceed it)."""
+    data = _closed(bars, cutoff)
+    if len(data) < 3:
+        return list(points)
+    out = list(points)
+    for kind, values, pick in ((HIGH, [float(b.high) for b in data], max), (LOW, [float(b.low) for b in data], min)):
+        target = pick(values)
+        i = max(k for k, v in enumerate(values) if v == target)        # equal extremes: the later bar (M1)
+        if any(p.t == data[i].t and p.kind == kind for p in out):
+            continue
+        known = data[min(i + 1, len(data) - 1)].t
+        out.append(Pivot(idx=i, t=data[i].t, known=known, price=target, kind=kind, degree=degree))
+    return alternate(sorted(out, key=lambda p: (p.t, p.idx)))
+
+
 def multi_degree(bars: Sequence, policy: Policy, *, cutoff: int | None = None) -> dict[str, list[Pivot]]:
-    """Alternating pivots for each degree ('higher', 'middle', 'lower') with the widths in policy.degree_widths."""
+    """Alternating pivots for each degree ('higher', 'middle', 'lower') with the widths in policy.degree_widths.
+    Every degree carries the readable range's highest high and lowest low (prompt 4, B6)."""
     widths = policy.degree_widths
     missing = [d for d in DEGREES if d not in widths]
     if missing:
         raise ValueError(f"degree_widths missing: {', '.join(missing)}")
-    return {d: alternate(pivots(bars, int(widths[d]), d, cutoff=cutoff)) for d in DEGREES}
+    return {d: with_extremes(alternate(pivots(bars, int(widths[d]), d, cutoff=cutoff)), bars, d, cutoff=cutoff)
+            for d in DEGREES}

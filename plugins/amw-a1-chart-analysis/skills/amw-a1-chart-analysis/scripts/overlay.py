@@ -18,7 +18,9 @@ COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
           "Trigger":"#f97316","Stop":"#dc2626","Target":"#16a34a","Entry":"#ca8a04",
           # v0.9.0 Elliott engine layers (M5 levels and clusters, channels, triangle thrust).
           "Fib level":"#0d9488","Fib cluster":"#f59e0b","Channel":"#0369a1","Thrust":"#be185d",
-          "Invalidation":"#e11d48"}
+          "Invalidation":"#e11d48",
+          # Prompt 4, Part C: lower-degree sub-waves, stale (crossed) counts, the confirmation level, the status panel.
+          "Subwave":"#60a5fa","Stale":"#94a3b8","Confirmation":"#16a34a","Status panel":"#1f2937"}
 LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken / dead zone","Swap":"Swap level (flip)",
                 "Spring":"Spring","Elliott Wave":"Primary count","Alternate Wave Count":"Alternate count",
                 "Bullish swing":"HH / HL","Bearish swing":"LH / LL","Swing":"First swing H / L",
@@ -27,7 +29,8 @@ LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken /
                 "Projection W5 Sanden":"Wave 5 (Sanden)","Projection B":"Expanded-flat B",
                 "Trigger":"Trigger","Stop":"Stop loss","Target":"Target","Entry":"A1 entry",
                 "Fib level":"Fibonacci level (M5)","Fib cluster":"Fibonacci cluster","Channel":"Wave channel",
-                "Thrust":"Triangle thrust","Invalidation":"Count invalidation"}
+                "Thrust":"Triangle thrust","Invalidation":"Count invalidation",
+                "Subwave":"Sub-waves (lower degree)","Stale":"Stale count (crossed)","Confirmation":"Count confirmation"}
 
 
 def concept_style(label):
@@ -107,18 +110,27 @@ def render(source, destination, spec):
     ink = Image.new("RGBA",base.size)
     draw = ImageDraw.Draw(ink)
     font = ImageFont.load_default(size=max(14,base.width//68))
+    small = ImageFont.load_default(size=max(11,base.width//90))
     used = []
     drawn = []
+    reserve = int(spec.get("reserve_last_bars") or 0)
+    if reserve and len(xs) >= 2:
+        # Prompt 4, Part C: labels never cover the last bars (nor the price axis: labels stay inside the plot).
+        candles = [x for t,x in xs if not spec.get("right_t") or t != spec["right_t"]]
+        if candles:
+            left = candles[max(0,len(candles)-reserve)]-6
+            used.append((left,y0,x1,y1))
 
-    def label(message, x, y, color):
-        w = int(draw.textlength(message,font=font))+8
+    def label(message, x, y, color, fnt=None):
+        fnt = fnt or font
+        w = int(draw.textlength(message,font=fnt))+8
         # Above / below first, then beside the marker (right, left), further out each round.
         spots = [(None,dy) for dy in (-18,20,-40,42,-62,64)]
         spots += [(dx,dy) for dy in (-9,-30,12) for dx in (10,-10-w)]
         for dx,dy in spots:
             lx = min(max(x-w//2,x0),x1-w) if dx is None else min(max(x+dx,x0),x1-w)
             ly = y+dy
-            box = lx,ly,lx+w,ly+font.size+8
+            box = lx,ly,lx+w,ly+fnt.size+8
             if lx<x0 or ly<y0 or box[3]>y1:
                 continue
             if box[0]<=x<=box[2] and box[1]<=y<=box[3]:
@@ -127,7 +139,7 @@ def render(source, destination, spec):
                 continue
             used.append(box)
             draw.rounded_rectangle(box,radius=3,fill="#ffffffee")
-            draw.text((lx+4,ly+2),message,font=font,fill=color)
+            draw.text((lx+4,ly+2),message,font=fnt,fill=color)
             drawn.append(message)
             return
         if spec.get("omit_crowded_labels"):
@@ -140,6 +152,7 @@ def render(source, destination, spec):
         key = item.get("style",item["layer"])
         if layer in (item["layer"],"Combined Analysis") and key in LEGEND_NAMES and key not in concepts:
             concepts.append(key)
+    legend_bottom = y0+4
     if concepts and spec.get("legend") == "concepts":
         # A colour key along the top of the pane, drawn first so labels keep clear of it.
         x, y = x0+6, y0+4
@@ -152,15 +165,25 @@ def render(source, destination, spec):
             draw.rectangle((x+5,y+5,x+15,y+font.size+3),fill=COLORS.get(key,"#135e73"))
             draw.text((x+20,y+2),text,font=font,fill="#1f2937")
             used.append((x,y,x+w,y+font.size+8))
+            legend_bottom = max(legend_bottom,y+font.size+8)
             x += w+6
     pending_labels = []
+    panels = []
+    marks_px = []
     for item in spec.get("items",[]):
         category = item["layer"]
         if layer not in (category,"Combined Analysis"):
             continue
         color = COLORS.get(item.get("style",category),"#135e73")
+        if item.get("shape")=="panel":
+            panels.append(item)
+            legend.add(category)
+            continue
         pts = [coordinates(t,p) for t,p in item["points"]]
         shape = item.get("shape","point")
+        width = 1 if item.get("thin") else 2
+        for (a,b),(c,d) in zip(pts,pts[1:] or pts):
+            marks_px.extend((a+(c-a)*k/8,b+(d-b)*k/8) for k in range(9))
         if shape=="zone":
             (a,b),(c,d) = pts
             draw.rectangle((min(a,c),min(b,d),max(a,c),max(b,d)),fill=color+"29",outline=color,width=2)
@@ -171,19 +194,38 @@ def render(source, destination, spec):
                     distance = max(abs(a-c),abs(b-d),1)
                     for k in range(0,distance,step*2):
                         start,end = k/distance,min(k+step,distance)/distance
-                        draw.line((a+(c-a)*start,b+(d-b)*start,a+(c-a)*end,b+(d-b)*end),fill=color,width=2)
+                        draw.line((a+(c-a)*start,b+(d-b)*start,a+(c-a)*end,b+(d-b)*end),fill=color,width=width)
                 else:
-                    draw.line((a,b,c,d),fill=color,width=2)
+                    draw.line((a,b,c,d),fill=color,width=width)
         else:
             x,y = pts[-1]
             draw.ellipse((x-4,y-4,x+4,y+4),outline=color,width=2,
                          fill=None if item.get("provisional") else color)
         if item.get("label"):
-            pending_labels.append((item["label"],*pts[-1],color))
+            at = pts[0] if item.get("label_at")=="start" else pts[-1]
+            pending_labels.append((item["label"],*at,color,small if item.get("small") else None))
         legend.add(category)
+    # The status panel (prompt 4, Part C): top-left of the pane, below the colour key, before the labels.
+    for item in panels:
+        rows = [str(r) for r in item.get("lines",[]) if r]
+        if not rows:
+            continue
+        width = max(int(draw.textlength(r,font=small)) for r in rows)+12
+        height = len(rows)*(small.size+4)+8
+        # The corner (top-left below the colour key, or bottom-left) that covers fewer drawn marks.
+        boxes = []
+        for left in (x0+6,max(x0+6,(x0+x1-width)//2)):
+            boxes += [(left,legend_bottom+4,min(x1,left+width),legend_bottom+4+height),
+                      (left,y1-4-height,min(x1,left+width),y1-4)]
+        box = min(boxes,key=lambda b: sum(b[0]<=x<=b[2] and b[1]<=y<=b[3] for x,y in marks_px))
+        draw.rounded_rectangle(box,radius=4,fill="#ffffffe6",outline="#94a3b8")
+        for k,r in enumerate(rows):
+            draw.text((box[0]+6,box[1]+4+k*(small.size+4)),r,font=small,fill=COLORS["Status panel"])
+            drawn.append(r)
+        used.append(box)
     # Labels after every shape, so no zone or line is drawn over a label.
-    for message,x,y,color in pending_labels:
-        label(message,x,y,color)
+    for message,x,y,color,fnt in pending_labels:
+        label(message,x,y,color,fnt)
     if legend and spec.get("legend") is True:
         # The bundled font has no en dash glyph; show a plain hyphen in the legend.
         message = " | ".join(sorted(legend)).replace("–","-")

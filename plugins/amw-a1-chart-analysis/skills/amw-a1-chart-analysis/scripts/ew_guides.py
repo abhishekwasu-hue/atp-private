@@ -66,8 +66,17 @@ def b_form(name: str | None) -> str | None:
     return None
 
 
+_INDEX_MEMO: dict = {"key": None, "map": {}}
+
+
 def _index(bars: Sequence[dict] | None) -> dict:
-    return {} if not bars else {b["t"]: i for i, b in enumerate(bars)}
+    """t -> bar position; memoised for the bar list scored last (one build scores many counts on the same bars)."""
+    if not bars:
+        return {}
+    key = (id(bars), len(bars), bars[0]["t"], bars[-1]["t"])
+    if _INDEX_MEMO["key"] != key:
+        _INDEX_MEMO["key"], _INDEX_MEMO["map"] = key, {b["t"]: i for i, b in enumerate(bars)}
+    return _INDEX_MEMO["map"]
 
 
 def _idx_of(anchors, imap: dict) -> list[int | None]:
@@ -325,6 +334,41 @@ def b_band(p, form: str | None) -> dict:
     return _g(PASS if lo <= r <= hi else WARN, retracement=r, band=(lo, hi), form=key, source="VG p.272")
 
 
+def c_leg_guides(p, x, bars, d: int, fam: str, subtype: str | None, imap: dict) -> dict:
+    """Prompt 4, A3 (guides only): C relative to A for a flat (regular: C slightly beyond A's end; expanded: C well
+    beyond A's end, about 1.618 A or .618 A beyond A's end; running: C short of A's end), and C as a motive leg:
+    trend-direction gaps inside C are tagged by position (first third = breakaway, middle = acceleration, last third =
+    exhaustion, provisional until C's subwaves are known); a gap on the first bar of C is evidence that C has begun."""
+    out: dict[str, dict] = {}
+    a_len, c_len = abs(p[1] - p[0]), abs(p[3] - p[2])
+    if fam == "flat" and a_len:
+        beyond_a = beyond(d, p[3], p[1])
+        st = str(subtype or "")
+        if "running" in st:
+            ok = not beyond_a
+        elif "expanded" in st:
+            ok = beyond_a
+        else:
+            ok = beyond_a or abs(p[3] - p[1]) <= .1 * a_len if "regular" in st else None
+        out["flat_c_position"] = (_g(INSUFFICIENT, reason="flat subtype provisional") if ok is None else
+                                  _g(PASS if ok else WARN, c_of_a=c_len / a_len, c_beyond_a=beyond_a, subtype=st,
+                                     source="VG App. A flat types"))
+    xs, xe = (x[2], x[3]) if len(x) >= 4 else (None, None)
+    if not bars or xs is None or xe is None or xe <= xs:
+        out["c_gap"] = _g(INSUFFICIENT, reason="C not on the bars")
+        return out
+    gaps = gap_bars(bars, xs, xe, d)
+    span = xe - xs
+    tags = []
+    for i in gaps:
+        pos = (i - xs) / span
+        tags.append({"idx": i, "tag": "BREAKAWAY" if pos <= 1 / 3 else "ACCELERATION" if pos <= 2 / 3 else "EXHAUSTION",
+                     "provisional": True, "c_start": i == xs + 1})
+    started = any(t["c_start"] for t in tags)
+    out["c_gap"] = _g(PASS if started else INSUFFICIENT, gaps=tags, c_started_on_gap=started, source="VG gap tags")
+    return out
+
+
 # ---- scorer ------------------------------------------------------------------------------------------------
 
 def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict | None = None) -> tuple[dict, float]:
@@ -379,6 +423,13 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
     kind = "expanding" if "expanding" in str(count.get("pattern")) + str(subtype) else "contracting"
     tgt = _fib_target(fam, p, d, subtype, extended, kind)
     g["fibonacci_fit"] = fit(tgt[0], tgt[1], policy.fib_fit_tolerance) if tgt else _g(INSUFFICIENT, reason="no target")
+    if fam in ("zigzag", "flat") and len(p) >= 4:
+        g.update(c_leg_guides(p, x, bars, d, fam, subtype, imap))
+        if count.get("complete") is False:
+            # Prompt 4, A3: C is still forming; a guide that measures where C ends is not judged yet (never a WARN).
+            for name in ("c_beyond_a", "slope_c_vs_a", "channel_fit", "fibonacci_fit", "flat_c_position"):
+                if name in g and g[name]["status"] in (PASS, WARN):
+                    g[name] = _g("NOT_YET", reason="C still forming", was=g[name]["status"])
     if fam not in ("impulse", "diagonal"):
         g["depth_of_correction"] = depth_fit(p[-1], lower.get("prev_wave4"))
     return g, float(sum(1 for v in g.values() if v["status"] == PASS))

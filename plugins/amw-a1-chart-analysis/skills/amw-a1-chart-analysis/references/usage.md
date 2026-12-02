@@ -73,8 +73,56 @@ from `external_pivot_width` / `pivot_width` / `internal_wave_pivot_width`), `can
 reference swing (band = tolerance x the count's full price range; a cluster needs at least 3 levels from at least 2 source swings).
 Unset tolerances stay unset (no silent defaults); open items and their defaults are in [OPEN_QUESTIONS](OPEN_QUESTIONS.md).
 
+### Corrective waves and automatic re-marking (v0.10.0, prompt 4)
+
+- Leg composition (`scripts/ew_compose.py`): a leg of a count may be a run of 3 or 5 consecutive legs that validates at
+  the next lower degree in the form its position allows (wave 2: zigzag / flat / double-triple zigzag / double-triple
+  three, never a triangle; wave 4: any form incl. a triangle; B of a zigzag: any; A / B of a flat: never a triangle;
+  X of a double / triple three: never a triangle; W / Y of a double zigzag: zigzags; 1 / 3 / 5 / A / C: motive).
+  `composition` lists each composed leg (its run, form, lower-degree labels a-b-c / w-x-y / a-e / i-v); the run is the
+  leg's subdivision evidence and adds the guide `leg_k_subdivision` (PASS when the run's own guides show no deviation).
+  `Policy.max_compose_depth` (2) and `Policy.compose_max_legs` (11) bound the search.
+- Live corrections carry `invalidation` and `confirmation` by position: C forming = beyond the end of B invalidates,
+  a close beyond the end of A confirms; zigzag B: start of A; triangle: beyond C = E label, beyond A = triangle.
+  A flat whose B passed A's start with C forming reads `forming_reading = expanded_flat` (subtype stays provisional).
+  Diagonals are checked as soon as wave 3 / 4 exists (`diagonal_lengths`: contracting needs w3 < w1 and w4 < w2,
+  expanding needs w3 > w1).
+- Guides: `flat_c_position`, `c_gap` (gaps inside C tagged breakaway / acceleration / exhaustion; a gap on C's first
+  bar = evidence C began), `flat_B_not_flat`; a guide that measures where a forming C ends is NOT_YET (never a WARN).
+  Equal scores: the simpler form first (single before double before triple), then more evaluated guides.
+- Self-correction (`scripts/ew_track.py`): the counts are re-read at each pivot confirmation (newest
+  `Policy.track_evaluations`) and at the last closed bar; every count gets `count_state` ACTIVE / COMPLETED / STALE /
+  INVALIDATED from all bars after its last anchor. A STALE / INVALIDATED primary, a COMPLETED one outranked, or a live
+  one outranked by more than `Policy.relabel_margin` on `Policy.relabel_confirm` consecutive evaluations is relabelled.
+  `elliott.relabels` logs old count, new count and trigger (rule or crossed level, price, bar index); `elliott.stale`
+  lists the crossed counts (drawn grey), `elliott.retired_setups` the old count's setups (INVALIDATED, never
+  re-anchored), `elliott.rejected_counts` each FAIL count with the rule it fails.
+- Pivot coverage: every degree holds the range's highest high and lowest low (an edge extreme is added as a pivot).
+- Screenshot integrity (`auto_chart.screenshot_integrity`): `scroll_to_latest_visible: true` or a `last_price_label`
+  outside the last visible candle (by more than `Policy.screenshot_price_tolerance_px` pixels) gives
+  `integrity.status = LATEST_BARS_OFF_SCREEN`, and every plan stays WAIT for that reason.
+- Chart layout: primary solid with labelled anchors and prices, the forming leg dashed with "?", composed sub-waves
+  thin with lower-degree labels, invalidation and confirmation lines, projections labelled "conditional", stale counts
+  grey, the alternate only when it passes the rules, a status panel (PRIMARY / ALTERNATE / rejected / STALE / RELABEL /
+  STATUS / RSI divergence) in the emptier left corner; labels keep clear of the last three bars and the price axis.
+
+### Screenshot mode runs the full engine (v0.10.0, prompt 4 Part E)
+
+- E1 candles (`scripts/digitize.py`): the price axis from at least three read tick labels (`axis_box` snaps each read
+  value to its label's pixel row, `refine_axis`; `overlay.price_mapping` checks the residuals, linear or log); green /
+  red candle colours preferred over annotation colours; every candle column's high / low and body; touching columns
+  split into one bar each; horizontal price lines, dashed lines (a row where thin ink spans a quarter of the pane),
+  label boxes (with their text) and body-less strokes dropped. Bars are ordered by x (no clock time); every value is
+  APPROXIMATE.
+- E2: `auto_chart.run` feeds that series to `analyze` and the Elliott engine exactly as in OHLC mode (pivots at three
+  degrees, composition, rules, guides, clusters, gaps, post-anchor scan, relabel); the report carries
+  `engine_primary` / `engine_alternate` (anchors, composed legs, state, invalidation, confirmation).
+- E3: every drawn anchor passes the wick-pixel test (`review.wick_verified`) or is labelled "(unverified)".
+- E4: the chart draws the primary degree, the next lower degree inside each composed leg (a-b-c / w-x-y / (i)-(v)) and
+  the one below it (a'-b'-c' / 1-5); a single leg whose inner swings are not readable is marked "unverified".
+
 Tests: `python -m unittest discover -s tests -v` (CI runs the same command). Engine tests:
-`tests/test_ew_m1_m2.py`, `test_ew_m3_m6.py`, `test_ew_m4_m5.py`, `test_ew_m7_m10.py` (answer keys, review
+`tests/test_ew_m1_m2.py`, `test_ew_m3_m6.py`, `test_ew_m4_m5.py`, `test_ew_m7_m10.py`, `test_ew_prompt4.py` (answer keys, review
 probes, mirrored bull / bear cases, replay at a cutoff).
 
 ## Screenshots and overlay

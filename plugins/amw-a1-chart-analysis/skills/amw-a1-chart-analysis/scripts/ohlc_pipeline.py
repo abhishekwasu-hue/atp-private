@@ -263,11 +263,12 @@ def run(data, output, analyze):
             chart = {"file":str(zoom),"coordinates":spec} if spec else chart
             spec = chart["coordinates"]
             times = [t for t,_ in spec["time_axis"]]
-            marks = fit_items(ew_items(engine,spec),set(times),times[0])
+            from ew_overlay import a1_status
+            marks = fit_items(ew_items(engine,spec,status=a1_status(result)),set(times),times[0])
             if marks:
                 filename = root/(str(len(overlays))+"_Elliott_Engine.png")
                 render(chart["file"],filename,{**spec,"layer":"Combined Analysis","items":marks,
-                       "omit_crowded_labels":True,"legend":"concepts"})
+                       "omit_crowded_labels":True,"legend":"concepts","reserve_last_bars":3})
                 views["Elliott Engine"] = str(filename)
         overlays[name] = views
     additions = {}
@@ -530,7 +531,7 @@ def run(data, output, analyze):
                                             encoding="utf-8")
     source_rows = frames.get(source,[]) if source else frames
     digest = sha256(json.dumps(source_rows,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.9.2","input_sha256":digest,
+    return {"advance_plans":advanced,"wave_projections":all_projections,"settings":settings,"provenance":{"strategy_version":"0.10.0","input_sha256":digest,
                            "runtime":"scripts/analyze.py --ohlc-output","cutoff":cutoff,
                            "plugin_release":data.get("verified_plugin_release")},
             "charts":charts,"technical_views":additions,"session_evidence":technical,
