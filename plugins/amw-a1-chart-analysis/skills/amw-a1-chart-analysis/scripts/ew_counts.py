@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from ew_patterns import candidates
+from ew_compose import candidates as compose_candidates, composition_forms
+from ew_patterns import _usable, candidates, subdivision_evidence
 from ew_pivots import multi_degree
 from ew_rules import validate_count
 from ew_types import FAIL, INSUFFICIENT, PASS, PENDING, WARN, Policy
@@ -49,13 +50,32 @@ def score_guides(guides: dict) -> tuple[float, dict]:
                    "text": f"{met}/{evaluated}, {deviations} deviation{'s' if deviations != 1 else ''}"}
 
 
+def composed_leg_guides(count: dict) -> dict:
+    """Prompt 4, A2: a composed leg's run is that leg's subdivision evidence, so its own book guides count for the
+    parent: PASS when the run's guides show no deviation, WARN when one deviates (e.g. a zigzag run whose c stops short
+    of its a). Guides only (never a reject)."""
+    out = {}
+    for leg in count.get("composition") or []:
+        warns = leg.get("warns") or []
+        out[f"leg_{leg['leg']}_subdivision"] = {"status": WARN if warns else PASS, "form": leg["pattern"],
+                                                "deviations": warns, "source": "prompt 4 A2"}
+    return out
+
+
 def _key(count: dict):
     # Final tie-break (OPEN_QUESTIONS Q10): the count that explains more confirmed pivots (more anchors) first.
     # v0.9.1 (Q11): rules still missing evidence rank a count lower, so a shape without its required evidence
     # (e.g. a diagonal with no position, D-R4: "never shape alone") does not outrank a fully checked count.
+    # Prompt 4: equal score -> the simpler form first (one correction before a double, a double before a triple;
+    # OPEN_QUESTIONS Q16), then the count with more evaluated guides (more evidence), then recency and anchors.
     missing = sum(v == INSUFFICIENT for v in count.get("rules", {}).values())
-    return (STATUS_RANK.get(count["status"], 9), missing, -count.get("score", 0.0), -count["anchors"][-1][0],
-            -len(count["anchors"]))
+    evaluated = (count.get("score_detail") or {}).get("evaluated", 0)
+    return (STATUS_RANK.get(count["status"], 9), missing, -count.get("score", 0.0), complexity(count["pattern"]),
+            -evaluated, -count["anchors"][-1][0], -len(count["anchors"]))
+
+
+def complexity(pattern: str) -> int:
+    return 2 if str(pattern).startswith("triple_") else 1 if str(pattern).startswith("double_") else 0
 
 
 def implied_direction(count: dict) -> int:
@@ -121,16 +141,53 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
 
     def judge(count):
         complete = last_t is not None and count["anchors"][-1][0] < last_t
-        judged = validate_count(count, policy, complete=complete)
+        forms, children = composition_forms(count)
+        judged = validate_count(count, policy, complete=complete, forms=forms, children=children)
+        if forms and len(forms) > 1 and forms[1] and judged["pattern"] == "zigzag":
+            judged["b_form"] = forms[1]                       # zigzag B band by B's own composed form (A3)
         judged["complete"] = complete
         book, _ = guide_scores(judged, bar_rows, policy)
-        judged["guides"] = {**judged["guides"], **book}
+        judged["guides"] = {**judged["guides"], **book, **composed_leg_guides(judged)}
         judged["score"], judged["score_detail"] = score_guides(judged["guides"])
         judged["warnings"] = list(judged.get("warnings", [])) + post_mortem(judged)
         return judged
 
     pool = candidates(middle, policy, validate=judge, lower_pivots=degrees["lower"], cutoff=cutoff)
-    return rank(pool, last_price=last_price)
+
+    leg_memo: dict = {}
+
+    def m3_only(count):
+        return validate_count(count, policy, complete=True)
+
+    def judge_composed(count):
+        # A rule FAIL is known from M3 alone: such a composed count is dropped before evidence and guide scoring.
+        complete = last_t is not None and count["anchors"][-1][0] < last_t
+        forms, children = composition_forms(count)
+        quick = validate_count(count, policy, complete=complete, forms=forms, children=children)
+        if quick["status"] == FAIL:
+            return quick
+        # Single legs keep their lower-degree evidence (M3-judged, memoised per leg); a composed leg's run IS its
+        # evidence (prompt 4, A2).
+        own = count["subdivisions"]
+        merged = []
+        for k in range(len(own)):
+            if isinstance(own[k], dict):
+                merged.append(own[k])
+                continue
+            leg = (count["anchors"][k], count["anchors"][k + 1])
+            if leg not in leg_memo:
+                probe = {**count, "anchors": list(leg), "subdivisions": "UNVERIFIED"}
+                got = subdivision_evidence(probe, degrees["lower"], m3_only, cutoff=cutoff)["subdivisions"]
+                leg_memo[leg] = got[0] if isinstance(got, list) else "UNVERIFIED"
+            merged.append(leg_memo[leg] if isinstance(leg_memo[leg], dict) else "UNVERIFIED")
+        count["subdivisions"] = merged
+        return judge(count)
+
+    swings = _usable(middle, cutoff)
+    pool += compose_candidates(swings, policy, judge=judge_composed)
+    out = rank(pool, last_price=last_price)
+    out["last_pivot_t"] = last_t
+    return out
 
 
 def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
@@ -150,7 +207,12 @@ def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
     agreement = None
     if primary and alternate:
         agreement = "AGREE" if implied_direction(primary) == implied_direction(alternate) else "OPPOSE"
+    rejected = sorted((c for c in pool if c["status"] == FAIL), key=lambda c: -c["anchors"][-1][0])
     return {"primary": primary, "alternate": alternate, "agreement": agreement,
             "ranked": live, "demoted": demoted,
+            "rejected_counts": [{"pattern": c["pattern"], "anchors": [a[1] for a in c["anchors"]],
+                                 "direction": c["direction"],
+                                 "failed": sorted(k for k, v in c.get("rules", {}).items() if v == FAIL)}
+                                for c in rejected[:12]],
             "rejected": sum(c["status"] == FAIL for c in pool),
             "dual_plan": agreement == "OPPOSE"}

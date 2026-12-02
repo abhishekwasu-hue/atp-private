@@ -101,6 +101,10 @@ def wave_counts(bars, cutoff, data, elliott):
     if data.get("hypotheses") is None:
         pool = list((elliott or {}).get("ranked") or [])
         demoted = list((elliott or {}).get("demoted") or [])
+        # Prompt 4, B3: the engine's tracked primary / alternate (hysteresis) lead; the rest keep the ranking order.
+        from ew_track import same
+        held = [c for c in ((elliott or {}).get("primary"),(elliott or {}).get("alternate")) if c]
+        pool = held+[c for c in pool if not any(same(c,h) for h in held)]
         counts = [legacy_count(c,internal,wave_policy) for c in pool+demoted]
         primary = counts[0] if pool else None
         alternate = counts[1] if len(pool)>1 else None

@@ -12,6 +12,7 @@ from __future__ import annotations
 import ew_channels as ch
 import ew_fib as fib
 from ew_counts import build
+from ew_track import track
 from types import SimpleNamespace
 
 from ew_types import Policy
@@ -152,7 +153,8 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
                 "policy": policy.as_dict(), "warnings": ["not enough closed bars"],
                 "execution_eligible": False}
     last = rows[-1]["close"]
-    counts = ranked if ranked is not None else build(rows, policy, cutoff=cutoff, last_price=last)
+    # Prompt 4, Part B: automatic counts are tracked over the closed-bar cutoffs (states, hysteresis, relabel log).
+    counts = ranked if ranked is not None else track(rows, policy, cutoff=cutoff)
     primary, alternate = counts["primary"], counts["alternate"]
     levels = count_levels(primary) + [dict(lv, alternate=True) for lv in count_levels(alternate)]
     out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
@@ -161,10 +163,45 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
            "levels": levels, "clusters": price_clusters(levels, primary, policy),
            "channels": channels(primary, rows, policy) + [dict(c, name="Alt " + c["name"], alternate=True)
                                                         for c in channels(alternate, rows, policy)], "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "relabels": [{k: v for k, v in e.items() if k != "old_count"} for e in counts.get("relabels", [])],
+           "stale": [stale_view(c) for c in counts.get("stale", [])],
+           "rejected_counts": counts.get("rejected_counts", []),
+           "count_state": (primary or {}).get("count_state"),
+           "retired_setups": [],
            "setups": [], "confirmations": [], "management": [], "policy": policy.as_dict(),
            "warnings": (primary or {}).get("warnings", []), "execution_eligible": False}
     _attach_m7_m9(out, rows, data, policy)
+    _retire_setups(out, counts.get("relabels", []), rows, policy)
     return out
+
+
+def stale_view(count: dict) -> dict:
+    """A count that was primary and went STALE / INVALIDATED: its anchors and its levels, drawn grey ("stale"),
+    never as live targets (prompt 4, B4)."""
+    return {"pattern": count["pattern"], "subtype": count.get("subtype"), "anchors": count["anchors"],
+            "direction": count["direction"], "state": (count.get("count_state") or {}).get("state"),
+            "trigger": (count.get("count_state") or {}).get("trigger"),
+            "levels": [dict(lv, stale=True) for lv in count_levels(count)]}
+
+
+def _retire_setups(out: dict, relabels: list[dict], rows: list[dict], policy: Policy) -> None:
+    """Prompt 4, B5: the setups of a count that was relabelled away are retired with that count's state (INVALIDATED
+    when its count was invalidated or went stale), never re-anchored; the new count's setups start fresh."""
+    if not relabels:
+        return
+    import ew_setups as st
+    last = relabels[-1]
+    old = last.get("old_count")
+    if not old:
+        return
+    try:
+        found = st.setups(old, policy, bars=[SimpleNamespace(**r) for r in rows if r["t"] <= last["t"]])
+    except (ValueError, KeyError, IndexError, TypeError):
+        found = []
+    state = "INVALIDATED" if last["trigger"]["kind"] in ("INVALIDATED", "STALE") else "RETIRED"
+    out["retired_setups"] = [{"id": x.get("id"), "side": x.get("side"), "state": state,
+                              "count": (last.get("old") or {}).get("label"),
+                              "reason": last["trigger"]["reason"]} for x in found]
 
 
 def _lower_counts(rows: list[dict], count: dict | None, policy: Policy) -> list[dict]:

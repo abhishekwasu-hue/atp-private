@@ -64,6 +64,20 @@ class Policy:
     degree_widths: dict = field(default_factory=lambda: {"higher": 5, "middle": 2, "lower": 1})
     # M2
     candidate_windows: int = 3            # last N pivot windows per pattern size (the plugin's existing value)
+    # M2 leg composition (prompt 4, A2): a leg may be a run of 3 or 5 consecutive legs that validates at the next lower
+    # degree, recursively up to this depth (0 = consecutive windows only). Composed windows span at most
+    # compose_max_legs middle-degree legs (bounds the search; the book gives no number).
+    max_compose_depth: int = 2
+    compose_max_legs: int = 11
+    # Prompt 4, B3: a live (ACTIVE) primary is relabelled only when a challenger outranks it by more than
+    # relabel_margin guide-score units on relabel_confirm consecutive evaluations (hysteresis, no flip-flop).
+    # track_evaluations = how many of the newest pivot confirmations are replayed to keep that state.
+    relabel_margin: float = .25
+    relabel_confirm: int = 2
+    track_evaluations: int = 12
+    # Prompt 4, B7: a header / last-price label further than this many pixels (x the screenshot's price resolution)
+    # from the last visible candle's range means the latest bars are off-screen.
+    screenshot_price_tolerance_px: int = 3
     # M3 / M4 tolerances (existing plugin values: equal_tolerance .02, flat_min .90)
     equal_tolerance: float = .02          # "about equal / about the same level", as a fraction of the reference leg
     flat_min: float = .90                 # flat B retracement guideline
@@ -96,6 +110,9 @@ class Policy:
             raise ValueError("break_semantics must be CLOSED_BAR or INTRABAR")
         if self.entry_style not in ("CONSERVATIVE", "MODERATE", "AGGRESSIVE"):
             raise ValueError("entry_style must be CONSERVATIVE, MODERATE or AGGRESSIVE")
+        if self.max_compose_depth < 0 or self.compose_max_legs < 3 or self.relabel_confirm < 1 \
+                or self.track_evaluations < 1 or self.relabel_margin < 0:
+            raise ValueError("Invalid composition / relabel policy")
         if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:
             raise ValueError("Invalid wave policy")
 
@@ -166,5 +183,6 @@ def new_count(pattern: str, d: int, anchors, *, degree: str = "middle", position
             "anchors": [tuple(a) for a in anchors],          # (t, price, known) in time order; P0 first
             "rules": {}, "status": PENDING, "guides": {}, "score": 0.0,
             "invalidation": None,                             # {"price", "scope": WAVE_RULE|USER, "reason"}
+            "confirmation": None,                             # {"price", "reason"}: a close beyond it confirms
             "live_limits": [],                                # [{"price", "reason"}]
             "subdivisions": "UNVERIFIED", "projections": [], "warnings": []}

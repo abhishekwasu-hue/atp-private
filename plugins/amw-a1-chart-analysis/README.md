@@ -4,6 +4,16 @@ The AMW A1 skill: Elliott Wave and Demand–Supply analysis of supplied charts o
 four independent plans (Intraday Buy/Sell, Swing Buy/Sell) and Marathi reports. It is analytical only:
 broker execution is disabled and missing evidence means WAIT.
 
+## Elliott engine: what it reads (v0.10.0)
+
+- Corrective waves by position: a leg may be a run of three or five smaller legs (an expanded flat whose B is a
+  zigzag, a wave 2 that is a double zigzag, a wave-4 triangle), checked with the book's rules for that position.
+- The markings correct themselves: on every new closed bar each count is ACTIVE, COMPLETED, STALE or INVALIDATED;
+  a crossed count is relabelled, the change is logged and noted on the chart, and old projections turn grey.
+- A screenshot whose latest bars are off-screen keeps every plan at WAIT.
+- Details: `skills/amw-a1-chart-analysis/references/usage.md` ("Corrective waves and automatic re-marking");
+  open items with their defaults: `references/OPEN_QUESTIONS.md` (Q16-Q20).
+
 ## Claude Code (auto-update from this repository)
 
 Run this once on the laptop; the repository is private, so it uses your git login:

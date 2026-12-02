@@ -18,6 +18,10 @@ TRIANGLE = {"triangle", "triangle_running"}
 COMPOSITE = {"double_zigzag", "triple_zigzag", "double_three", "triple_three"}
 CORRECTIVE_3 = {"zigzag", "flat"}
 PATTERNS = MOTIVE | DIAGONAL | TRIANGLE | COMPOSITE | CORRECTIVE_3
+# Prompt 4, A1: where a stand-alone triangle may stand. Never wave 2, never A or B of a flat, never X of a double /
+# triple three, never W of a combination; B of a zigzag, wave 4, X of a double / triple zigzag and the last component
+# of a combination (or the E leg of a triangle) may be one. Generic "B" / "X" stay allowed for analyst input.
+TRIANGLE_POSITIONS = {"4", "B", "X", "FINAL_Y", "FINAL_Z", "ZZ_B", "X_DZ", "Y_DT", "Z_DT", "TRI_E"}
 TRIANGLE_FAMILIES = {"triangle", "contracting_triangle", "expanding_triangle", "barrier_triangle", "running_triangle"}
 CORRECTIVE_FAMILIES = {"zigzag", "flat", "regular_flat", "expanded_flat", "running_flat",
                        "double_zigzag", "triple_zigzag", "double_three", "triple_three"} | TRIANGLE_FAMILIES
@@ -32,6 +36,8 @@ def expected_anchors(pattern: str) -> int:
 
 
 def _form(child) -> str:
+    if isinstance(child, dict):
+        return str(child.get("pattern"))
     return str(getattr(child, "pattern", child))
 
 
@@ -54,8 +60,8 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
     rules: dict = {"completion": PASS if complete else PENDING}
     guides: dict = {}
     limits: list = []
-    out = {"rules": rules, "guides": guides, "subtype": None, "b_retracement": None,
-           "invalidation": None, "live_limits": limits, "pattern": pattern}
+    out = {"rules": rules, "guides": guides, "subtype": None, "b_retracement": None, "forming_reading": None,
+           "invalidation": None, "confirmation": None, "live_limits": limits, "pattern": pattern}
 
     def check(name, condition):
         rules[name] = INSUFFICIENT if condition is None else PASS if condition else FAIL
@@ -88,6 +94,13 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
             auto(prices[0], "X must not go beyond the start of W (VG p.73)")
     elif pattern in CORRECTIVE_3:
         _three(pattern, p, L, n, complete, subdivisions, forms, policy, check, guide, out)
+        if n == 4 and not complete:
+            # Prompt 4, A4: C forming is a motive wave, so its wave 2 never goes beyond C's start (the end of B);
+            # a close beyond the end of A confirms C (expanded flat: the A end itself; zigzag: C beyond A, Z-G1).
+            kind = out.get("subtype") or pattern
+            auto(prices[2], "C forming: price beyond the end of B invalidates the C label (C is motive)")
+            if "running" not in str(kind):
+                out["confirmation"] = {"price": prices[1], "reason": "a close beyond the end of A confirms C"}
         if pattern == "zigzag":
             auto(prices[0], "Zigzag B never beyond the start of A (VG p.267)")
     elif pattern in TRIANGLE:
@@ -142,6 +155,8 @@ def _three(pattern, p, L, n, complete, subdivisions, forms, policy, check, guide
         if pattern == "flat":
             check("A_B_not_triangles", not any(str(f) in TRIANGLE_FAMILIES or str(f).endswith("triangle")
                                                for f in forms[:2]))
+        if pattern == "flat":
+            guide("flat_B_not_flat", "flat" not in str(forms[1]))              # "rarely a flat" -> guide
         if pattern == "zigzag" and b is not None:
             band = B_BANDS.get(_b_form(forms[1]))
             guide("B_band_for_form", None if band is None else band[0] <= b <= band[1])
@@ -156,6 +171,11 @@ def _three(pattern, p, L, n, complete, subdivisions, forms, policy, check, guide
             elif p[3] >= p[1] * (1 - tol):
                 name = "regular_flat"
             check("subtype_geometry", name != "flat_family_subtype_provisional")
+        elif not complete and n == 4 and b > 1 + tol:
+            # Prompt 4, A4: B beyond the start of A with C forming reads as an expanded flat (the common case; a running
+            # flat only if C stops short of A's end). The subtype stays provisional until C completes; a close beyond
+            # the end of A confirms the expanded reading.
+            out["forming_reading"] = "expanded_flat"
         out["subtype"] = name
 
 
@@ -181,7 +201,7 @@ def _b_form(name) -> str | None:
 
 
 def _triangle(p, L, n, times, position, subdivisions, policy, check, guide, out, level):
-    check("wave_position", None if position is None else str(position).upper() in {"4", "B", "X", "FINAL_Y", "FINAL_Z"})
+    check("wave_position", None if position is None else str(position).upper() in TRIANGLE_POSITIONS)
     check("subdivisions", None if subdivisions is None else tuple(subdivisions) == (3, 3, 3, 3, 3))
     tol = (L[0] if L else 0) * policy.equal_tolerance
     # Live checks with however many anchors exist (review M6). Contracting/barrier: C not beyond A end,
@@ -246,6 +266,12 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         if w3 <= w1 and not (n == 6 and complete):
             out["live_limits"].append({"price": level(p[4] + w3),
                                        "reason": "wave 3 < wave 1: wave 5 may not exceed wave 3 (VG p.32)"})
+    if diagonal and n >= 4:
+        # Prompt 4, A4: checked as soon as the wave exists. Contracting needs len(w3) < len(w1) and len(w4) < len(w2)
+        # (and len(w5) < len(w3)); expanding needs len(w3) > len(w1). Neither possible -> FAIL.
+        contracting_ok = L[2] < L[0] and (n < 5 or L[3] < L[1]) and (n < 6 or L[4] < L[2])
+        expanding_ok = L[2] > L[0]
+        check("diagonal_lengths", contracting_ok or expanding_ok)
     if n == 6:
         lengths = (L[0], L[2], L[4])
         if diagonal:
@@ -301,5 +327,7 @@ def validate_count(count: dict, policy: Policy | None = None, *, complete: bool 
     count["subtype"] = out["subtype"]
     count["b_retracement"] = out["b_retracement"]
     count["invalidation"] = out["invalidation"]
+    count["confirmation"] = out["confirmation"]
+    count["forming_reading"] = out["forming_reading"]
     count["live_limits"] = out["live_limits"]
     return count
