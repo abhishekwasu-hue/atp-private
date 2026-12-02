@@ -104,7 +104,9 @@ class Policy:
     time_window_frac: float = 0.10
     degree_ratio: float = 1 / 3
     overbalance_factor: float = 0.75
-    time_scenario_factor: float = 1.25          # T10: the scenario a forming correction's time evidence favours
+    time_scenario_factor: float = 1.25
+    # Owner Q27: the most finer-degree legs one count may span when every leg is read at one finer pivot set.
+    finer_max_legs: int = 25          # T10: the scenario a forming correction's time evidence favours
     rule_tolerance: float = 0.0
     # Prompt 6 G1 / Q2: the pivot readings of the same bars (pivot widths, small to large; each is run with equal-extreme
     # merging on and off), and the cross-check loop's stop: the ranking unchanged for `stable_passes` passes, or
