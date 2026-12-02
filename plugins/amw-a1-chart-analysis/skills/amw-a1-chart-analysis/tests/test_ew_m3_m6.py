@@ -32,9 +32,11 @@ class ImpulseRules(unittest.TestCase):
         self.assertEqual(out["status"], INSUFFICIENT)
 
     def test_wave2_beyond_origin_fails_strictly(self):
-        for prices in ([0, 10, -1], [0, 10, 0]):                           # I-R1 is strict: d*(P2-P0) > 0
-            for out in self.both("impulse", prices):
-                self.assertEqual(out["rules"]["wave_2_origin"], FAIL)
+        for out in self.both("impulse", [0, 10, -1]):                      # I-R1: d*(P2-P0) > 0
+            self.assertEqual(out["rules"]["wave_2_origin"], FAIL)
+        for out in self.both("impulse", [0, 10, 0]):                       # prompt 6 N2 / K-K: equal = EQUAL-AT-LIMIT
+            self.assertEqual(out["rules"]["wave_2_origin"], "EQUAL_AT_LIMIT")
+            self.assertEqual(out["at_limit"], ["I-R1"])
 
     def test_wave4_into_wave1_territory_fails(self):
         for out in self.both("impulse", [0, 10, 4, 14, 9]):

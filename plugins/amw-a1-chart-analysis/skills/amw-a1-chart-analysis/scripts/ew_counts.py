@@ -72,7 +72,9 @@ def _key(count: dict):
     evaluated = (count.get("score_detail") or {}).get("evaluated", 0)
     # K-E (owner 2 Dec, real NIFTY 15m): then the count that explains more of the chart (it starts earlier) - the chart
     # is read as one continuous unit, so a larger structure ending at the same pivot comes before a part of it.
-    return (STATUS_RANK.get(count["status"], 9), missing, -count.get("score", 0.0), complexity(count["pattern"]),
+    # Prompt 6 N4: the likelihood (weighted guides, EQUAL-AT-LIMIT reduced) when ranked; the plain score otherwise.
+    likelihood = count.get("weight_raw", count.get("score", 0.0))
+    return (STATUS_RANK.get(count["status"], 9), missing, -likelihood, -count.get("score", 0.0), complexity(count["pattern"]),
             -count["anchors"][-1][0], count["anchors"][0][0], -evaluated, -len(count["anchors"]))
 
 
@@ -187,13 +189,16 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
 
     swings = _usable(middle, cutoff)
     pool += compose_candidates(swings, policy, judge=judge_composed)
-    out = rank(pool, last_price=last_price)
+    out = rank(pool, last_price=last_price, policy=policy)
     out["last_pivot_t"] = last_t
     return out
 
 
-def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
-    """Order counts, demote breached ones, pick primary / alternate, set the agreement flag."""
+def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | None = None,
+         guide_weights: dict | None = None) -> dict:
+    """Order counts, demote breached ones, pick primary / alternate, set the agreement flag. Every rule-passing count
+    gets its likelihood weight % and why (prompt 6 N4, ew_likelihood)."""
+    from ew_likelihood import assign
     live, demoted = [], []
     for c in pool:
         if c["status"] == FAIL:
@@ -203,6 +208,7 @@ def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
             demoted.append(c)
             continue
         live.append(c)
+    assign(live, policy or Policy(), guide_weights)
     live.sort(key=_key)
     primary = live[0] if live else None
     alternate = next((c for c in live[1:] if not _same(c, primary)), None) if primary else None
@@ -214,7 +220,8 @@ def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
             "ranked": live, "demoted": demoted,
             "rejected_counts": [{"pattern": c["pattern"], "anchors": [a[1] for a in c["anchors"]],
                                  "direction": c["direction"],
-                                 "failed": sorted(k for k, v in c.get("rules", {}).items() if v == FAIL)}
+                                 "failed": sorted(k for k, v in c.get("rules", {}).items() if v == FAIL),
+                                 "failed_ids": c.get("failed_ids") or []}
                                 for c in rejected[:12]],
             "rejected": sum(c["status"] == FAIL for c in pool),
             "dual_plan": agreement == "OPPOSE"}

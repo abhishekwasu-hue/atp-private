@@ -16,6 +16,8 @@ from typing import Any
 
 PASS, FAIL, PENDING, INSUFFICIENT = "PASS", "FAIL", "PENDING", "INSUFFICIENT_DATA"
 WARN = "WARN"
+# Prompt 6 N2: a rule level met within Policy.rule_tolerance - kept, flagged, weight reduced (never a FAIL).
+EQUAL_AT_LIMIT = "EQUAL_AT_LIMIT"
 HIGH, LOW = "HIGH", "LOW"
 
 # Book ratio sets per use (App. A); no global list (review L2).
@@ -56,6 +58,11 @@ class Pivot:
         return 1 if self.kind == HIGH else -1
 
 
+# Prompt 6 N4: guide weights (a guide not named weighs 1.0). The book does not quantify its emphasis, so every guide
+# starts equal (OPEN_QUESTIONS Q23); the calibration store (ew_likelihood) re-weights them from measured hit-rates, and
+# the owner may set them here. Calibration never touches a rule.
+GUIDE_WEIGHTS: dict = {}
+
 @dataclass
 class Policy:
     """Every threshold the book leaves unquantified, in one place (C6). None = not set by the owner:
@@ -84,6 +91,14 @@ class Policy:
     # configured degree only.
     degree_ladder: tuple = (5, 8, 12, 16)
     min_degree_swings: int = 9
+    # Prompt 6 N2: a RULE level met within this many price units (screenshot mode: the pixel tolerance converted to
+    # price) is EQUAL-AT-LIMIT - kept, flagged, its weight multiplied by `at_limit_factor`; beyond it the rule FAILs.
+    rule_tolerance: float = 0.0
+    at_limit_factor: float = 0.5
+    # Prompt 6 N4: guide weights (book emphasis; 1.0 when not named) and the calibration store's minimum resolved
+    # cases per pattern / position before a measured hit-rate is reported or used to re-weight guides.
+    guide_weights: dict = field(default_factory=lambda: dict(GUIDE_WEIGHTS))
+    min_calibration_cases: int = 20
     # M3 / M4 tolerances (existing plugin values: equal_tolerance .02, flat_min .90)
     equal_tolerance: float = .02          # "about equal / about the same level", as a fraction of the reference leg
     flat_min: float = .90                 # flat B retracement guideline
@@ -121,6 +136,9 @@ class Policy:
             raise ValueError("Invalid composition / relabel policy")
         if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:
             raise ValueError("Invalid wave policy")
+        if self.rule_tolerance < 0 or not 0 < self.at_limit_factor <= 1 or self.min_calibration_cases < 1 \
+                or any(float(w) < 0 for w in self.guide_weights.values()):
+            raise ValueError("Invalid likelihood policy")
 
     @classmethod
     def from_data(cls, data: dict | None) -> "Policy":
@@ -175,7 +193,8 @@ def project(anchor: float, d: int, ratio: float, base: float) -> float:
 
 
 def worst(statuses) -> str:
-    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS."""
+    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS (EQUAL_AT_LIMIT counts as PASS;
+    the count carries it in `at_limit` and its weight is reduced, prompt 6 N2)."""
     values = list(statuses)
     for s in (FAIL, PENDING, INSUFFICIENT):
         if s in values:
