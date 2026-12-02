@@ -116,7 +116,8 @@ def plans(state: dict, sub: dict | None) -> list[dict]:
 
 
 def scenarios(motive_start: float, motive_end: float, matrix: dict | None = None,
-              prior_lower_fourth: float | None = None) -> list[dict]:
+              prior_lower_fourth: float | None = None, time: dict | None = None,
+              policy: Policy | None = None) -> list[dict]:
     """R1 / R2: both characters of a forming correction with their weights, confirmation and void levels."""
     d = _d(motive_start, motive_end)
     full = abs(motive_end - motive_start)
@@ -136,6 +137,23 @@ def scenarios(motive_start: float, motive_end: float, matrix: dict | None = None
             "retracements": {".236": lvl(.236), ".382": lvl(.382)},
             "confirms": "overlapping legs that hold above the .382 retracement and take more bars",
             "void": f"a close beyond the .5 retracement ({lvl(.5)})"}
+    # Prompt 7 R / T10: each scenario carries its expected time window; a forming correction's time evidence shifts the
+    # weights (shallow price after few bars keeps the sideways scenario open; deep price reached quickly favours sharp).
+    if time:
+        policy = policy or Policy()
+        ws = time.get("windows") or []
+        deep["time_windows"] = [w for w in ws if w["ratio"] <= .618]
+        side["time_windows"] = [w for w in ws if 1.0 <= w["ratio"] <= 1.618]
+        f = float(policy.time_scenario_factor)
+        ch = time.get("character")
+        if ch == "INCOMPLETE?":
+            side["weight"] *= f
+        elif ch == "PRICE":
+            deep["weight"] *= f
+        total = deep["weight"] + side["weight"]
+        if total:
+            deep["weight"], side["weight"] = round(100 * deep["weight"] / total, 1), round(100 * side["weight"] / total, 1)
+        deep["time_note"] = side["time_note"] = time.get("scenario_note")
     return sorted([deep, side], key=lambda x: -x["weight"])
 
 

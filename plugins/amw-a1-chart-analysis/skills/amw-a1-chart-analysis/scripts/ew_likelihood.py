@@ -40,9 +40,14 @@ def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tupl
     raw = FLOOR + (1 - FLOOR) * (1 + balance) / 2 if total else FLOOR
     at_limit = list(count.get("at_limit") or [])
     raw *= policy.at_limit_factor ** len(at_limit)
+    # Prompt 7 T5: an OVERBALANCED correction inside the count (wave 4 beyond wave 2 in bars AND points) argues that the
+    # larger trend the count assumes may be changing: its weight is cut (the alternates' shares rise); never a discard.
+    overbalanced = bool((count.get("time") or {}).get("overbalanced"))
+    if overbalanced:
+        raw *= policy.overbalance_factor
     why = {"raised": sorted((n, float(weights.get(n, 1.0))) for n, s in statuses.items() if s == PASS),
            "lowered": sorted((n, float(weights.get(n, 1.0))) for n, s in statuses.items() if s == WARN),
-           "at_limit": at_limit}
+           "at_limit": at_limit, "overbalanced": overbalanced}
     return raw, why
 
 
@@ -59,6 +64,8 @@ def why_text(why: dict) -> str:
         parts.append("- " + ", ".join(n for n, _ in why["lowered"]))
     if why["at_limit"]:
         parts.append("at limit: " + ", ".join(why["at_limit"]))
+    if why.get("overbalanced"):
+        parts.append("overbalanced in time and price")
     return "; ".join(parts) or "no guide evaluated"
 
 

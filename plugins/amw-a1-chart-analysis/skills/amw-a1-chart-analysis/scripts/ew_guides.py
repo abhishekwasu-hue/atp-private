@@ -445,4 +445,46 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
                     g[name] = _g("NOT_YET", reason="C still forming", was=g[name]["status"])
     if fam not in ("impulse", "diagonal"):
         g["depth_of_correction"] = depth_fit(p[-1], lower.get("prev_wave4"))
+    g.update(time_guides(count, fam, p, x, policy, lower))
     return g, float(sum(1 for v in g.values() if v["status"] == PASS))
+
+
+def time_guides(count: dict, fam: str, p, x, policy: Policy, lower: dict) -> dict:
+    """Prompt 7 Part T as guides (bar counts only; never a discard or a trigger). The per-count time report (legs, PR / TR,
+    windows, projections, degree breaks, overbalance) is stored on count["time"]."""
+    import ew_time as T
+    g: dict[str, dict] = {}
+    rep: dict = {"legs": T.summary(p, x), "degree_breaks": T.degree_breaks(p, x, policy)}
+    forming = count.get("complete") is False
+    if fam in ("impulse", "diagonal") and len(p) >= 3:
+        w2 = T.retracements(p[0], p[1], p[2], x[0], x[1], x[2])
+        ch2 = T.character(w2["pr"], w2["tr"], policy)
+        rep["wave2"] = {**w2, "character": ch2, "windows": T.windows(x[1], w2["bars_wave"], policy)}
+        g["time_depth_2"] = T.depth_guide(w2["pr"], w2["tr"], policy, forming=forming and len(p) == 3)
+        if len(p) >= 5:
+            w4 = T.retracements(p[2], p[3], p[4], x[2], x[3], x[4])
+            ch4 = T.character(w4["pr"], w4["tr"], policy)
+            rep["wave4"] = {**w4, "character": ch4, "windows": T.windows(x[3], w4["bars_wave"], policy)}
+            g["time_depth_4"] = T.depth_guide(w4["pr"], w4["tr"], policy, forming=forming and len(p) == 5)
+            g["time_alternation"] = T.alternation_guide(ch2, ch4, w2["bars_correction"], w4["bars_correction"])
+            ob = T.overbalance(w2["bars_correction"], abs(p[2] - p[1]), w4["bars_correction"], abs(p[4] - p[3]))
+            rep["overbalance"] = ob
+            rep["overbalanced"] = bool(ob.get("overbalanced"))
+            rep["wave5_projection"] = T.wave5_projection(x)
+        if len(p) >= 6:
+            g["time_divider"] = T.divider_guide(x[0], x[4], x[5], policy)
+        if fam == "diagonal" and len(p) >= 6:
+            rep["diagonal_reversal"] = T.diagonal_reversal(x[0], x[5])
+    elif len(p) >= 3:                                         # zigzag / flat / combination / triangle: B (or X) vs A
+        b = T.retracements(p[0], p[1], p[2], x[0], x[1], x[2])
+        rep["B"] = {**b, "character": T.character(b["pr"], b["tr"], policy)}
+        prior = lower.get("prior_motive")                     # (prices, indices) of the wave this count corrects
+        if prior and len(p) >= 2:
+            (pp0, pp1), (ii0, ii1) = prior
+            whole = T.retracements(pp0, pp1, (min(p) if pp1 > pp0 else max(p)), ii0, ii1, x[-1])
+            ch = T.character(whole["pr"], whole["tr"], policy)
+            rep["correction"] = {**whole, "character": ch, "windows": T.windows(ii1, whole["bars_wave"], policy)}
+            g["time_depth"] = T.depth_guide(whole["pr"], whole["tr"], policy, forming=forming)
+            g["time_form"] = T.form_guide(count.get("subtype") or count.get("pattern"), ch)
+    count["time"] = rep
+    return g

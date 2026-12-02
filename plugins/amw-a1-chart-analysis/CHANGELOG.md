@@ -1,5 +1,20 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.12.0: prompt 7 - time analysis (bar counts only, guide evidence only)
+
+- ew_time: durations in bars (T0), price and time retracement with time windows .382 / .618 / 1.0 / 1.618 / 2.618
+  (+/- max(2 bars, 10% of the corrected wave)) (T1), correction character PRICE / TIME / HYBRID / INCOMPLETE? (T2),
+  form vs character (T3), alternation in time with the 4 / 2 bar ratio reported only (T4), alternate time projection and
+  OVERBALANCED warning (T5), time dividers (T6), degree break (T7), the book's bar-count projections (T8), velocity (T9),
+  the forming correction's time state (T10).
+- Guides: time_depth_2 / time_depth_4 / time_alternation / time_divider on motive counts; time_depth / time_form on a
+  correction after a complete motive count and on every reading-matrix row (depth passes in price OR in time). An
+  OVERBALANCED count's weight is multiplied by `overbalance_factor` (never a discard). Scenarios carry their time windows
+  and T10 shifts their weights.
+- Report: PR / TR / time character in the matrix table and the status panel; the chart draws the time boxes of the last
+  correction and its corrected wave and the time windows inside the drawn bars (no dates).
+- Answer keys K-T1 .. K-T8 in tests/test_ew_prompt7.py; OPEN_QUESTIONS Q28.
+
 ## 0.11.0: prompt 6 - the full Elliott Wave engine (rules discard, guides rank, several readings, self-check)
 
 - Book rule IDs on every FAIL (I-R1..4, D-R1..6, Z-R1/2, ZZ-R1/2, F-R1/2, T-R1/2, C-R1..3); EQUAL-AT-LIMIT band

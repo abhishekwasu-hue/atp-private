@@ -93,6 +93,18 @@ class Policy:
     min_degree_swings: int = 9
     # Prompt 6 N2: a RULE level met within this many price units (screenshot mode: the pixel tolerance converted to
     # price) is EQUAL-AT-LIMIT - kept, flagged, its weight multiplied by `at_limit_factor`; beyond it the rule FAILs.
+    # Prompt 7 Part T (time, bar counts only; guide evidence): a correction is shallow in price below `shallow_pr`, long
+    # in time from `long_tr` (time / corrected-wave bars); a time window is +/- max(`time_window_min_bars`,
+    # `time_window_frac` x its base); two adjacent waves below `degree_ratio` of each other in price AND bars cannot be of
+    # one degree; an OVERBALANCED correction multiplies the weight of the counts that assume the trend continues by
+    # `overbalance_factor`.
+    shallow_pr: float = 0.382
+    long_tr: float = 0.618
+    time_window_min_bars: int = 2
+    time_window_frac: float = 0.10
+    degree_ratio: float = 1 / 3
+    overbalance_factor: float = 0.75
+    time_scenario_factor: float = 1.25          # T10: the scenario a forming correction's time evidence favours
     rule_tolerance: float = 0.0
     # Prompt 6 G1 / Q2: the pivot readings of the same bars (pivot widths, small to large; each is run with equal-extreme
     # merging on and off), and the cross-check loop's stop: the ranking unchanged for `stable_passes` passes, or

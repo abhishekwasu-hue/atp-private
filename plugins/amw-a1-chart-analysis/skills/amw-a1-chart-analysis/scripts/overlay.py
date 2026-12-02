@@ -20,7 +20,9 @@ COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
           "Fib level":"#0d9488","Fib cluster":"#f59e0b","Channel":"#0369a1","Thrust":"#be185d",
           "Invalidation":"#e11d48",
           # Prompt 4, Part C: lower-degree sub-waves, stale (crossed) counts, the confirmation level, the status panel.
-          "Subwave":"#60a5fa","Stale":"#94a3b8","Confirmation":"#16a34a","Status panel":"#1f2937"}
+          "Subwave":"#60a5fa","Stale":"#94a3b8","Confirmation":"#16a34a","Status panel":"#1f2937",
+          # Prompt 7 L2: the time box of the corrected wave and of its correction, the time windows (bar counts only).
+          "Time box":"#0891b2","Time window":"#a3a3a3"}
 LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken / dead zone","Swap":"Swap level (flip)",
                 "Spring":"Spring","Elliott Wave":"Primary count","Alternate Wave Count":"Alternate count",
                 "Bullish swing":"HH / HL","Bearish swing":"LH / LL","Swing":"First swing H / L",

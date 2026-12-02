@@ -139,6 +139,18 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
     if full:                                                                             # prompt 6 L2: readings
         top = "; ".join(f"{x['pattern']} {x['weight']}%" for x in full.get("pooled", [])[:2])
         lines.append(f"READINGS: {full.get('agreement')} ({top}) · {full.get('status')}")
+    got = last_correction(p)                                                             # prompt 7 L2: PR / TR
+    if got and got[1].get("tr") is not None:
+        rep = got[1]
+        name = {3: "wave 4", 1: "wave 2" if (p or {}).get("pattern") in ("impulse", "extended_1", "extended_3",
+                                                                          "extended_5", "truncated", "leading", "ending")
+                else "B"}[got[0]]
+        lines.append(f"TIME {name}: PR {rep['pr']:.2f} | TR {rep['tr']:.2f} ({rep.get('bars_correction')} / "
+                     f"{rep.get('bars_wave')} bars) | {rep.get('character') or '-'}")
+    if (p or {}).get("time", {}).get("overbalanced"):
+        lines.append("  OVERBALANCED in time and price: the larger trend may be changing")
+    for br in ((p or {}).get("time") or {}).get("degree_breaks", [])[:1]:
+        lines.append(f"  degree break: legs {br['legs'][0]}-{br['legs'][1]} ({br['bars'][0]} / {br['bars'][1]} bars)")
     zone = (engine.get("live") or {}).get("zone") or {}
     if zone.get("low") is not None:                                                      # prompt 6 L2: target zone
         lines.append(f"TARGET ZONE: {_px(zone['low'])}-{_px(zone['high'])} ({', '.join(zone.get('members', []))})")
@@ -256,8 +268,48 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
         if trig.get("t") is not None and trig.get("level") is not None:
             add("Elliott Wave", [(trig["t"], trig["level"])], label=f'relabel: beyond {_px(trig["level"])}',
                 style="Stale", small=True, provisional=True)
+    out.extend(i for i in time_items(engine.get("primary"), seen) if all(price_lo <= p <= price_hi for _, p in i["points"]))
     out.append({"layer": "Elliott Wave", "shape": "panel", "points": [], "lines": status_lines(engine, status)})
     return out
+
+
+def last_correction(count: dict | None) -> tuple[int, dict] | None:
+    """Prompt 7: the count's last measured correction (wave 4, else wave 2, else B) and its time report."""
+    t = (count or {}).get("time") or {}
+    for key, k in (("wave4", 3), ("wave2", 1), ("B", 1)):
+        if t.get(key) and t[key].get("pr") is not None:
+            return k, t[key]
+    return None
+
+
+def time_items(count: dict | None, seen) -> list[dict]:
+    """Prompt 7 L2: a time box (width = duration, height = price range) for the corrected wave and for its correction,
+    labelled "PR x.xx | TR y.yy | character", and the time windows that fall inside the drawn bars (no dates)."""
+    got = last_correction(count)
+    if not got:
+        return []
+    k, rep = got
+    a = count["anchors"]
+    if k + 1 >= len(a):
+        return []
+    wave, corr = (a[k - 1], a[k]), (a[k], a[k + 1])
+    label = f'PR {rep["pr"]:.2f} | TR {rep["tr"]:.2f} | {rep.get("character") or "-"}' if rep.get("tr") is not None else None
+    items = [{"layer": "Elliott Wave", "shape": "zone", "style": "Time box", "thin": True,
+              "points": [(wave[0][0], wave[0][1]), (wave[1][0], wave[1][1])], "label": "corrected wave"},
+             {"layer": "Elliott Wave", "shape": "zone", "style": "Time box",
+              "points": [(corr[0][0], corr[0][1]), (corr[1][0], corr[1][1])], "label": label}]
+    times = sorted(seen)
+    if wave[1][0] in times:
+        i_end = times.index(wave[1][0])
+        lo, hi = min(wave[0][1], corr[1][1]), max(wave[0][1], wave[1][1])
+        for w in rep.get("windows") or []:
+            centre = i_end + int(round(w["ratio"] * (rep.get("bars_wave") or 0)))
+            half = int(round(w["half"]))
+            j0, j1 = centre - half, centre + half
+            if 0 <= j0 and j1 < len(times):
+                items.append({"layer": "Elliott Wave", "shape": "zone", "style": "Time window", "thin": True,
+                              "points": [(times[j0], lo), (times[j1], hi)], "label": f'{w["ratio"]:g}'})
+    return items
 
 
 def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None = None) -> list[dict]:
