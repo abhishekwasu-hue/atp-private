@@ -36,6 +36,10 @@ PAPER_CMD_MODULES = ("paper/manual.py", "paper/commands.py", "paper/today_view.p
 PAPER_CMD_NOTE = ("owner 26 Nov ('Ho, kar'): the Telegram service's ✋ /paper and /status /positions /pause /resume /exit commands and its "
                   "manual sweep (telegram_bot imports paper.manual / paper.commands; without them every poll logged an ImportError) - copied "
                   "from the same commit with the same import rewrite")
+EOD_MODULES = ("eod_digest.py", "eod_trade_summary.py", "pnl_reports.py", "bots_common/area_alert.py")
+EOD_NOTE = ("owner 2 Dec ('market band jhalyavar sudhha analysis yet hote ... purnatah band'): Trade's ONE end-of-day message "
+            "(eod_digest.py, 15:45 IST: P&L, signals, area visits, WATCH, engine, charts link) and the modules it reads, copied from "
+            "the same commit with the same import rewrite; atp_private.srv2.runner sends it once per trading day")
 MODULES = ("strategy.py", "paper/__init__.py", "paper/engine_entry.py", "paper/bot_hooks.py", "paper/config.py",
            "paper/lots.py", "paper/pause.py", "bots_common/gate_alert.py", "bots_common/error_once.py")
 NOTE = ("owner 18 Nov (SRV2, 15M SRv2 port AS IS): the bot's engine-entry glue copied from the same commit with the same import "
@@ -64,7 +68,8 @@ def main(argv=None):
     for key, mods, note in (("srv2_glue", MODULES, NOTE), ("srv2_engine", ENGINE_MODULES, ENGINE_NOTE),
                              ("srv2_runner", RUNNER_MODULES, RUNNER_NOTE),
                              ("srv2_vision", VISION_MODULES, VISION_NOTE),
-                             ("srv2_paper_commands", PAPER_CMD_MODULES, PAPER_CMD_NOTE)):
+                             ("srv2_paper_commands", PAPER_CMD_MODULES, PAPER_CMD_NOTE),
+                             ("srv2_eod_digest", EOD_MODULES, EOD_NOTE)):
         if a.only and key != a.only:
             continue
         later[key] = {"note": note, "modules": _copy(src, pkg, tops, AIR, mods), "tests": []}
