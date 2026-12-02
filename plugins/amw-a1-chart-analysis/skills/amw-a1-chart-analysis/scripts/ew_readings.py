@@ -111,13 +111,15 @@ def cross_check(readings: list[dict], policy: Policy) -> tuple[list[dict], list[
     pool: dict[tuple, dict] = {}
     n = len(readings) or 1
     for r in readings:
-        # A reading's share: likelihood among its counts in the primary's status class (the counts it could rank first).
-        best = r["primary"]["status"] if r["primary"] else None
-        peers = [c for c in r["ranked"] if c.get("status") == best and c.get("status") != FAIL]
-        total = sum(float(c.get("weight_raw", 0.0)) for c in peers) or 1.0
+        # What a reading puts forward: its primary and alternate, sharing 100 % by their likelihood (an alternate
+        # without a likelihood, or a primary alone, gets the whole share).
+        peers = [c for c in (r["primary"], r.get("alternate")) if c and c.get("status") != FAIL]
+        total = sum(float(c.get("weight_raw", 0.0)) for c in peers)
         for c in peers:
-            e = pool.setdefault(_key(c), {"count": c, "shares": [], "readings": [], "penalty": 1.0, "falsified": []})
-            e["shares"].append(100.0 * float(c.get("weight_raw", 0.0)) / total)
+            e = pool.setdefault(_key(c), {"count": c, "shares": [], "readings": [], "widths": [], "penalty": 1.0,
+                                          "falsified": []})
+            e["shares"].append(100.0 * float(c.get("weight_raw", 0.0)) / total if total else 100.0 / len(peers))
+            e["widths"].append(r["width"])
             e["readings"].append(f"w{r['width']}{'' if r['merge_equal'] else ' unmerged'}")
     rejected = [(f"w{r['width']}{'' if r['merge_equal'] else ' unmerged'}", _rejected_keys(r)) for r in readings]
 
@@ -128,7 +130,9 @@ def cross_check(readings: list[dict], policy: Policy) -> tuple[list[dict], list[
         total = sum(e["raw"] for e in pool.values()) or 1.0
         for e in pool.values():
             e["weight"] = round(100.0 * e["raw"] / total, 1)
-        return sorted(pool.values(), key=lambda e: (-e["raw"], e["count"]["anchors"][0][0]))
+        # Ties: the count put forward by the larger reading first (the chart is read at the largest degree that still
+        # shows enough swings - OPEN_QUESTIONS Q22), then the one that starts earlier (more of the chart explained).
+        return sorted(pool.values(), key=lambda e: (-round(e["raw"], 6), -max(e["widths"]), e["count"]["anchors"][0][0]))
 
     passes, stable, order = [], 0, None
     ranked = weigh()

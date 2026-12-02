@@ -199,6 +199,7 @@ def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | 
     """Order counts, demote breached ones, pick primary / alternate, set the agreement flag. Every rule-passing count
     gets its likelihood weight % and why (prompt 6 N4, ew_likelihood)."""
     from ew_likelihood import assign
+    from ew_rules import rule_id
     live, demoted = [], []
     for c in pool:
         if c["status"] == FAIL:
@@ -221,7 +222,8 @@ def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | 
             "rejected_counts": [{"pattern": c["pattern"], "anchors": [a[1] for a in c["anchors"]],
                                  "direction": c["direction"],
                                  "failed": sorted(k for k, v in c.get("rules", {}).items() if v == FAIL),
-                                 "failed_ids": c.get("failed_ids") or []}
+                                 "failed_ids": [rule_id(c["pattern"], k) for k in
+                                                sorted(k for k, v in c.get("rules", {}).items() if v == FAIL)]}
                                 for c in rejected[:12]],
             "rejected": sum(c["status"] == FAIL for c in pool),
             "dual_plan": agreement == "OPPOSE"}

@@ -176,7 +176,27 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
            "warnings": (primary or {}).get("warnings", []), "execution_eligible": False}
     _attach_m7_m9(out, rows, data, policy)
     _retire_setups(out, counts.get("relabels", []), rows, policy)
+    if ranked is None and data.get("full_engine", True):
+        out["full"] = _full(rows, data, cutoff)
     return out
+
+
+def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
+    """Prompt 6: the readings, the cross-check, the matrix of the latest correction, the verification (ew_full)."""
+    from ew_full import analyze, marathi_tables
+    rep = analyze(rows, data, cutoff=cutoff)
+    rd = rep["readings"]
+    return {"agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
+            "pooled": [{"pattern": e["count"]["pattern"], "anchors": [a[1] for a in e["count"]["anchors"]],
+                        "weight": e["weight"], "readings": e["readings"], "why": e["count"].get("why_text")}
+                       for e in rd["pooled"][:4]],
+            "matrix": None if not rep["matrix"] else {
+                "position": rep["matrix"]["position"], "levels": rep["matrix"]["levels"],
+                "rows": [{"form": r["form"], "parts": r["parts"], "result": r["result"], "weight": r.get("weight"),
+                          "character": r["character"], "depth": r["depth"], "failed_ids": r.get("failed_ids", [])}
+                         for r in rep["matrix"]["rows"]]},
+            "scenarios": rep["scenarios"], "verification": rep["verification"], "status": rep["status"],
+            "marathi": marathi_tables(rep)}
 
 
 def pick_degree(rows: list[dict], policy: Policy, counts: dict, cutoff: int | None) -> tuple[dict, Policy, int]:

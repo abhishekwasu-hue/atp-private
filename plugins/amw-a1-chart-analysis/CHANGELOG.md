@@ -1,5 +1,23 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.11.0: prompt 6 - the full Elliott Wave engine (rules discard, guides rank, several readings, self-check)
+
+- Book rule IDs on every FAIL (I-R1..4, D-R1..6, Z-R1/2, ZZ-R1/2, F-R1/2, T-R1/2, C-R1..3); EQUAL-AT-LIMIT band
+  (`rule_tolerance`, kept with `at_limit_factor`) for I-R1, I-R3, Z-R2, ZZ-R2.
+- Likelihood: weight % per span from the weighted guide balance, a "why" column, a calibration store (hit-rate per
+  pattern / position after `min_calibration_cases`; re-weights guides only).
+- Reading matrix: every corrective form x leg partition x position, ends included (the rest = the forming next wave),
+  FAIL rows kept with their rule IDs; supplied labels tested as hypotheses (N1); character SHARP / SIDEWAYS, depth.
+- Several readings (`reading_thresholds` 2 / 5 / 8 x equal-extreme merging on / off), AGREED / AMBIGUOUS, an iterative
+  cross-check that falsifies a leader failing a rule in another reading (pass log, `stable_passes`, `max_passes`);
+  origin UNVERIFIED at the chart edge.
+- Live state: stale projections, the target zone from independent anchors, wave-5 projections, the forming leg's
+  sub-count, plans at two degrees (armed only in their own zone; option structure type only), deep / sideways
+  scenarios, the related-instrument comparison.
+- Self-verification table (ratios, wick check, bars after the last anchor, rules re-run, origin, notation) and the
+  Marathi tables; the chart panel shows weights %, rule IDs, READINGS and the target zone.
+- Answer keys K-F .. K-N in tests/test_ew_prompt6.py; references/PROMPT6_PLAN.md; OPEN_QUESTIONS Q23-Q26.
+
 ## 0.10.1: K-E from real bars - the degree a chart is read at (owner 2 Dec: "use the data, backtest it")
 
 - The chart is read at the LARGEST middle swing width (configured, or `Policy.degree_ladder` 5 / 8 / 12 / 16) that still

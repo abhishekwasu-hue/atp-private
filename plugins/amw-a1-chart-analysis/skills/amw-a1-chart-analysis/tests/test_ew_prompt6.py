@@ -205,8 +205,8 @@ class KI(unittest.TestCase):
         zz = _count("zigzag", [100, 90, 96, 85], weight_raw=0.9)
         fl = _count("flat", [100, 90, 99, 89], weight_raw=0.1)
         fails = [{"pattern": "zigzag", "anchors": [100, 90, 96, 85]}]
-        readings = [{"width": 2, "merge_equal": True, "primary": zz, "ranked": [zz, fl], "rejected_counts": []},
-                    {"width": 5, "merge_equal": True, "primary": zz, "ranked": [zz, fl], "rejected_counts": []},
+        readings = [{"width": 2, "merge_equal": True, "primary": zz, "alternate": fl, "ranked": [zz, fl], "rejected_counts": []},
+                    {"width": 5, "merge_equal": True, "primary": zz, "alternate": fl, "ranked": [zz, fl], "rejected_counts": []},
                     {"width": 8, "merge_equal": True, "primary": fl, "ranked": [fl], "rejected_counts": fails}]
         out = RD.combine(readings, Policy())
         self.assertIn("zigzag fails a rule in reading w8", out["passes"][0]["changed"])   # led on two readings ...
@@ -317,3 +317,24 @@ class KM(unittest.TestCase):
         self.assertNotEqual(leading["status"], FAIL)
         self.assertIn("I-R3", evaluate("impulse", [0, 10, 4, 14, 9])["failed_ids"])      # w4 into w1: impulse FAIL
         self.assertNotEqual(evaluate("leading", [0, 10, 4, 12, 7], position="1")["status"], FAIL)   # diagonal: allowed
+
+
+# --- slice 5: self-verification (K1-K2) and the Marathi tables (L1) ----------------------------------------------------
+import ew_full as FULL  # noqa: E402
+
+
+class Verification(unittest.TestCase):
+    def test_full_report_on_closed_bars(self):
+        rep = FULL.analyze(ka_bars())
+        checks = {r["check"] for r in rep["verification"]}
+        self.assertEqual(checks, {"ratios recomputed", "anchors on candle wicks", "bars after the last anchor",
+                                  "rules re-run on the final labels", "origin", "notation"})
+        text = FULL.marathi_tables(rep)
+        for head in ("## Readings", "## Primary / alternates", "## Verification", "डेटा काय दाखवत नाही"):
+            self.assertIn(head, text)
+
+    def test_a_failed_check_downgrades_to_unverified(self):
+        bars = ka_bars()
+        count = _count("zigzag", [999999, 1, 2, 3], t0=bars[5]["t"])                  # anchors not on any candle
+        table = FULL.verify(count, bars, Policy(), {"status": "VERIFIED", "bars_from_edge": 5})
+        self.assertEqual(next(r for r in table if r["check"] == "anchors on candle wicks")["result"], "FAIL")
