@@ -174,3 +174,69 @@ class KH(unittest.TestCase):
         from ew_matrix import structures_rule
         self.assertEqual(structures_rule(4), ["C-R1"])                                      # four structures
         self.assertEqual(structures_rule(3), [])
+
+
+# --- slice 3: readings (G1-G3), the cross-check loop (Q1-Q2), origin (N5); K-I, K-J -----------------------------------
+import ew_readings as RD  # noqa: E402
+from fixtures.ka_bars import bars as ka_bars  # noqa: E402
+
+
+def _count(pattern, prices, t0=0, status=PASS, weight_raw=0.5, direction=-1):
+    return {"pattern": pattern, "direction": direction, "status": status, "weight_raw": weight_raw,
+            "anchors": [(t0 + 10 * k, float(p), t0 + 10 * k) for k, p in enumerate(prices)]}
+
+
+class KI(unittest.TestCase):
+    """K-I: a small reading gives a zigzag, a larger one a flat for the same span -> AMBIGUOUS with both and weights;
+    a replay at an earlier cutoff is unchanged after bars are appended."""
+
+    def test_ambiguous_with_both(self):
+        zz = _count("zigzag", [100, 90, 96, 85])
+        fl = _count("flat", [100, 90, 99, 89])
+        readings = [{"width": 2, "merge_equal": True, "primary": zz, "ranked": [zz, fl], "rejected_counts": []},
+                    {"width": 8, "merge_equal": True, "primary": fl, "ranked": [fl], "rejected_counts": []}]
+        out = RD.combine(readings, Policy())
+        self.assertEqual(out["agreement"], "AMBIGUOUS")
+        self.assertEqual({p["pattern"] for p in out["primaries"]}, {"zigzag", "flat"})
+        self.assertTrue(all(p["weight"] > 0 for p in out["primaries"]))
+        self.assertGreaterEqual(len(out["passes"]), Policy().stable_passes)
+
+    def test_falsified_leader_is_demoted_and_logged(self):
+        zz = _count("zigzag", [100, 90, 96, 85], weight_raw=0.9)
+        fl = _count("flat", [100, 90, 99, 89], weight_raw=0.1)
+        fails = [{"pattern": "zigzag", "anchors": [100, 90, 96, 85]}]
+        readings = [{"width": 2, "merge_equal": True, "primary": zz, "ranked": [zz, fl], "rejected_counts": []},
+                    {"width": 5, "merge_equal": True, "primary": zz, "ranked": [zz, fl], "rejected_counts": []},
+                    {"width": 8, "merge_equal": True, "primary": fl, "ranked": [fl], "rejected_counts": fails}]
+        out = RD.combine(readings, Policy())
+        self.assertIn("zigzag fails a rule in reading w8", out["passes"][0]["changed"])   # led on two readings ...
+        self.assertEqual(out["primary"]["pattern"], "flat")                       # ... but fails a rule in the third
+        self.assertIn("fails a rule in reading", " ".join(" ".join(p["changed"]) for p in out["passes"]))
+
+    def test_replay_unchanged_after_bars_are_appended(self):
+        full = ka_bars()
+        cutoff = full[-3]["t"]
+        a = RD.run(full[:-2], Policy(), cutoff=cutoff)
+        b = RD.run(full, Policy(), cutoff=cutoff)
+        self.assertEqual(RD._primary_key(a["primary"]), RD._primary_key(b["primary"]))
+        self.assertEqual(a["agreement"], b["agreement"])
+        self.assertEqual(len(a["readings"]), 6)                                   # 3 widths x merge on / off
+
+
+class KJ(unittest.TestCase):
+    """K-J: the first visible bar is never an origin unless it is a confirmed swing of the larger reading."""
+
+    def test_origin(self):
+        rows = [{"t": 10 * k} for k in range(60)]
+        at_edge = _count("impulse", [100, 110, 105, 120], t0=0)
+        inside = _count("impulse", [100, 110, 105, 120], t0=200)
+        self.assertEqual(RD.origin_check(at_edge, rows, Policy())["status"], "UNVERIFIED")
+        self.assertEqual(RD.origin_check(inside, rows, Policy())["status"], "VERIFIED")
+
+    def test_wider_view_moves_the_origin(self):
+        full = ka_bars()
+        cut = RD.run(full[10:], Policy())                                         # starts in the middle of the rise
+        wide = RD.run(full, Policy())
+        self.assertLessEqual(RD._primary_key(wide["primary"])[2], RD._primary_key(cut["primary"])[2])
+        if cut["origin"]["status"] == "UNVERIFIED":
+            self.assertIn("wider view", cut["origin"]["ask"])

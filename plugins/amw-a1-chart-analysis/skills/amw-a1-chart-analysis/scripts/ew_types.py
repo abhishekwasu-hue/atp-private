@@ -94,6 +94,13 @@ class Policy:
     # Prompt 6 N2: a RULE level met within this many price units (screenshot mode: the pixel tolerance converted to
     # price) is EQUAL-AT-LIMIT - kept, flagged, its weight multiplied by `at_limit_factor`; beyond it the rule FAILs.
     rule_tolerance: float = 0.0
+    # Prompt 6 G1 / Q2: the pivot readings of the same bars (pivot widths, small to large; each is run with equal-extreme
+    # merging on and off), and the cross-check loop's stop: the ranking unchanged for `stable_passes` passes, or
+    # `max_passes`. merge_equal_extremes: equal adjacent extremes merge into the later one (the engine's M1 rule).
+    reading_thresholds: tuple = (2, 5, 8)
+    merge_equal_extremes: bool = True
+    stable_passes: int = 2
+    max_passes: int = 6
     at_limit_factor: float = 0.5
     # Prompt 6 N4: guide weights (book emphasis; 1.0 when not named) and the calibration store's minimum resolved
     # cases per pattern / position before a measured hit-rate is reported or used to re-weight guides.
@@ -136,6 +143,9 @@ class Policy:
             raise ValueError("Invalid composition / relabel policy")
         if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:
             raise ValueError("Invalid wave policy")
+        if len(self.reading_thresholds) < 1 or any(int(w) < 1 for w in self.reading_thresholds) \
+                or self.stable_passes < 2 or self.max_passes < self.stable_passes:
+            raise ValueError("Invalid readings policy")
         if self.rule_tolerance < 0 or not 0 < self.at_limit_factor <= 1 or self.min_calibration_cases < 1 \
                 or any(float(w) < 0 for w in self.guide_weights.values()):
             raise ValueError("Invalid likelihood policy")
