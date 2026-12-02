@@ -33,6 +33,56 @@ def guide_scores(count: dict, bars, policy: Policy, lower: dict | None = None) -
     return score(count, bars, policy, lower)
 
 
+def lower_evidence(count: dict) -> dict:
+    """Prompt 6 P2 / P3 / P6: the count's own verified lower-degree legs as guide evidence - subwave anchors of the
+    motive legs (extension, truncation, third-of-third, gap position), wave 4 of wave 3 (depth of wave 4) and the form of
+    wave B. Only legs whose subdivision was read (a dict entry) are used; an unread leg stays no evidence."""
+    out: dict = {}
+    subs = count.get("subdivisions")
+    if not isinstance(subs, list):
+        return out
+    motive = {}
+    for entry in subs:
+        if not isinstance(entry, dict):
+            continue
+        leg = int(entry.get("leg") or 0)
+        anchors = [tuple(a) for a in entry.get("anchors") or []]
+        if entry.get("waves") == 5 and leg in (1, 3, 5) and len(anchors) >= 4:
+            motive[leg] = anchors
+        if leg == 2 and entry.get("pattern"):
+            out["b_form"] = entry["pattern"]
+    if motive:
+        out["subwaves"] = motive
+    three = motive.get(3)
+    if three and len(three) >= 5:
+        out["wave4_of_3"] = (float(three[3][1]), float(three[4][1]))
+    return out
+
+
+MOTIVE_NAMES = ("impulse", "extended_1", "extended_3", "extended_5", "truncated")
+CORRECTION_NAMES = ("zigzag", "flat", "double_zigzag", "double_three", "triple_zigzag", "triple_three", "triangle")
+
+
+def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
+    """Prompt 6 H4 / I2: a correction that retraces a complete motive count ending where it starts gets that count's
+    wave 4 (the previous fourth wave of one lesser degree) as its depth evidence; guides and score are re-read."""
+    motives = {}
+    for m in pool:
+        if m.get("status") != FAIL and m.get("pattern") in MOTIVE_NAMES and len(m["anchors"]) == 6:
+            motives.setdefault(m["anchors"][-1][0], m)
+    for c in pool:
+        if c.get("status") == FAIL or c.get("pattern") not in CORRECTION_NAMES:
+            continue
+        m = motives.get(c["anchors"][0][0])
+        if m is None:
+            continue
+        lower = {**lower_evidence(c), "prev_wave4": (float(m["anchors"][3][1]), float(m["anchors"][4][1]))}
+        book, _ = guide_scores(c, bar_rows, policy, lower)
+        c["guides"] = {**c["guides"], **book}
+        c["score"], c["score_detail"] = score_guides(c["guides"])
+        c["prior_motive"] = [a[1] for a in m["anchors"]]
+
+
 def score_guides(guides: dict) -> tuple[float, dict]:
     """v0.9.1 follow-up 2: score = (PASS - WARN) / evaluated guides (evaluated = PASS or WARN; INSUFFICIENT_DATA and
     NOT_YET are not evaluated). No evaluated guide -> 0. M4 guides are dicts with "status"; the M3 guide strings that
@@ -125,8 +175,15 @@ def post_mortem(count: dict, forms=None) -> list[str]:
             sc = abs(a[3][1] - a[2][1]) / max(1, a[3][0] - a[2][0])
             if sc < sa:
                 warnings.append("C slope shallower than A: argues against a flat")
-    if count["pattern"].startswith("extended_") and count.get("guides", {}).get("extension_basis") == "FALLBACK":
-        warnings.append("extension judged by the length fallback, not by its own subwaves")
+    if count["pattern"].startswith("extended_"):
+        k = int(count["pattern"][-1])
+        ext = (count.get("guides") or {}).get("extension")
+        ext = ext if isinstance(ext, dict) else {}
+        method = (ext.get("method") or {}).get(k)
+        if method == "FALLBACK" or method is None:
+            warnings.append("extension judged by the length fallback, not by its own subwaves")
+        elif k not in (ext.get("candidates") or []):                    # P7: its subwaves are not the larger ones
+            warnings.append("extended wave whose own subwaves are not larger than the other motive waves")
     return warnings
 
 
@@ -150,7 +207,7 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
         if forms and len(forms) > 1 and forms[1] and judged["pattern"] == "zigzag":
             judged["b_form"] = forms[1]                       # zigzag B band by B's own composed form (A3)
         judged["complete"] = complete
-        book, _ = guide_scores(judged, bar_rows, policy)
+        book, _ = guide_scores(judged, bar_rows, policy, lower_evidence(judged))
         judged["guides"] = {**judged["guides"], **book, **composed_leg_guides(judged)}
         judged["score"], judged["score_detail"] = score_guides(judged["guides"])
         judged["warnings"] = list(judged.get("warnings", [])) + post_mortem(judged)
@@ -189,6 +246,7 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
 
     swings = _usable(middle, cutoff)
     pool += compose_candidates(swings, policy, judge=judge_composed)
+    _prior_fourth(pool, bar_rows, policy)
     out = rank(pool, last_price=last_price, policy=policy)
     out["last_pivot_t"] = last_t
     return out

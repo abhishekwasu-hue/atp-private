@@ -16,6 +16,10 @@
   scenarios, the related-instrument comparison.
 - Self-verification table (ratios, wick check, bars after the last anchor, rules re-run, origin, notation) and the
   Marathi tables; the chart panel shows weights %, rule IDs, READINGS and the target zone.
+- The count's own read lower-degree legs now feed the guides (extension, truncation, third-of-third, gap position, wave-4
+  depth, B form); a correction after a complete motive count reads that count's wave 4 as its depth target; the 2-4 line
+  broken after wave 5 is completion evidence (`channel_break`); the extension post-mortem compares the extended wave's
+  own subwaves; a reading's primary that is not one leg of a count in the next larger reading is NOT_NESTED (G2).
 - Answer keys K-F .. K-N in tests/test_ew_prompt6.py; references/PROMPT6_PLAN.md; OPEN_QUESTIONS Q23-Q26.
 
 ## 0.10.1: K-E from real bars - the degree a chart is read at (owner 2 Dec: "use the data, backtest it")

@@ -72,9 +72,39 @@ def run(bars, policy: Policy | None = None, *, cutoff: int | None = None, last_p
         readings.append({"width": width, "merge_equal": merge, "primary": out["primary"], "alternate": out["alternate"],
                          "ranked": out["ranked"], "failed_keys": {_key(c) for c in out.get("_failed", [])},
                          "rejected_counts": out.get("rejected_counts", [])})
+    nesting(readings)
     out = combine(readings, policy)
     out["origin"] = origin_check(out["primary"], [vars(r) for r in rows], policy)
     return out
+
+
+def fits_as_leg(count: dict, larger: list[dict]) -> bool:
+    """G2: the count's first and last anchors are two consecutive anchors (one leg) of a rule-passing count of the
+    larger reading."""
+    a0, a1 = count["anchors"][0][0], count["anchors"][-1][0]
+    for c in larger:
+        if c.get("status") == FAIL:
+            continue
+        times = [x[0] for x in c["anchors"]]
+        if any(t0 == a0 and t1 == a1 for t0, t1 in zip(times, times[1:])):
+            return True
+    return False
+
+
+def nesting(readings: list[dict]) -> None:
+    """G2: each reading's primary must fit as one leg of a count in the next larger reading (same merge setting);
+    one that does not is marked NOT_NESTED (its pooled weight is cut once); the largest reading has nothing above it
+    (UNCHECKED). Its own legs' match with the smaller reading is the subdivision evidence (ew_patterns)."""
+    widths = sorted({r["width"] for r in readings})
+    for r in readings:
+        up = [x for x in readings if x["merge_equal"] == r["merge_equal"] and
+              widths.index(x["width"]) == widths.index(r["width"]) + 1]
+        if not r["primary"]:
+            r["nesting"] = None
+        elif not up:
+            r["nesting"] = "UNCHECKED"
+        else:
+            r["nesting"] = "FITS" if fits_as_leg(r["primary"], up[0]["ranked"]) else "NOT_NESTED"
 
 
 def combine(readings: list[dict], policy: Policy) -> dict:
@@ -120,6 +150,9 @@ def cross_check(readings: list[dict], policy: Policy) -> tuple[list[dict], list[
                                           "falsified": []})
             e["shares"].append(100.0 * float(c.get("weight_raw", 0.0)) / total if total else 100.0 / len(peers))
             e["widths"].append(r["width"])
+            if c is r["primary"] and r.get("nesting") == "NOT_NESTED" and "nesting" not in e["falsified"]:
+                e["falsified"].append("nesting")
+                e["penalty"] *= policy.at_limit_factor           # G2: not one leg of the larger reading
             e["readings"].append(f"w{r['width']}{'' if r['merge_equal'] else ' unmerged'}")
     rejected = [(f"w{r['width']}{'' if r['merge_equal'] else ' unmerged'}", _rejected_keys(r)) for r in readings]
 

@@ -338,3 +338,48 @@ class Verification(unittest.TestCase):
         count = _count("zigzag", [999999, 1, 2, 3], t0=bars[5]["t"])                  # anchors not on any candle
         table = FULL.verify(count, bars, Policy(), {"status": "VERIFIED", "bars_from_edge": 5})
         self.assertEqual(next(r for r in table if r["check"] == "anchors on candle wicks")["result"], "FAIL")
+
+
+# --- partial items closed: lower subwaves into the guides (P2 / P3 / P6), channel break (P5), P7, nesting (G2) ---------
+from ew_counts import lower_evidence, post_mortem  # noqa: E402
+from ew_guides import channel_break  # noqa: E402
+
+
+class PartialItems(unittest.TestCase):
+    def test_lower_evidence_from_read_legs_only(self):
+        sub3 = {"leg": 3, "waves": 5, "pattern": "impulse", "anchors": [(20, 5), (22, 12), (24, 9), (28, 25), (30, 20), (34, 30)]}
+        count = {"subdivisions": [{"leg": 2, "waves": 3, "pattern": "flat", "anchors": [(10, 10), (20, 5)]}, sub3, "UNVERIFIED"]}
+        lower = lower_evidence(count)
+        self.assertEqual(set(lower["subwaves"]), {3})                                  # unread legs are no evidence
+        self.assertEqual(lower["wave4_of_3"], (25.0, 20.0))
+        self.assertEqual(lower["b_form"], "flat")
+        self.assertEqual(lower_evidence({"subdivisions": "UNVERIFIED"}), {})
+
+    def test_channel_break_is_completion_evidence(self):
+        p = [100, 110, 105, 125, 118, 130]
+        x = [0, 5, 8, 15, 18, 22]
+        bars = [{"t": i, "open": 120, "high": 121, "low": 119, "close": 120} for i in range(30)]
+        policy = Policy()
+        self.assertEqual(channel_break(p, x, 1, bars[:23], policy)["status"], "NOT_YET")   # nothing after wave 5
+        broken = bars[:23] + [{"t": 23, "open": 110, "high": 111, "low": 100, "close": 101}]
+        out = channel_break(p, x, 1, broken, policy)
+        self.assertEqual((out["status"], out["bar"]), (PASS, 23))
+
+    def test_extension_post_mortem(self):
+        base = {"pattern": "extended_3", "anchors": [(0, 0), (5, 10), (8, 5), (15, 35), (18, 28), (22, 38)]}
+        fallback = post_mortem({**base, "guides": {"extension": {"method": {3: "FALLBACK"}, "candidates": [3]}}})
+        self.assertIn("extension judged by the length fallback, not by its own subwaves", fallback)
+        small = post_mortem({**base, "guides": {"extension": {"method": {3: "BOOK"}, "candidates": []}}})
+        self.assertIn("extended wave whose own subwaves are not larger than the other motive waves", small)
+
+    def test_nesting(self):
+        small = _count("zigzag", [100, 90, 96, 85], t0=0)
+        big_fit = _count("impulse", [80, 100, 85, 120, 110, 130], t0=-10)            # anchors t = -10, 0, 10, 20, 30, 40
+        big_fit["anchors"][2] = (30, 85.0, 30)
+        big_fit["anchors"] = [(-10, 80.0, -10), (0, 100.0, 0), (30, 85.0, 30), (40, 120.0, 40), (50, 110.0, 50), (60, 130.0, 60)]
+        self.assertTrue(RD.fits_as_leg(small, [big_fit]))                              # 0 -> 30 is one leg (wave 2)
+        self.assertFalse(RD.fits_as_leg(small, [_count("flat", [1, 2, 3, 4], t0=5)]))
+        readings = [{"width": 2, "merge_equal": True, "primary": small, "ranked": [small]},
+                    {"width": 5, "merge_equal": True, "primary": big_fit, "ranked": [big_fit]}]
+        RD.nesting(readings)
+        self.assertEqual([r["nesting"] for r in readings], ["FITS", "UNCHECKED"])

@@ -17,3 +17,7 @@ Spec: trade-data handover/amw_ew/AMW_EW_PROMPT6_full_engine.md. Base: v0.10.1 (p
 3. Multiple readings (G1-G3), the cross-check loop (Q1-Q2), origin check (N5); K-I, K-J. DONE (G2 nesting: subdivision evidence as before).
 4. Live state (I1-I3), scenarios (R1-R2), plans at two degrees (J2-J3), comparison (S1-S2); K-G, K-L, K-M. DONE.
 5. Self-verification table (K1-K2), Marathi tables and chart (L1-L2); reference charts to trade-data. DONE.
+
+## Partial items closed (owner: "Continue next job")
+- Lower subwaves into the guides (P2, P3, P6, H4 depth), channel break as completion evidence (P5), extension post-mortem
+  on the extended wave's own subwaves (P7), nesting into the next larger reading (G2).
