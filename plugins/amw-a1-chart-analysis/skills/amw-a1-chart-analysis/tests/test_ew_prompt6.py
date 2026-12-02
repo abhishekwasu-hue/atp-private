@@ -383,3 +383,28 @@ class PartialItems(unittest.TestCase):
                     {"width": 5, "merge_equal": True, "primary": big_fit, "ranked": [big_fit]}]
         RD.nesting(readings)
         self.assertEqual([r["nesting"] for r in readings], ["FITS", "UNCHECKED"])
+
+
+class WaveFourForming(unittest.TestCase):
+    """Owner 2 Dec (NIFTY 1H): waves 1-3 done and wave 4 forming with its own A-B (B may pass wave 3's end only as an
+    expanded flat) is a count of its own; wave 4 never enters wave-1 territory (I-R3)."""
+
+    def test_tail_rules(self):
+        from ew_counts import forming_tail
+        policy = Policy()
+        t = forming_tail(100, 110, 140, [130, 142], policy)                    # A 130, B 142 beyond wave 3's end
+        self.assertIsNotNone(t)
+        self.assertTrue(t["beyond_wave3"])
+        self.assertEqual(t["forms"], ["flat"])                               # a zigzag's B never passes A's start
+        self.assertIsNone(forming_tail(100, 110, 140, [109], policy))         # A into wave-1 territory (I-R3)
+        self.assertIsNone(forming_tail(100, 110, 140, [145], policy))         # wave 4 must turn against the trend
+
+    def test_count_generated_with_its_tail(self):
+        from ew_counts import wave4_forming
+        sw = _swings([100, 110, 104, 140, 130, 142], LOW)
+        got = wave4_forming(sw, Policy(), lambda c, complete=None: dict(c, status="PENDING"))
+        prices = [[a[1] for a in c["anchors"]] for c in got]
+        self.assertIn([100.0, 110.0, 104.0, 140.0], prices)
+        c = got[prices.index([100.0, 110.0, 104.0, 140.0])]
+        self.assertEqual(c["forming_tail"]["prices"], [140.0, 130.0, 142.0])
+        self.assertEqual(c["explained_t"], sw[-1].t)

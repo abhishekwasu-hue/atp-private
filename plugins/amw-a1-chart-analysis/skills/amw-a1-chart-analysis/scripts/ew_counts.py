@@ -83,6 +83,64 @@ def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
         c["prior_motive"] = [a[1] for a in m["anchors"]]
 
 
+def forming_tail(p0: float, p1: float, p3: float, tail: list[float], policy: Policy) -> dict | None:
+    """The pivots after the end of wave 3 read as wave 4 still forming (A, or A and B, with the rest to come).
+    Book rules only: wave 4 never enters wave-1 territory (I-R3, judged on every tail pivot); the forming correction
+    must not FAIL as a zigzag or a flat in progress (a zigzag's B never beyond A's start; a flat's B may pass it - an
+    expanded flat). Returns the tail reading, or None when no corrective form keeps it."""
+    from ew_rules import evaluate
+    d = 1 if p3 > p0 else -1
+    if any(d * (x - p1) <= 0 for x in tail):
+        return None                                           # I-R3: into wave-1 territory
+    if d * (tail[0] - p3) >= 0:
+        return None                                           # wave 4 must move against the trend first
+    forms = []
+    for name in ("zigzag", "flat"):
+        got = evaluate(name, [p3, *tail], complete=False, policy=policy, position="4")
+        if got["status"] != FAIL:
+            forms.append(got.get("forming_reading") or got.get("subtype") or name)
+    if not forms:
+        return None
+    labels = ["A", "B"][:len(tail)]
+    return {"position": "4", "labels": labels, "prices": [p3, *tail], "forms": forms,
+            "beyond_wave3": d * (max(tail, key=lambda x: d * x) - p3) > 0}
+
+
+def wave4_forming(swings, policy: Policy, judge) -> list[dict]:
+    """Counts that end at the end of wave 3 with the newest one or two legs as wave 4 forming (prompt 6 I3; owner 2 Dec
+    NIFTY 1H): waves 1-3 (wave 3 may be composed) judged as an impulse in progress, plus the forming wave-4 tail. Such a
+    count explains the chart up to the newest pivot (`explained_t`). Closed pivots only."""
+    from ew_compose import Composer, _odd_parts
+    depth = int(policy.max_compose_depth)
+    n = len(swings)
+    out: list[dict] = []
+    if depth <= 0 or n < 5:
+        return out
+    comp = Composer(swings, policy)
+    for t in (1, 2):
+        end = n - 1 - t
+        for total in range(3, min(int(policy.compose_max_legs), end) + 1):
+            for parts in _odd_parts(total, 3, total):
+                start = end - total
+                if start < 0:
+                    continue
+                raw = comp._judge_parts(start, parts, "impulse", depth, run_forming=False, nested=False,
+                                        judge=lambda c: c)
+                if raw is None:
+                    continue
+                a = raw["anchors"]
+                tail = forming_tail(a[0][1], a[1][1], a[3][1], [sw.price for sw in swings[end + 1:]], policy)
+                if tail is None:
+                    continue
+                got = judge(raw, False)                       # waves 1-3 done, wave 4 forming: not complete
+                if got is None or got.get("status") == FAIL:
+                    continue
+                got["forming_tail"] = tail
+                got["explained_t"] = swings[-1].t
+                out.append(got)
+    return out
+
+
 def score_guides(guides: dict) -> tuple[float, dict]:
     """v0.9.1 follow-up 2: score = (PASS - WARN) / evaluated guides (evaluated = PASS or WARN; INSUFFICIENT_DATA and
     NOT_YET are not evaluated). No evaluated guide -> 0. M4 guides are dicts with "status"; the M3 guide strings that
@@ -124,8 +182,9 @@ def _key(count: dict):
     # is read as one continuous unit, so a larger structure ending at the same pivot comes before a part of it.
     # Prompt 6 N4: the likelihood (weighted guides, EQUAL-AT-LIMIT reduced) when ranked; the plain score otherwise.
     likelihood = count.get("weight_raw", count.get("score", 0.0))
+    explained = count.get("explained_t", count["anchors"][-1][0])          # a forming wave-4 tail explains to its end
     return (STATUS_RANK.get(count["status"], 9), missing, -likelihood, -count.get("score", 0.0), complexity(count["pattern"]),
-            -count["anchors"][-1][0], count["anchors"][0][0], -evaluated, -len(count["anchors"]))
+            -explained, count["anchors"][0][0], -evaluated, -len(count["anchors"]))
 
 
 def complexity(pattern: str) -> int:
@@ -200,8 +259,9 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
     bar_rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
     last_t = max((p.t for p in middle if cutoff is None or p.known <= cutoff), default=None)
 
-    def judge(count):
-        complete = last_t is not None and count["anchors"][-1][0] < last_t
+    def judge(count, complete=None):
+        if complete is None:
+            complete = last_t is not None and count["anchors"][-1][0] < last_t
         forms, children = composition_forms(count)
         judged = validate_count(count, policy, complete=complete, forms=forms, children=children)
         if forms and len(forms) > 1 and forms[1] and judged["pattern"] == "zigzag":
@@ -220,9 +280,10 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
     def m3_only(count):
         return validate_count(count, policy, complete=True)
 
-    def judge_composed(count):
+    def judge_composed(count, complete=None):
         # A rule FAIL is known from M3 alone: such a composed count is dropped before evidence and guide scoring.
-        complete = last_t is not None and count["anchors"][-1][0] < last_t
+        if complete is None:
+            complete = last_t is not None and count["anchors"][-1][0] < last_t
         forms, children = composition_forms(count)
         quick = validate_count(count, policy, complete=complete, forms=forms, children=children)
         if quick["status"] == FAIL:
@@ -242,10 +303,11 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
                 leg_memo[leg] = got[0] if isinstance(got, list) else "UNVERIFIED"
             merged.append(leg_memo[leg] if isinstance(leg_memo[leg], dict) else "UNVERIFIED")
         count["subdivisions"] = merged
-        return judge(count)
+        return judge(count, complete)
 
     swings = _usable(middle, cutoff)
     pool += compose_candidates(swings, policy, judge=judge_composed)
+    pool += wave4_forming(swings, policy, judge_composed)
     _prior_fourth(pool, bar_rows, policy)
     out = rank(pool, last_price=last_price, policy=policy)
     out["last_pivot_t"] = last_t
