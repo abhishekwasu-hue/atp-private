@@ -125,6 +125,13 @@ class Policy:
     flat_min: float = .90                 # flat B retracement guideline
     extension_ratio_fallback: float = 1.618   # used only when subwaves are missing; labelled FALLBACK
     steep_wave3_ratio: float | None = None    # "very steep wave 3" -> channel through P1 (Q5: unset)
+    # Prompt 8 (book channels, OPEN_QUESTIONS Q31-Q34): "well beyond" the P1 parallel (redraw through P3), as a fraction
+    # of the channel's width at P5; "decisive" close beyond a diagonal's 2-4 line, as a fraction of wave 5's length
+    # (0 = any closed bar beyond it, the notes' reading); "near" (C at the zigzag parallel, E at the A-C line) and the
+    # role-reversal "collapse" / "touch", as a fraction of the channel's width.
+    channel_well_beyond: float = .25
+    decisive_close: float = 0.0
+    channel_near: float = .10
     # M4 / M5 fits
     # Owner decision (1 Dec): 0.05 of the base length. None -> Fibonacci fit INSUFFICIENT_DATA.
     fib_fit_tolerance: float | None = .05

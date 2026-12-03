@@ -10,6 +10,7 @@ Context for the A1 lifecycle only: it never changes the A1 status, never sizes, 
 from __future__ import annotations
 
 import ew_channels as ch
+import ew_lines as bl
 import ew_fib as fib
 from ew_counts import build
 from ew_track import track
@@ -76,29 +77,57 @@ def count_levels(count: dict | None) -> list[dict]:
     return out
 
 
-def channels(count: dict | None, bars: list[dict], policy: Policy) -> list[dict]:
-    """Impulse channel (P2-P4 base, parallel through P3 or P1) and zigzag channel, as two-point segments."""
+def book_lines(count: dict | None, bars: list[dict], policy: Policy) -> dict | None:
+    """Prompt 8: the book's lines of one count (ew_lines.book_lines) on the closed bars; None without a count."""
     if not count:
-        return []
+        return None
     imap = {b["t"]: i for i, b in enumerate(bars)}
     pts = [(imap.get(a[0]), a[1]) for a in count["anchors"]]
     if any(x is None for x, _ in pts):
+        return None
+    return bl.book_lines(count["pattern"], count["direction"], pts, bars, policy)
+
+
+def channels(count: dict | None, bars: list[dict], policy: Policy, report: dict | None = None) -> list[dict]:
+    """The book lines as two-point segments (first anchor -> last closed bar) for the chart: solid base / 2-4 / B-D,
+    dashed parallels; the label carries the line's value at the last bar. No line for a form without a book
+    construction (prompt 8 CH9)."""
+    report = report if report is not None else book_lines(count, bars, policy)
+    if not report:
         return []
-    d, out = count["direction"], []
     end = len(bars) - 1
-    seg = lambda ln, x0: [(bars[x0]["t"], ch.value_at(ln, x0)), (bars[end]["t"], ch.value_at(ln, end))]
-    if count["pattern"] in MOTIVE and len(pts) >= 5:
-        chan = ch.impulse_channel(pts, d, policy)
-        out.append({"name": "Impulse base 2-4", "points": seg(chan["base"], pts[2][0])})
-        out.append({"name": f"Impulse parallel through {chan['through']}", "points": seg(chan["parallel"], pts[1][0]),
-                    "projected": True})
-    elif count["pattern"] == "zigzag" and len(pts) >= 3:
-        chan = ch.zigzag_channel(pts[0], pts[1], pts[2], d)
-        out.append({"name": "Zigzag base A0-B", "points": seg(chan["base"], pts[0][0])})
-        out.append({"name": "Zigzag parallel through A", "points": seg(chan["parallel"], pts[1][0]), "projected": True})
-    elif count["pattern"] in DIAGONAL and len(pts) >= 5:
-        out.append({"name": "Diagonal 1-3 line", "points": seg(ch.line(pts[1], pts[3]), pts[1][0]), "projected": True})
-        out.append({"name": "Diagonal 2-4 line", "points": seg(ch.line(pts[2], pts[4]), pts[2][0]), "projected": True})
+    out = []
+    for ln in report["lines"]:
+        x0 = min(a["bar"] for a in ln["anchors"]) if ln["kind"] != "parallel" else min(
+            [a["bar"] for a in ln["anchors"]] + [ln["line"]["p1"][0]])
+        out.append({"name": ln["name"], "points": [(bars[x0]["t"], bl.ch.value_at(ln["line"], x0)),
+                                                   (bars[end]["t"], ln["value_last"])],
+                    "style": ln["style"], "projected": ln["kind"] == "parallel", "value_last": ln["value_last"]})
+    return out
+
+
+def prior_lines(primary: dict | None, ranked: list, bars: list[dict], policy: Policy) -> dict | None:
+    """Prompt 8 reference check: the lines of the motive wave the primary correction corrects - a ranked motive count
+    (impulse / diagonal, rules passed) ending at the primary's first anchor. None when the primary is itself motive
+    or no such count exists (no line from pivots that are not a wave of a rule-valid count, CH9)."""
+    if not primary or primary["pattern"] in MOTIVE or primary["pattern"] in DIAGONAL:
+        return None
+    t0 = primary["anchors"][0][0]
+    for c in ranked:
+        if (c["pattern"] in MOTIVE or c["pattern"] in DIAGONAL) and c["anchors"][-1][0] == t0:
+            return {"count": c["pattern"], "anchors": [a[1] for a in c["anchors"]], "report": book_lines(c, bars, policy)}
+    return None
+
+
+def lines_log(relabels: list, bars: list[dict], policy: Policy) -> list[dict]:
+    """CH10: each relabel removes every line of the old count and builds the new count's lines (logged)."""
+    out = []
+    for e in relabels:
+        cut = bars[:e["bar_index"] + 1] if isinstance(e.get("bar_index"), int) else bars   # no look-ahead
+        old = book_lines(e.get("old_count"), cut, policy)
+        new_count = e.get("new_count")
+        new = book_lines(new_count, cut, policy) if new_count else None
+        out.append({"t": e.get("t"), "bar_index": e.get("bar_index"), **bl.relabel_change(old, new)})
     return out
 
 
@@ -159,14 +188,23 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     if ranked is None and policy.degree_ladder:
         counts, policy, degree = pick_degree(rows, policy, counts, cutoff)
     primary, alternate = counts["primary"], counts["alternate"]
+    lines = {"primary": book_lines(primary, rows, policy), "alternate": book_lines(alternate, rows, policy)}
+    lines["prior"] = prior_lines(primary, counts.get("ranked", []), rows, policy)
     levels = count_levels(primary) + [dict(lv, alternate=True) for lv in count_levels(alternate)]
+    # Prompt 8 CH-OUT: channel targets join the target clusters as one more independent anchor set.
+    levels += bl.channel_levels(lines["primary"] or {}, (primary or {}).get("pattern"))
     out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
            "dual_plan": counts["dual_plan"], "demoted": counts["demoted"], "rejected": counts["rejected"],
            "ranked": counts["ranked"],
            "levels": levels, "clusters": price_clusters(levels, primary, policy),
-           "channels": channels(primary, rows, policy) + [dict(c, name="Alt " + c["name"], alternate=True)
-                                                        for c in channels(alternate, rows, policy)], "thrust": thrust(primary, rows) or thrust(alternate, rows),
-           "relabels": [{k: v for k, v in e.items() if k != "old_count"} for e in counts.get("relabels", [])],
+           "channels": channels(primary, rows, policy, lines["primary"])
+                       + [dict(c, name="Alt " + c["name"], alternate=True)
+                          for c in channels(alternate, rows, policy, lines["alternate"])]
+                       + [dict(c, name="Prior " + c["name"], prior=True)
+                          for c in channels(None, rows, policy, (lines["prior"] or {}).get("report"))],
+           "lines": lines, "lines_log": lines_log(counts.get("relabels", []), rows, policy),
+           "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "relabels": [{k: v for k, v in e.items() if k not in ("old_count", "new_count")} for e in counts.get("relabels", [])],
            "stale": [stale_view(c) for c in counts.get("stale", [])],
            "rejected_counts": counts.get("rejected_counts", []),
            "count_state": (primary or {}).get("count_state"),
