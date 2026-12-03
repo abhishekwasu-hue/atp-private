@@ -53,7 +53,10 @@ def run(req):
         setup["indicator_gate"] = {"status": "PASS", "known": setup["visit"]}
         result = analyze({**data, "setup": setup})
     zones = []
-    items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars)
+    try:                                                          # the drawing is optional: a failure there never costs the signals
+        items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars)
+    except Exception:  # noqa: BLE001
+        items = []
     for tf, ev in (result.get("evidence") or {}).items():
         if isinstance(ev, dict):
             for z in ev.get("zones") or []:

@@ -259,3 +259,20 @@ def test_channels_with_light_from_and_the_trade_setup_are_drawn_when_the_plugin_
                 got.add(("channel", "light_from"))
     assert {("channel", "light_from"), ("trade_entry", "marker", "solid"), ("trade_stop", "level", "solid"),
             ("trade_target", "level", "dashed"), ("fib", "level", "dashed"), ("wave", "polyline", "solid")} <= got
+
+
+def test_a_failing_drawing_never_costs_the_read(frames5):
+    """The drawing is optional: when the plugin's chart builders fail, the child still answers the read (zones, setup)
+    with no items."""
+    import json
+    cutoff = frames5["5m"][-1]["t"]
+    child = os.path.join(ROOT, "atp_private", "amw_a1", "_child.py")
+    code = ("import json, runpy, sys\n"
+            f"m = runpy.run_path({child!r}, run_name='amw_child')\n"
+            "def boom(*a, **k):\n    raise RuntimeError('drawing failed')\n"
+            "m['run'].__globals__['chart_items'] = boom\n"
+            "print(json.dumps(m['run'](json.load(sys.stdin))))")
+    done = subprocess.run([sys.executable, "-I", "-c", code], input=json.dumps(_payload(frames5, cutoff)), capture_output=True,
+                          text=True, check=True)
+    out = json.loads(done.stdout)
+    assert out["items"] == [] and "zones" in out
