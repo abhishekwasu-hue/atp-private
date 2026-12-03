@@ -227,10 +227,11 @@ def test_drawables_validate_against_the_contract_and_end_at_or_before_as_of(atp,
     assert result.drawables and all(isinstance(d, atp.Drawable) for d in result.drawables)
     for d in result.drawables:
         assert d.concept in atp.DRAW_CONCEPTS and d.kind in atp.DRAW_KINDS and d.style in atp.DRAW_STYLES
-        assert d.timeframe in req.frames
+        assert d.timeframe in req.frames and d.timeframe in provider.timeframes   # ATP's keys (TO_ATP), never "1H" / "4H"
         assert all(p.at <= req.as_of for p in d.points)
     # A read is deterministic, and the items of the child become exactly these drawables.
     assert provider.read(req).drawables == result.drawables
+    assert {d.timeframe for d in result.drawables} <= set(provider.timeframes) == {"1h", "15m", "5m"}
     # An earlier read draws only up to its own as_of.
     early = _request(atp, frames5, frames5["5m"][-40]["t"])
     assert all(p.at <= early.as_of for d in provider.read(early).drawables for p in d.points)
