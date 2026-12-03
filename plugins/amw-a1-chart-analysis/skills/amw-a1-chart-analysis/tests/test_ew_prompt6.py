@@ -408,3 +408,25 @@ class WaveFourForming(unittest.TestCase):
         c = got[prices.index([100.0, 110.0, 104.0, 140.0])]
         self.assertEqual(c["forming_tail"]["prices"], [140.0, 130.0, 142.0])
         self.assertEqual(c["explained_t"], sw[-1].t)
+
+
+class FinerDegree(unittest.TestCase):
+    """Owner Q27 ("Ho"): a count whose legs subdivide only at a finer reading is built with EVERY leg read on the same
+    finer pivot set and its top-level anchors still pivots of the chart's own degree."""
+
+    def test_every_leg_at_one_finer_degree(self):
+        from ew_counts import finer_counts
+        # middle degree: 0, A, B, C only; the finer set shows each leg's own subdivision (A = 5, B = 3, C = 5 legs)
+        mid = _swings([100, 130, 112, 170], LOW)
+        fine_prices = [100, 110, 105, 120, 116, 130, 121, 126, 112, 125, 120, 150, 140, 170]
+        fine = [Pivot(idx=k, t=t, known=t, price=float(p), kind=LOW if k % 2 == 0 else HIGH, degree="lower")
+                for k, (p, t) in enumerate(zip(fine_prices, [0, 2, 3, 5, 6, 10, 12, 14, 20, 22, 24, 26, 28, 30]))]
+        mid = [Pivot(idx=i, t=t, known=t, price=float(p), kind=LOW if k % 2 == 0 else HIGH, degree="middle")
+               for k, (i, t, p) in enumerate([(0, 0, 100), (5, 10, 130), (8, 20, 112), (13, 30, 170)])]
+        got = finer_counts(mid, [(5, fine)], Policy(), lambda c, complete=None: dict(c, status="PENDING"))
+        imp = [c for c in got if c["pattern"] == "zigzag"]                     # A five, B three, C five
+        self.assertTrue(imp, [c["pattern"] for c in got])
+        c = imp[0]
+        self.assertEqual([a[1] for a in c["anchors"]], [100.0, 130.0, 112.0, 170.0])
+        self.assertEqual(c["read_at"], 5)
+        self.assertTrue(all(isinstance(sd, dict) for sd in c["subdivisions"]))   # every leg verified at width 5

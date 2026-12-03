@@ -42,6 +42,16 @@ The engine proposes windows of confirmed pivots for provisional review. To valid
 
 Optional `forms` lists verified subwave pattern names (e.g. A, B, C forms) and enables the book rules that depend on them (flat A/B never triangles; zigzag B band by form). Book guidelines are reported in each count's `guidelines` (MET / DEVIATES / NOT_YET / UNKNOWN) and never fail a count; see the v0.5.0 section of the study. Patterns include impulse, extended_1, extended_3, extended_5, truncated, leading, ending, zigzag, flat, triangle, double_zigzag, triple_zigzag, double_three and triple_three. Leading diagonal supports the Trade 5–3–5–3–5 convention and the 3–3–3–3–3 alternative from the study notes. The 90% Flat B threshold is a profile convention derived from the primary study. Equal-end tolerance and relative extension size in the validator are configurable classification conventions. Fibonacci ratios are analytical guidelines. An optional `fib_cluster_tolerance` in points enables clustering with independent swing anchors.
 
+### Book channels / trendlines (v0.13.0)
+
+`elliott.lines` = {primary, alternate, prior}: each a `scripts/ew_lines.book_lines` report (`form`, `lines`,
+`events`, `targets`, `checks`, `note`). Lines are drawn only through the count's own wave pivots (x = bar index,
+arithmetic scale): impulse 2-4 base + parallel (P3, or P1 when wave 3 is very steep); diagonal 1-3 / 2-4 with the
+contracting check; zigzag A-B base + end-A parallel; triangle A-C / B-D with its type. Flats and combinations:
+"no book channel for this form". `elliott.lines_log` lists each relabel's removed / built lines. Channel targets
+join the clusters (source "channel"). Line events are guide evidence or existing setup triggers (S3, S11, S13),
+never a discard. Thresholds: OPEN_QUESTIONS Q30-Q35.
+
 ### Elliott engine (v0.9.0)
 
 Every OHLC analysis returns `elliott` from `scripts/ew_engine.py` on the wave timeframe: `primary`, `alternate`

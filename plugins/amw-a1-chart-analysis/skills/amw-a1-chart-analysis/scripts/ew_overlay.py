@@ -341,7 +341,10 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None 
         add("Fibonacci", [(last_t, c["low"]), (right, c["high"])], shape="zone", projected=True,
             label=f'Cluster x{c["count"]}', style="Fib cluster")
     for ch in engine.get("channels", []):
-        add("Channels", ch["points"], shape="line", projected=bool(ch.get("projected")), label=ch["name"],
+        # Prompt 8 CH-OUT: base lines solid, parallels dashed; the line's value at the last bar printed at its end.
+        value = f' {ch["value_last"]:,.2f}' if ch.get("value_last") is not None else ""
+        add("Channels", ch["points"], shape="line", projected=bool(ch.get("projected")), label=ch["name"] + value,
+            light_from=ch.get("light_from"),
             style="Alternate Wave Count" if ch.get("alternate") else "Channel")
     th = engine.get("thrust")
     if th:

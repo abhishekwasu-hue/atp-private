@@ -13,6 +13,9 @@ broker execution is disabled and missing evidence means WAIT.
 - A screenshot whose latest bars are off-screen keeps every plan at WAIT.
 - Details: `skills/amw-a1-chart-analysis/references/usage.md` ("Corrective waves and automatic re-marking");
   open items with their defaults: `references/OPEN_QUESTIONS.md` (Q16-Q20).
+- v0.13.0: the book's channel / trendline lines for each count (impulse 2-4 + parallel, diagonal 1-3 / 2-4,
+  zigzag A-B + end-A parallel, triangle A-C / B-D), only through the count's own pivots; flats and combinations get
+  no line. Rebuilt on every relabel. Details: `usage.md` ("Book channels / trendlines"); defaults: Q30-Q35.
 
 ## Claude Code (auto-update from this repository)
 

@@ -104,7 +104,9 @@ class Policy:
     time_window_frac: float = 0.10
     degree_ratio: float = 1 / 3
     overbalance_factor: float = 0.75
-    time_scenario_factor: float = 1.25          # T10: the scenario a forming correction's time evidence favours
+    time_scenario_factor: float = 1.25
+    # Owner Q27: the most finer-degree legs one count may span when every leg is read at one finer pivot set.
+    finer_max_legs: int = 25          # T10: the scenario a forming correction's time evidence favours
     rule_tolerance: float = 0.0
     # Prompt 6 G1 / Q2: the pivot readings of the same bars (pivot widths, small to large; each is run with equal-extreme
     # merging on and off), and the cross-check loop's stop: the ranking unchanged for `stable_passes` passes, or
@@ -123,6 +125,13 @@ class Policy:
     flat_min: float = .90                 # flat B retracement guideline
     extension_ratio_fallback: float = 1.618   # used only when subwaves are missing; labelled FALLBACK
     steep_wave3_ratio: float | None = None    # "very steep wave 3" -> channel through P1 (Q5: unset)
+    # Prompt 8 (book channels, OPEN_QUESTIONS Q31-Q34): "well beyond" the P1 parallel (redraw through P3), as a fraction
+    # of the channel's width at P5; "decisive" close beyond a diagonal's 2-4 line, as a fraction of wave 5's length
+    # (0 = any closed bar beyond it, the notes' reading); "near" (C at the zigzag parallel, E at the A-C line) and the
+    # role-reversal "collapse" / "touch", as a fraction of the channel's width.
+    channel_well_beyond: float = .25
+    decisive_close: float = 0.0
+    channel_near: float = .10
     # M4 / M5 fits
     # Owner decision (1 Dec): 0.05 of the base length. None -> Fibonacci fit INSUFFICIENT_DATA.
     fib_fit_tolerance: float | None = .05

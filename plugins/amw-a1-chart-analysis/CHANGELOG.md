@@ -1,5 +1,27 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.13.0: prompt 8 - the book's channel / trendline engine (Gorman & Kennedy only)
+
+- ew_lines (CH0-CH10): lines only through the count's own wave pivots, x = bar index, arithmetic price scale. Impulse:
+  2-4 base, parallel through P3 (P1 when wave 3 is very steep), wave-5 target, redraw through P3 when wave 5 is well
+  beyond the P1 parallel, throw-over, base-line break after wave 5. Diagonal: 1-3 and 2-4 lines, the contracting check
+  (D-R3: lengths and converging lines), throw-over size (D-G1), S3 decisive close beyond 2-4. Zigzag: A-B base and end-A
+  parallel, C target, C near / short / beyond the parallel, opposite-line break (Z-G4, the S13 correction-channel break).
+  Triangle: A-C and B-D lines, type contracting / barrier / expanding (T-T1), E at / short of / beyond A-C (T-G3), B-D
+  break after E (S11). Role reversal: after a collapse through a base line, the first touch back is reported
+  (resistance / support). Flats, double / triple threes, multiple zigzags and X waves: no line ("no book channel for
+  this form").
+- Engine: `lines` (primary, alternate, and the motive count the primary correction corrects when one is ranked),
+  `lines_log` (a relabel removes the old count's lines and builds the new count's), `channels` built from the book lines
+  (base solid, parallel dashed, value at the last bar in the label); channel targets join the target clusters as one more
+  anchor set. Every line event is guide evidence or an existing setup trigger, never a discard.
+- Policy: `channel_well_beyond` .25, `decisive_close` 0, `channel_near` .10 (OPEN_QUESTIONS Q30-Q34; Q35 closed: a count that fails a rule gets no line, stated as fact).
+- Completion evidence as guides (never a discard): zigzag `channel_break` (CH5, Z-G4: close back through the A-B base
+  after C); `prior_channel_break` on a correction whose corrected impulse broke its 2-4 line after wave 5 (CH3: raises
+  the counts that treat the impulse as complete); the impulse's own `channel_break` / `channel_fit` (throw-over) stay.
+- Chart: the part of a channel line beyond the count's last pivot (the projection) is drawn lighter.
+- Tests: K-L1 .. K-L8 and the completion guides (tests/test_ew_prompt8.py).
+
 ## 0.12.0: prompt 7 - time analysis (bar counts only, guide evidence only)
 
 - ew_time: durations in bars (T0), price and time retracement with time windows .382 / .618 / 1.0 / 1.618 / 2.618

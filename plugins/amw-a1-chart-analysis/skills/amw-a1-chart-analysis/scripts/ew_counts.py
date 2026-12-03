@@ -82,9 +82,98 @@ def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
                  "prior_motive": ((float(m["anchors"][0][1]), float(m["anchors"][-1][1])),
                                   (imap.get(m["anchors"][0][0]), imap.get(m["anchors"][-1][0])))}
         book, _ = guide_scores(c, bar_rows, policy, lower)
+        # Prompt 8 CH3: the corrected impulse's 2-4 line broken after its wave 5 = evidence it ended; this raises the
+        # correction that treats it as complete (guide only, never a discard).
+        brk = (m.get("guides") or {}).get("channel_break") or {}
+        if isinstance(brk, dict) and brk.get("status") == PASS:
+            book["prior_channel_break"] = {"status": PASS, "bar": brk.get("bar"), "source": "VG 4.4"}
         c["guides"] = {**c["guides"], **book}
         c["score"], c["score_detail"] = score_guides(c["guides"])
         c["prior_motive"] = [a[1] for a in m["anchors"]]
+
+
+FINER_FORMS = (("impulse", 5), ("zigzag", 3), ("flat", 3), ("double_zigzag", 3), ("double_three", 3))
+
+
+def finer_swings(bars, policy: Policy, cutoff: int | None) -> list[tuple[int, list]]:
+    """(width, pivots) of the pivot sets finer than the middle degree, next smaller first (the lower degree, the ladder
+    widths below the middle one, width 2)."""
+    from ew_pivots import alternate, pivots, with_extremes
+    middle = int(policy.degree_widths.get("middle", 2))
+    widths = sorted({int(policy.degree_widths.get("lower", 1)), *(int(w) for w in policy.degree_ladder), 2}, reverse=True)
+    out = []
+    for w in widths:
+        if 2 <= w < middle:
+            pts = with_extremes(alternate(pivots(bars, w, "lower", cutoff=cutoff,
+                                                 merge_equal=getattr(policy, "merge_equal_extremes", True))),
+                                bars, "lower", cutoff=cutoff)
+            out.append((w, _usable(pts, cutoff)))
+    return out
+
+
+def finer_counts(middle: list, finer: list, policy: Policy, judge) -> list[dict]:
+    """Owner 2 Dec (Q27, "Ho"): counts whose legs subdivide only at a finer reading. One consistent degree per count:
+    EVERY leg is read on the SAME finer pivot set (each leg a run of at least 3 of its legs that reads in the form its
+    role allows - the composer, M3 rules), and every top-level anchor is a pivot of the chart's own (middle) degree. Ends:
+    the newest middle pivot (the last wave may be forming), or the end of wave 3 with the newest one or two middle legs as
+    wave 4 forming (forming_tail). Closed pivots only."""
+    from ew_compose import Composer, _odd_parts
+    depth = int(policy.max_compose_depth)
+    out: list[dict] = []
+    if depth <= 0 or len(middle) < 4:
+        return out
+    mid_t = {p.t for p in middle}
+    seen: set = set()
+    cap = int(policy.finer_max_legs)
+    for width, fs in finer:
+        f_idx = {p.t: k for k, p in enumerate(fs)}
+        comp = Composer(fs, policy)
+        for tail_n in (0, 1, 2):
+            if len(middle) - 1 - tail_n < 3:
+                continue
+            end_p = middle[len(middle) - 1 - tail_n]
+            if end_p.t not in f_idx:
+                continue
+            end = f_idx[end_p.t]
+            forms = (("impulse", 3),) if tail_n else FINER_FORMS
+            for name, k in forms:
+                for total in range(3 * k, min(cap, end) + 1, 2):
+                    start = end - total
+                    if fs[start].t not in mid_t:
+                        continue
+                    for parts in _odd_parts(total, k, total):
+                        if any(x < 3 for x in parts):
+                            continue                          # every leg read at this finer degree
+                        cuts, acc = [start], start
+                        for x in parts:
+                            acc += x
+                            cuts.append(acc)
+                        if any(fs[c].t not in mid_t for c in cuts):
+                            continue                          # top-level anchors stay pivots of the chart's degree
+                        raw = comp._judge_parts(start, parts, name, depth, run_forming=False, nested=False,
+                                                judge=lambda c: c, last_forming=(tail_n == 0 and name == "impulse"))
+                        if raw is None:
+                            continue
+                        tail = None
+                        if tail_n:
+                            a = raw["anchors"]
+                            tail = forming_tail(a[0][1], a[1][1], a[3][1],
+                                                [p.price for p in middle[len(middle) - tail_n:]], policy)
+                            if tail is None:
+                                continue
+                        key = (name, tuple(round(a[1], 6) for a in raw["anchors"]), bool(tail))
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        got = judge(raw, False) if tail_n else judge(raw)
+                        if got is None or got.get("status") == FAIL:
+                            continue
+                        got["read_at"] = width
+                        if tail:
+                            got["forming_tail"] = tail
+                            got["explained_t"] = middle[-1].t
+                        out.append(got)
+    return out
 
 
 def forming_tail(p0: float, p1: float, p3: float, tail: list[float], policy: Policy) -> dict | None:
@@ -312,6 +401,7 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
     swings = _usable(middle, cutoff)
     pool += compose_candidates(swings, policy, judge=judge_composed)
     pool += wave4_forming(swings, policy, judge_composed)
+    pool += finer_counts(swings, finer_swings(bars, policy, cutoff), policy, judge_composed)
     _prior_fourth(pool, bar_rows, policy)
     out = rank(pool, last_price=last_price, policy=policy)
     out["last_pivot_t"] = last_t

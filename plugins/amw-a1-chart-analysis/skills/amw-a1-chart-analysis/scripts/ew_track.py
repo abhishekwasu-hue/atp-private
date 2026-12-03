@@ -187,7 +187,7 @@ def track(rows, policy: Policy | None = None, *, cutoff: int | None = None,
         if trigger is not None:
             new = top if top is not None and not same(top, current) else None
             log.append({"t": c, "bar_index": len(part) - 1, "old": summary(current), "new": summary(new),
-                        "trigger": trigger, "old_count": current})
+                        "trigger": trigger, "old_count": current, "new_count": new})
             held, streak = new, {"key": None, "n": 0}
         else:
             held = current
