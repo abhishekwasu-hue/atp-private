@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from math import isfinite
 
-from ew_types import FAIL, INSUFFICIENT, PASS, PENDING, WARN, B_BANDS, Policy, worst
+from ew_types import EQUAL_AT_LIMIT, FAIL, INSUFFICIENT, PASS, PENDING, WARN, B_BANDS, Policy, worst
 
 MOTIVE = {"impulse", "extended_1", "extended_3", "extended_5", "truncated"}
 DIAGONAL = {"leading", "ending"}
@@ -25,6 +25,27 @@ TRIANGLE_POSITIONS = {"4", "B", "X", "FINAL_Y", "FINAL_Z", "ZZ_B", "X_DZ", "Y_DT
 TRIANGLE_FAMILIES = {"triangle", "contracting_triangle", "expanding_triangle", "barrier_triangle", "running_triangle"}
 CORRECTIVE_FAMILIES = {"zigzag", "flat", "regular_flat", "expanded_flat", "running_flat",
                        "double_zigzag", "triple_zigzag", "double_three", "triple_three"} | TRIANGLE_FAMILIES
+
+
+# Prompt 6 N1 / H3: the book rule IDs (trade-data notes_VisualGuideEW_IMPLEMENTATION.md, sections 2-3) per engine
+# rule key; a FAIL is reported with its ID. Keys without a book ID keep their own name.
+RULE_IDS_MOTIVE = {"wave_2_origin": "I-R1", "wave_3_not_shortest": "I-R2", "wave_4_territory": "I-R3", "subdivisions": "I-R4"}
+RULE_IDS_DIAGONAL = {"wave_2_origin": "D-R1", "wave_3_not_shortest": "D-R1", "diagonal_lengths": "D-R3",
+                     "diagonal_geometry": "D-R3", "wave_position": "D-R4/D-R6", "subdivisions": "D-R5/D-R6"}
+RULE_IDS = {"zigzag": {"subdivisions": "Z-R1", "B_retracement": "Z-R2"},
+            "flat": {"subdivisions": "F-R1", "A_B_not_triangles": "F-R2"},
+            "triangle": {"wave_position": "T-R1", "triangle_boundaries": "T-R2"},
+            "double_zigzag": {"component_count": "ZZ-R1", "X_not_beyond_W_start": "ZZ-R2", "X_never_triangle": "C-R3"},
+            "double_three": {"component_count": "C-R1", "triangle_placement": "C-R2", "one_triangle_at_most": "C-R2",
+                             "X_never_triangle": "C-R3"}}
+RULE_IDS["triple_zigzag"], RULE_IDS["triple_three"] = RULE_IDS["double_zigzag"], RULE_IDS["double_three"]
+RULE_IDS["triangle_running"] = RULE_IDS["triangle"]
+
+
+def rule_id(pattern: str, key: str) -> str:
+    """The book ID of one engine rule key for this pattern (the key itself when the book gives none)."""
+    table = RULE_IDS_MOTIVE if pattern in MOTIVE else RULE_IDS_DIAGONAL if pattern in DIAGONAL else RULE_IDS.get(pattern, {})
+    return table.get(key, key)
 
 
 def expected_anchors(pattern: str) -> int:
@@ -63,8 +84,15 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
     out = {"rules": rules, "guides": guides, "subtype": None, "b_retracement": None, "forming_reading": None,
            "invalidation": None, "confirmation": None, "live_limits": limits, "pattern": pattern}
 
-    def check(name, condition):
-        rules[name] = INSUFFICIENT if condition is None else PASS if condition else FAIL
+    def check(name, condition, margin=None):
+        """margin: how far the rule level is cleared, in price (> 0 met, <= 0 at or beyond it); a miss within
+        Policy.rule_tolerance is EQUAL-AT-LIMIT (prompt 6 N2), beyond it FAIL."""
+        if condition is None:
+            rules[name] = INSUFFICIENT
+        elif condition:
+            rules[name] = PASS
+        else:
+            rules[name] = EQUAL_AT_LIMIT if margin is not None and -float(margin) <= policy.rule_tolerance + 1e-9 else FAIL
 
     def guide(name, condition, pending=False):
         guides[name] = (INSUFFICIENT if condition is None else PASS if condition else
@@ -110,12 +138,14 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
     if invalidation is not None:
         out["invalidation"] = {"price": float(invalidation), "scope": "USER", "reason": "supplied"}
     out["status"] = worst(rules.values())
+    out["at_limit"] = [rule_id(pattern, k) for k, v in rules.items() if v == EQUAL_AT_LIMIT]
+    out["failed_ids"] = [rule_id(pattern, k) for k, v in rules.items() if v == FAIL]
     return out
 
 
 def _composite(pattern, p, n, expected, children, check):
     if n >= 3 and pattern.endswith("zigzag"):
-        check("X_not_beyond_W_start", p[2] > 0)                           # VG p.73 (rule)
+        check("X_not_beyond_W_start", p[2] > 0, margin=p[2])              # VG p.73 (rule)
     if children is None:
         check("component_evidence", None)
         return
@@ -148,7 +178,7 @@ def _three(pattern, p, L, n, complete, subdivisions, forms, policy, check, guide
     if b is not None:
         check("net_retracement", b > 0)                                    # every correction retraces (rule)
         if pattern == "zigzag":
-            check("B_retracement", b <= 1)                                 # B never beyond the start of A
+            check("B_retracement", b <= 1, margin=(1 - b) * L[0])          # Z-R2: B never beyond the start of A
         else:
             guide("flat_B_at_least_flat_min", b >= policy.flat_min)        # "usually" -> guide
     if forms is not None and len(forms) >= 2:
@@ -156,7 +186,9 @@ def _three(pattern, p, L, n, complete, subdivisions, forms, policy, check, guide
             check("A_B_not_triangles", not any(str(f) in TRIANGLE_FAMILIES or str(f).endswith("triangle")
                                                for f in forms[:2]))
         if pattern == "flat":
-            guide("flat_B_not_flat", "flat" not in str(forms[1]))              # "rarely a flat" -> guide
+            # F-R2 (book: A and B "rarely flats") -> guides; an unread leg is not evidence either way (prompt 6 N3).
+            guide("flat_A_not_flat", None if forms[0] is None else "flat" not in str(forms[0]))
+            guide("flat_B_not_flat", None if forms[1] is None else "flat" not in str(forms[1]))
         if pattern == "zigzag" and b is not None:
             band = B_BANDS.get(_b_form(forms[1]))
             guide("B_band_for_form", None if band is None else band[0] <= b <= band[1])
@@ -240,7 +272,7 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         wanted = {(5, 3, 5, 3, 5)}
     check("subdivisions", None if subdivisions is None else tuple(subdivisions) in wanted)
     if n >= 3:
-        check("wave_2_origin", p[2] > 0)                                   # I-R1
+        check("wave_2_origin", p[2] > 0, margin=p[2])                      # I-R1
         out["invalidation"] = {"price": level(0.0), "scope": "WAVE_RULE",
                                "reason": "wave 2 never beyond the start of wave 1"}
     if n >= 4:
@@ -249,7 +281,7 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         if diagonal:
             guide("wave_4_overlaps_wave_1", p[4] <= p[1])                  # D-R2: "almost always" (guide)
         else:
-            check("wave_4_territory", p[4] > p[1])                         # I-R3
+            check("wave_4_territory", p[4] > p[1], margin=p[4] - p[1])     # I-R3
             out["invalidation"] = {"price": level(p[1]), "scope": "WAVE_RULE",
                                    "reason": "wave 4 never enters wave-1 territory"}
     # I-R2 wave 3 never the shortest (strict), evaluated whenever P5 exists (review H2, L4).
@@ -330,4 +362,6 @@ def validate_count(count: dict, policy: Policy | None = None, *, complete: bool 
     count["confirmation"] = out["confirmation"]
     count["forming_reading"] = out["forming_reading"]
     count["live_limits"] = out["live_limits"]
+    count["at_limit"] = out.get("at_limit", [])
+    count["failed_ids"] = out.get("failed_ids", [])
     return count

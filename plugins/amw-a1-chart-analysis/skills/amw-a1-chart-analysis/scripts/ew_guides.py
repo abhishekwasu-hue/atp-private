@@ -241,6 +241,18 @@ def _fib_target(fam: str, p: Sequence[float], d: int, subtype: str | None, exten
     return None
 
 
+def channel_break(p, x, d: int, bars, policy: Policy) -> dict:
+    """Prompt 6 P5: completion evidence - after wave 5, a closed bar back through the 2-4 base line. PASS with the bar
+    index when it happened; NOT_YET while it has not (no evidence either way, never a deviation)."""
+    if len(p) < 6 or any(v is None for v in x[:6]) or not bars:
+        return _g(INSUFFICIENT, reason="needs P0..P5 on the bars")
+    chan = ch.impulse_channel(list(zip(x, p)), d, policy)
+    if chan is None:
+        return _g(INSUFFICIENT, reason="no channel")
+    idx = ch.completion_break(chan, bars, x[5], policy.break_semantics)
+    return _g(PASS, bar=idx, source=SOURCE) if idx is not None else _g("NOT_YET", reason="2-4 line not broken yet")
+
+
 def channel_fit(fam: str, p, x, d: int, policy: Policy) -> dict:
     """Impulse: P5 near the P2-P4 parallel (within policy.fib_fit_tolerance x len(w5)) or a throw-over -> PASS.
     Zigzag: C end near the parallel through A's end (tolerance x len(C)) or beyond it -> PASS.
@@ -397,6 +409,7 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
         g["extension_consequence"] = extension_consequence(p, extended, policy)
         g["truncation"] = truncation(p, d, subs)
         g["channel_fit"] = channel_fit(fam, p, x, d, policy)
+        g["channel_break"] = channel_break(p, x, d, bars, policy)
         g["depth_of_correction"] = depth_fit(p[4] if len(p) >= 5 else None, lower.get("wave4_of_3"))
         g["gap_position"] = gap_position(p, x, bars, d, subs, imap)
         if len(p) == 3:

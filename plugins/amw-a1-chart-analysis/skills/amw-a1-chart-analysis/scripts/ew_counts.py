@@ -33,6 +33,114 @@ def guide_scores(count: dict, bars, policy: Policy, lower: dict | None = None) -
     return score(count, bars, policy, lower)
 
 
+def lower_evidence(count: dict) -> dict:
+    """Prompt 6 P2 / P3 / P6: the count's own verified lower-degree legs as guide evidence - subwave anchors of the
+    motive legs (extension, truncation, third-of-third, gap position), wave 4 of wave 3 (depth of wave 4) and the form of
+    wave B. Only legs whose subdivision was read (a dict entry) are used; an unread leg stays no evidence."""
+    out: dict = {}
+    subs = count.get("subdivisions")
+    if not isinstance(subs, list):
+        return out
+    motive = {}
+    for entry in subs:
+        if not isinstance(entry, dict):
+            continue
+        leg = int(entry.get("leg") or 0)
+        anchors = [tuple(a) for a in entry.get("anchors") or []]
+        if entry.get("waves") == 5 and leg in (1, 3, 5) and len(anchors) >= 4:
+            motive[leg] = anchors
+        if leg == 2 and entry.get("pattern"):
+            out["b_form"] = entry["pattern"]
+    if motive:
+        out["subwaves"] = motive
+    three = motive.get(3)
+    if three and len(three) >= 5:
+        out["wave4_of_3"] = (float(three[3][1]), float(three[4][1]))
+    return out
+
+
+MOTIVE_NAMES = ("impulse", "extended_1", "extended_3", "extended_5", "truncated")
+CORRECTION_NAMES = ("zigzag", "flat", "double_zigzag", "double_three", "triple_zigzag", "triple_three", "triangle")
+
+
+def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
+    """Prompt 6 H4 / I2: a correction that retraces a complete motive count ending where it starts gets that count's
+    wave 4 (the previous fourth wave of one lesser degree) as its depth evidence; guides and score are re-read."""
+    motives = {}
+    for m in pool:
+        if m.get("status") != FAIL and m.get("pattern") in MOTIVE_NAMES and len(m["anchors"]) == 6:
+            motives.setdefault(m["anchors"][-1][0], m)
+    for c in pool:
+        if c.get("status") == FAIL or c.get("pattern") not in CORRECTION_NAMES:
+            continue
+        m = motives.get(c["anchors"][0][0])
+        if m is None:
+            continue
+        lower = {**lower_evidence(c), "prev_wave4": (float(m["anchors"][3][1]), float(m["anchors"][4][1]))}
+        book, _ = guide_scores(c, bar_rows, policy, lower)
+        c["guides"] = {**c["guides"], **book}
+        c["score"], c["score_detail"] = score_guides(c["guides"])
+        c["prior_motive"] = [a[1] for a in m["anchors"]]
+
+
+def forming_tail(p0: float, p1: float, p3: float, tail: list[float], policy: Policy) -> dict | None:
+    """The pivots after the end of wave 3 read as wave 4 still forming (A, or A and B, with the rest to come).
+    Book rules only: wave 4 never enters wave-1 territory (I-R3, judged on every tail pivot); the forming correction
+    must not FAIL as a zigzag or a flat in progress (a zigzag's B never beyond A's start; a flat's B may pass it - an
+    expanded flat). Returns the tail reading, or None when no corrective form keeps it."""
+    from ew_rules import evaluate
+    d = 1 if p3 > p0 else -1
+    if any(d * (x - p1) <= 0 for x in tail):
+        return None                                           # I-R3: into wave-1 territory
+    if d * (tail[0] - p3) >= 0:
+        return None                                           # wave 4 must move against the trend first
+    forms = []
+    for name in ("zigzag", "flat"):
+        got = evaluate(name, [p3, *tail], complete=False, policy=policy, position="4")
+        if got["status"] != FAIL:
+            forms.append(got.get("forming_reading") or got.get("subtype") or name)
+    if not forms:
+        return None
+    labels = ["A", "B"][:len(tail)]
+    return {"position": "4", "labels": labels, "prices": [p3, *tail], "forms": forms,
+            "beyond_wave3": d * (max(tail, key=lambda x: d * x) - p3) > 0}
+
+
+def wave4_forming(swings, policy: Policy, judge) -> list[dict]:
+    """Counts that end at the end of wave 3 with the newest one or two legs as wave 4 forming (prompt 6 I3; owner 2 Dec
+    NIFTY 1H): waves 1-3 (wave 3 may be composed) judged as an impulse in progress, plus the forming wave-4 tail. Such a
+    count explains the chart up to the newest pivot (`explained_t`). Closed pivots only."""
+    from ew_compose import Composer, _odd_parts
+    depth = int(policy.max_compose_depth)
+    n = len(swings)
+    out: list[dict] = []
+    if depth <= 0 or n < 5:
+        return out
+    comp = Composer(swings, policy)
+    for t in (1, 2):
+        end = n - 1 - t
+        for total in range(3, min(int(policy.compose_max_legs), end) + 1):
+            for parts in _odd_parts(total, 3, total):
+                start = end - total
+                if start < 0:
+                    continue
+                raw = comp._judge_parts(start, parts, "impulse", depth, run_forming=False, nested=False,
+                                        judge=lambda c: c)
+                if raw is None:
+                    continue
+                a = raw["anchors"]
+                tail = forming_tail(a[0][1], a[1][1], a[3][1], [sw.price for sw in swings[end + 1:]], policy)
+                if tail is None:
+                    continue
+                got = judge(raw, False)                       # waves 1-3 done, wave 4 forming: not complete
+                if got is None or got.get("status") == FAIL:
+                    continue
+                got["forming_tail"] = tail
+                got["explained_t"] = swings[-1].t
+                out.append(got)
+    return out
+
+
 def score_guides(guides: dict) -> tuple[float, dict]:
     """v0.9.1 follow-up 2: score = (PASS - WARN) / evaluated guides (evaluated = PASS or WARN; INSUFFICIENT_DATA and
     NOT_YET are not evaluated). No evaluated guide -> 0. M4 guides are dicts with "status"; the M3 guide strings that
@@ -72,8 +180,11 @@ def _key(count: dict):
     evaluated = (count.get("score_detail") or {}).get("evaluated", 0)
     # K-E (owner 2 Dec, real NIFTY 15m): then the count that explains more of the chart (it starts earlier) - the chart
     # is read as one continuous unit, so a larger structure ending at the same pivot comes before a part of it.
-    return (STATUS_RANK.get(count["status"], 9), missing, -count.get("score", 0.0), complexity(count["pattern"]),
-            -count["anchors"][-1][0], count["anchors"][0][0], -evaluated, -len(count["anchors"]))
+    # Prompt 6 N4: the likelihood (weighted guides, EQUAL-AT-LIMIT reduced) when ranked; the plain score otherwise.
+    likelihood = count.get("weight_raw", count.get("score", 0.0))
+    explained = count.get("explained_t", count["anchors"][-1][0])          # a forming wave-4 tail explains to its end
+    return (STATUS_RANK.get(count["status"], 9), missing, -likelihood, -count.get("score", 0.0), complexity(count["pattern"]),
+            -explained, count["anchors"][0][0], -evaluated, -len(count["anchors"]))
 
 
 def complexity(pattern: str) -> int:
@@ -123,8 +234,15 @@ def post_mortem(count: dict, forms=None) -> list[str]:
             sc = abs(a[3][1] - a[2][1]) / max(1, a[3][0] - a[2][0])
             if sc < sa:
                 warnings.append("C slope shallower than A: argues against a flat")
-    if count["pattern"].startswith("extended_") and count.get("guides", {}).get("extension_basis") == "FALLBACK":
-        warnings.append("extension judged by the length fallback, not by its own subwaves")
+    if count["pattern"].startswith("extended_"):
+        k = int(count["pattern"][-1])
+        ext = (count.get("guides") or {}).get("extension")
+        ext = ext if isinstance(ext, dict) else {}
+        method = (ext.get("method") or {}).get(k)
+        if method == "FALLBACK" or method is None:
+            warnings.append("extension judged by the length fallback, not by its own subwaves")
+        elif k not in (ext.get("candidates") or []):                    # P7: its subwaves are not the larger ones
+            warnings.append("extended wave whose own subwaves are not larger than the other motive waves")
     return warnings
 
 
@@ -141,14 +259,15 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
     bar_rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
     last_t = max((p.t for p in middle if cutoff is None or p.known <= cutoff), default=None)
 
-    def judge(count):
-        complete = last_t is not None and count["anchors"][-1][0] < last_t
+    def judge(count, complete=None):
+        if complete is None:
+            complete = last_t is not None and count["anchors"][-1][0] < last_t
         forms, children = composition_forms(count)
         judged = validate_count(count, policy, complete=complete, forms=forms, children=children)
         if forms and len(forms) > 1 and forms[1] and judged["pattern"] == "zigzag":
             judged["b_form"] = forms[1]                       # zigzag B band by B's own composed form (A3)
         judged["complete"] = complete
-        book, _ = guide_scores(judged, bar_rows, policy)
+        book, _ = guide_scores(judged, bar_rows, policy, lower_evidence(judged))
         judged["guides"] = {**judged["guides"], **book, **composed_leg_guides(judged)}
         judged["score"], judged["score_detail"] = score_guides(judged["guides"])
         judged["warnings"] = list(judged.get("warnings", [])) + post_mortem(judged)
@@ -161,9 +280,10 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
     def m3_only(count):
         return validate_count(count, policy, complete=True)
 
-    def judge_composed(count):
+    def judge_composed(count, complete=None):
         # A rule FAIL is known from M3 alone: such a composed count is dropped before evidence and guide scoring.
-        complete = last_t is not None and count["anchors"][-1][0] < last_t
+        if complete is None:
+            complete = last_t is not None and count["anchors"][-1][0] < last_t
         forms, children = composition_forms(count)
         quick = validate_count(count, policy, complete=complete, forms=forms, children=children)
         if quick["status"] == FAIL:
@@ -183,17 +303,23 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
                 leg_memo[leg] = got[0] if isinstance(got, list) else "UNVERIFIED"
             merged.append(leg_memo[leg] if isinstance(leg_memo[leg], dict) else "UNVERIFIED")
         count["subdivisions"] = merged
-        return judge(count)
+        return judge(count, complete)
 
     swings = _usable(middle, cutoff)
     pool += compose_candidates(swings, policy, judge=judge_composed)
-    out = rank(pool, last_price=last_price)
+    pool += wave4_forming(swings, policy, judge_composed)
+    _prior_fourth(pool, bar_rows, policy)
+    out = rank(pool, last_price=last_price, policy=policy)
     out["last_pivot_t"] = last_t
     return out
 
 
-def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
-    """Order counts, demote breached ones, pick primary / alternate, set the agreement flag."""
+def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | None = None,
+         guide_weights: dict | None = None) -> dict:
+    """Order counts, demote breached ones, pick primary / alternate, set the agreement flag. Every rule-passing count
+    gets its likelihood weight % and why (prompt 6 N4, ew_likelihood)."""
+    from ew_likelihood import assign
+    from ew_rules import rule_id
     live, demoted = [], []
     for c in pool:
         if c["status"] == FAIL:
@@ -203,6 +329,7 @@ def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
             demoted.append(c)
             continue
         live.append(c)
+    assign(live, policy or Policy(), guide_weights)
     live.sort(key=_key)
     primary = live[0] if live else None
     alternate = next((c for c in live[1:] if not _same(c, primary)), None) if primary else None
@@ -214,7 +341,9 @@ def rank(pool: list[dict], *, last_price: float | None = None) -> dict:
             "ranked": live, "demoted": demoted,
             "rejected_counts": [{"pattern": c["pattern"], "anchors": [a[1] for a in c["anchors"]],
                                  "direction": c["direction"],
-                                 "failed": sorted(k for k, v in c.get("rules", {}).items() if v == FAIL)}
+                                 "failed": sorted(k for k, v in c.get("rules", {}).items() if v == FAIL),
+                                 "failed_ids": [rule_id(c["pattern"], k) for k in
+                                                sorted(k for k, v in c.get("rules", {}).items() if v == FAIL)]}
                                 for c in rejected[:12]],
             "rejected": sum(c["status"] == FAIL for c in pool),
             "dual_plan": agreement == "OPPOSE"}

@@ -28,7 +28,7 @@ def _closed(bars: Sequence, cutoff: int | None) -> list:
     return list(bars) if cutoff is None else [b for b in bars if b.t <= cutoff]
 
 
-def _side(values: Sequence[float], i: int, width: int, sign: int) -> tuple[bool, bool]:
+def _side(values: Sequence[float], i: int, width: int, sign: int, merge_equal: bool = True) -> tuple[bool, bool]:
     """(is_pivot, is_strict) for position i on values (sign +1 = max, -1 = min) inside its window.
 
     is_pivot: values[i] is the window extreme and no LATER bar in the window carries the same extreme.
@@ -39,13 +39,14 @@ def _side(values: Sequence[float], i: int, width: int, sign: int) -> tuple[bool,
     for j in range(lo, hi + 1):
         if j != i and sign * (values[j] - v) > 0:
             return False, False
-    if any(values[j] == v for j in range(i + 1, hi + 1)):
-        return False, False
+    if merge_equal and any(values[j] == v for j in range(i + 1, hi + 1)):
+        return False, False                   # equal extremes merge into the later one (prompt 6 G1: switchable)
     strict = not any(values[j] == v for j in range(lo, i))
     return True, strict
 
 
-def pivots(bars: Sequence, width: int, degree: str = "middle", *, cutoff: int | None = None) -> list[Pivot]:
+def pivots(bars: Sequence, width: int, degree: str = "middle", *, cutoff: int | None = None,
+           merge_equal: bool = True) -> list[Pivot]:
     """Confirmed swing pivots of one degree, in time order.
 
     bars: closed bars with t (close time), high and low. width: bars on each side (>= 1).
@@ -58,8 +59,8 @@ def pivots(bars: Sequence, width: int, degree: str = "middle", *, cutoff: int | 
     lows = [float(b.low) for b in data]
     out: list[Pivot] = []
     for i in range(width, len(data) - width):
-        is_high, strict_high = _side(highs, i, width, 1)
-        is_low, strict_low = _side(lows, i, width, -1)
+        is_high, strict_high = _side(highs, i, width, 1, merge_equal)
+        is_low, strict_low = _side(lows, i, width, -1, merge_equal)
         if is_high and is_low:
             if strict_high == strict_low:
                 continue                      # ambiguous order inside one bar: keep neither
@@ -109,5 +110,7 @@ def multi_degree(bars: Sequence, policy: Policy, *, cutoff: int | None = None) -
     missing = [d for d in DEGREES if d not in widths]
     if missing:
         raise ValueError(f"degree_widths missing: {', '.join(missing)}")
-    return {d: with_extremes(alternate(pivots(bars, int(widths[d]), d, cutoff=cutoff)), bars, d, cutoff=cutoff)
+    merge = getattr(policy, "merge_equal_extremes", True)
+    return {d: with_extremes(alternate(pivots(bars, int(widths[d]), d, cutoff=cutoff, merge_equal=merge)), bars, d,
+                             cutoff=cutoff)
             for d in DEGREES}

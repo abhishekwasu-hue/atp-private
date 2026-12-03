@@ -75,14 +75,24 @@ def count_text(count: dict) -> str:
     return " · ".join(parts)
 
 
+def _shares(p: dict | None, a: dict | None) -> tuple[float, float] | None:
+    """Prompt 6 L2: the primary's and the alternate's relative weight % against each other."""
+    if not p or not a or p.get("weight_raw") is None or a.get("weight_raw") is None:
+        return None
+    total = p["weight_raw"] + a["weight_raw"]
+    return (round(100 * p["weight_raw"] / total, 1), round(100 * a["weight_raw"] / total, 1)) if total else None
+
+
 def status_lines(engine: dict, status: dict | None = None) -> list[str]:
     """Prompt 4, Part C status panel: PRIMARY / ALTERNATE (or each rejected alternate with the rule it fails) / STALE /
     relabel event / STATUS (WAIT + pending A1 gates) / RSI divergence."""
     p, a = engine.get("primary"), engine.get("alternate")
     lines = []
+    shares = _shares(p, a)
     if p:
         state = (p.get("count_state") or {}).get("state") or ""
-        lines.append(f"PRIMARY: {count_name(p)}  {count_text(p)}  {state}".rstrip())
+        weight = f"  {shares[0]}%" if shares else ""                               # prompt 6 L2: weight %
+        lines.append(f"PRIMARY: {count_name(p)}{weight}  {count_text(p)}  {state}".rstrip())
     if p:
         inv, conf = p.get("invalidation"), p.get("confirmation")
         level_text = []
@@ -93,7 +103,10 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
         if level_text:
             lines.append("  " + " · ".join(level_text))
     if a:
-        lines.append(f"ALTERNATE: {count_name(a)}  {count_text(a)}")
+        weight = f"  {shares[1]}%" if shares else ""
+        lines.append(f"ALTERNATE: {count_name(a)}{weight}  {count_text(a)}")
+        if shares and shares[1] > shares[0]:
+            lines.append("  note: the alternate scores better on the guides; the primary has more rules verified")
     else:
         lines.append("ALTERNATE: none passes the rules")
     # Each rejected alternate with the rule it fails: motive readings first (the ones a trader weighs against a
@@ -108,7 +121,9 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
             continue
         seen.add(key)
         prices = "-".join(_px(x) for x in r["anchors"])
-        lines.append(f"  rejected: {readable(r['pattern'])} {prices} ({', '.join(r['failed'][:2])} FAIL)")
+        ids = r.get("failed_ids") or []                                                  # prompt 6: book rule IDs
+        named = [f"{i} {k}" if i != k else k for i, k in zip(ids, r["failed"])] if len(ids) == len(r["failed"]) else r["failed"]
+        lines.append(f"  rejected: {readable(r['pattern'])} {prices} ({', '.join(named[:2])} FAIL)")
     stale = engine.get("stale", [])[-2:]
     if stale:
         lines.append("STALE: " + "; ".join(
@@ -120,6 +135,13 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
         trig = e["trigger"]
         lines.append(f"RELABEL: {e['old']['label']} -> {(e.get('new') or {}).get('label', '-')} "
                      f"({trig['kind'].lower()}" + (f" at {_px(trig['level'])}" if trig.get("level") is not None else "") + ")")
+    full = engine.get("full") or {}
+    if full:                                                                             # prompt 6 L2: readings
+        top = "; ".join(f"{x['pattern']} {x['weight']}%" for x in full.get("pooled", [])[:2])
+        lines.append(f"READINGS: {full.get('agreement')} ({top}) · {full.get('status')}")
+    zone = (engine.get("live") or {}).get("zone") or {}
+    if zone.get("low") is not None:                                                      # prompt 6 L2: target zone
+        lines.append(f"TARGET ZONE: {_px(zone['low'])}-{_px(zone['high'])} ({', '.join(zone.get('members', []))})")
     status = status or {}
     pending = status.get("pending") or []
     lines.append(f"STATUS: {status.get('status', 'WAIT')}" + (f" - pending: {', '.join(pending[:4])}" if pending else ""))

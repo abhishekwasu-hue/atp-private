@@ -1,0 +1,122 @@
+"""Prompt 6 N4: relative likelihood of the counts that pass every RULE.
+
+Rules only discard (ew_rules); guides only rank. Each rule-passing count gets:
+  * raw     - its weighted guide balance: sum(w * (+1 PASS, -1 WARN)) / sum(w) over the evaluated guides, mapped to
+              (0, 1] as (1 + balance) / 2 (+ a small floor so a count with no evaluated guide still has a share), then
+              multiplied by Policy.at_limit_factor for every rule met only within the tolerance band (EQUAL-AT-LIMIT, N2);
+  * weight  - its share in % of the raw values of all rule-passing counts over the same span (same first and last
+              anchor); a span with one count gives it 100 %;
+  * why     - the guides that raised it (PASS) and lowered it (WARN) with their weights, and the at-limit rule IDs.
+Guide weights start from Policy.guide_weights (book emphasis). The calibration store records each resolved count
+(pattern, position, the guides it met, whether the market confirmed it) and, once Policy.min_calibration_cases are
+resolved for a pattern / position, reports the measured hit-rate; it re-weights guides only (a guide whose met cases
+confirm more often than the average weighs more, bounded), never a rule.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from ew_types import PASS, WARN, Policy
+
+FLOOR = 0.05                        # the share floor of a rule-passing count with no evaluated guide
+CALIBRATION_BOUNDS = (0.5, 2.0)     # how far calibration may move one guide's weight
+
+
+def _guide_statuses(count: dict) -> dict[str, str]:
+    out = {}
+    for name, value in (count.get("guides") or {}).items():
+        status = value.get("status") if isinstance(value, dict) else value
+        if status in (PASS, WARN):
+            out[name] = status
+    return out
+
+
+def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tuple[float, dict]:
+    weights = weights if weights is not None else policy.guide_weights
+    statuses = _guide_statuses(count)
+    total = sum(float(weights.get(n, 1.0)) for n in statuses)
+    balance = sum(float(weights.get(n, 1.0)) * (1 if s == PASS else -1) for n, s in statuses.items()) / total if total else 0.0
+    raw = FLOOR + (1 - FLOOR) * (1 + balance) / 2 if total else FLOOR
+    at_limit = list(count.get("at_limit") or [])
+    raw *= policy.at_limit_factor ** len(at_limit)
+    why = {"raised": sorted((n, float(weights.get(n, 1.0))) for n, s in statuses.items() if s == PASS),
+           "lowered": sorted((n, float(weights.get(n, 1.0))) for n, s in statuses.items() if s == WARN),
+           "at_limit": at_limit}
+    return raw, why
+
+
+def span(count: dict) -> tuple:
+    a = count.get("anchors") or []
+    return (a[0][0], a[-1][0]) if a else ()
+
+
+def why_text(why: dict) -> str:
+    parts = []
+    if why["raised"]:
+        parts.append("+ " + ", ".join(n for n, _ in why["raised"]))
+    if why["lowered"]:
+        parts.append("- " + ", ".join(n for n, _ in why["lowered"]))
+    if why["at_limit"]:
+        parts.append("at limit: " + ", ".join(why["at_limit"]))
+    return "; ".join(parts) or "no guide evaluated"
+
+
+def assign(counts: list[dict], policy: Policy, weights: dict | None = None, group=None) -> list[dict]:
+    """Sets count["weight_raw"], count["weight"] (% within its span, or within `group(count)`), count["why"] (in place)."""
+    groups: dict[tuple, list[dict]] = {}
+    for c in counts:
+        c["weight_raw"], c["why"] = raw_weight(c, policy, weights)
+        c["why_text"] = why_text(c["why"])
+        groups.setdefault((group or span)(c), []).append(c)
+    for members in groups.values():
+        total = sum(c["weight_raw"] for c in members)
+        for c in members:
+            c["weight"] = round(100.0 * c["weight_raw"] / total, 1) if total else 0.0
+    return counts
+
+
+class Calibration:
+    """The store of resolved counts (JSON lines). `record` appends; `report` and `weights` read."""
+
+    def __init__(self, path: str | Path | None = None):
+        self.path = Path(path) if path else None
+        self.rows: list[dict] = []
+        if self.path and self.path.exists():
+            self.rows = [json.loads(x) for x in self.path.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+    def record(self, count: dict, confirmed: bool) -> dict:
+        row = {"pattern": count.get("pattern"), "position": count.get("position"), "confirmed": bool(confirmed),
+               "guides_met": sorted(n for n, s in _guide_statuses(count).items() if s == PASS)}
+        self.rows.append(row)
+        if self.path:
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row) + "\n")
+        return row
+
+    def report(self, policy: Policy) -> list[dict]:
+        """The measured hit-rate per pattern / position once at least Policy.min_calibration_cases are resolved."""
+        cells: dict[tuple, list[bool]] = {}
+        for r in self.rows:
+            cells.setdefault((r["pattern"], r["position"]), []).append(r["confirmed"])
+        out = []
+        for (pattern, position), hits in sorted(cells.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
+            row = {"pattern": pattern, "position": position, "cases": len(hits)}
+            row["hit_rate"] = round(sum(hits) / len(hits), 3) if len(hits) >= policy.min_calibration_cases else None
+            out.append(row)
+        return out
+
+    def weights(self, policy: Policy) -> dict:
+        """Guide weights re-weighted by the measured hit-rate of the counts that met each guide (rules untouched)."""
+        base = dict(policy.guide_weights)
+        if len(self.rows) < policy.min_calibration_cases:
+            return base
+        overall = sum(r["confirmed"] for r in self.rows) / len(self.rows)
+        names = {n for r in self.rows for n in r["guides_met"]}
+        for name in names:
+            met = [r["confirmed"] for r in self.rows if name in r["guides_met"]]
+            if len(met) < policy.min_calibration_cases or overall <= 0:
+                continue
+            factor = min(max((sum(met) / len(met)) / overall, CALIBRATION_BOUNDS[0]), CALIBRATION_BOUNDS[1])
+            base[name] = round(float(base.get(name, 1.0)) * factor, 4)
+        return base
