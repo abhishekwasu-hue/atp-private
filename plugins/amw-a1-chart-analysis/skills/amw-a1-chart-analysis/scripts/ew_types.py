@@ -78,6 +78,12 @@ class Policy:
     # Prompt 4, B7: a header / last-price label further than this many pixels (x the screenshot's price resolution)
     # from the last visible candle's range means the latest bars are off-screen.
     screenshot_price_tolerance_px: int = 3
+    # K-E (owner 2 Dec, real NIFTY 15m): the chart is read as one unit at the LARGEST middle-degree swing width (of the
+    # configured one and these) that still shows at least `min_degree_swings` swings - about one five-wave move and its
+    # correction. The lower degree is the next smaller width, the higher twice the chosen one. Empty ladder = the
+    # configured degree only.
+    degree_ladder: tuple = (5, 8, 12, 16)
+    min_degree_swings: int = 9
     # M3 / M4 tolerances (existing plugin values: equal_tolerance .02, flat_min .90)
     equal_tolerance: float = .02          # "about equal / about the same level", as a fraction of the reference leg
     flat_min: float = .90                 # flat B retracement guideline
@@ -110,7 +116,7 @@ class Policy:
             raise ValueError("break_semantics must be CLOSED_BAR or INTRABAR")
         if self.entry_style not in ("CONSERVATIVE", "MODERATE", "AGGRESSIVE"):
             raise ValueError("entry_style must be CONSERVATIVE, MODERATE or AGGRESSIVE")
-        if self.max_compose_depth < 0 or self.compose_max_legs < 3 or self.relabel_confirm < 1 \
+        if self.max_compose_depth < 0 or self.compose_max_legs < 3 or self.relabel_confirm < 1 or self.min_degree_swings < 4 \
                 or self.track_evaluations < 1 or self.relabel_margin < 0:
             raise ValueError("Invalid composition / relabel policy")
         if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:

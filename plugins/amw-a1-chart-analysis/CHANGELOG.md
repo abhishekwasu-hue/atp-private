@@ -1,5 +1,17 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.10.1: K-E from real bars - the degree a chart is read at (owner 2 Dec: "use the data, backtest it")
+
+- The chart is read at the LARGEST middle swing width (configured, or `Policy.degree_ladder` 5 / 8 / 12 / 16) that still
+  shows at least `Policy.min_degree_swings` (9) swings - one five-wave move and its correction; lower = the next smaller
+  width. On NIFTY 15m (13 Nov - 2 Dec) it picks width 12 and reads the K-E answer key: expanded flat (0) 25,992,
+  A 25,344, B 26,077 (B = a-b-c with b = expanded flat a'-b'-c'), C forming; invalidation at B; C = A 25,429,
+  1.618 A 25,029, .618 A past A 24,944.
+- A COMPLETED primary gives way once a count of the move after it exists (its last anchor is newer).
+- Ranking: equal score -> simpler form, then end recency, then the count that starts earlier (explains more of the chart).
+  A composed run prefers the simpler form, then more of its own legs verified.
+- Not yet matched (OPEN_QUESTIONS Q21): the four-level cluster, c' in five waves and C (i)-(iii) labels (lower degree).
+
 ## 0.10.0: corrective-wave reading + automatic re-marking (prompt 4; supersedes prompt 3)
 
 - Part A: `ew_compose` builds counts whose legs are runs of 3 / 5 legs validated at the next lower degree by position

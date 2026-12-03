@@ -155,6 +155,9 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     last = rows[-1]["close"]
     # Prompt 4, Part B: automatic counts are tracked over the closed-bar cutoffs (states, hysteresis, relabel log).
     counts = ranked if ranked is not None else track(rows, policy, cutoff=cutoff)
+    degree = int(policy.degree_widths.get("middle", 0))
+    if ranked is None and policy.degree_ladder:
+        counts, policy, degree = pick_degree(rows, policy, counts, cutoff)
     primary, alternate = counts["primary"], counts["alternate"]
     levels = count_levels(primary) + [dict(lv, alternate=True) for lv in count_levels(alternate)]
     out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
@@ -167,12 +170,31 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
            "stale": [stale_view(c) for c in counts.get("stale", [])],
            "rejected_counts": counts.get("rejected_counts", []),
            "count_state": (primary or {}).get("count_state"),
+           "degree_width": degree,
            "retired_setups": [],
            "setups": [], "confirmations": [], "management": [], "policy": policy.as_dict(),
            "warnings": (primary or {}).get("warnings", []), "execution_eligible": False}
     _attach_m7_m9(out, rows, data, policy)
     _retire_setups(out, counts.get("relabels", []), rows, policy)
     return out
+
+
+def pick_degree(rows: list[dict], policy: Policy, counts: dict, cutoff: int | None) -> tuple[dict, Policy, int]:
+    """K-E: the largest middle width (configured or on the ladder) whose alternating swings number at least
+    policy.min_degree_swings on these bars; the counts are read again there (lower = the next smaller width)."""
+    from ew_pivots import alternate, pivots, with_extremes
+    bars = [SimpleNamespace(**r) for r in rows]
+    base = int(policy.degree_widths["middle"])
+    widths = sorted({base, *(int(w) for w in policy.degree_ladder if int(w) > base)})
+    chosen, lower = base, int(policy.degree_widths["lower"])
+    for prev, width in zip([None, *widths], widths):
+        swings = with_extremes(alternate(pivots(bars, width, "middle", cutoff=cutoff)), bars, "middle", cutoff=cutoff)
+        if width != base and len(swings) >= policy.min_degree_swings:
+            chosen, lower = width, int(prev)
+    if chosen == base:
+        return counts, policy, base
+    p = Policy(**{**policy.as_dict(), "degree_widths": {"lower": lower, "middle": chosen, "higher": 2 * chosen}})
+    return track(rows, p, cutoff=cutoff), p, chosen
 
 
 def stale_view(count: dict) -> dict:

@@ -70,8 +70,10 @@ def _key(count: dict):
     # OPEN_QUESTIONS Q16), then the count with more evaluated guides (more evidence), then recency and anchors.
     missing = sum(v == INSUFFICIENT for v in count.get("rules", {}).values())
     evaluated = (count.get("score_detail") or {}).get("evaluated", 0)
+    # K-E (owner 2 Dec, real NIFTY 15m): then the count that explains more of the chart (it starts earlier) - the chart
+    # is read as one continuous unit, so a larger structure ending at the same pivot comes before a part of it.
     return (STATUS_RANK.get(count["status"], 9), missing, -count.get("score", 0.0), complexity(count["pattern"]),
-            -evaluated, -count["anchors"][-1][0], -len(count["anchors"]))
+            -count["anchors"][-1][0], count["anchors"][0][0], -evaluated, -len(count["anchors"]))
 
 
 def complexity(pattern: str) -> int:
