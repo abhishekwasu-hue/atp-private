@@ -12,6 +12,10 @@ look-ahead: only bars ending at or before as_of are handed in. The engine keeps 
 Signal is its confirming bar only (the retest's close, the bar the replay records), so one setup gives one signal. Settings come only from request.settings (the user's own):
 profile, rsi_period (None = the indicator is not evaluated, as the replay), zone options, no_target_reward_risk.
 Nothing here places, blocks or changes an order.
+
+AMW-BOT A3: `drawables` (ATP's optional EngineResult.drawables) are the plugin's own chart items for the same read, built by its
+own builders in the child (ew_overlay.items, auto_chart.build_items, channels with light_from from ew_engine.channels) and
+mapped to ATP's concept keys in `drawables.py`. They use only the closed bars handed in (nothing after as_of).
 """
 import json
 import os
@@ -120,7 +124,10 @@ class Provider:
                                 entry_zone=C.PriceRange(min(zone["low"], zone["high"]), max(zone["low"], zone["high"])), card=card,
                                 invalidation=None if out.get("invalidation") is None else float(out["invalidation"]),
                                 instance_id=f"{side}:{zone['low']}:{zone['high']}:{zone.get('confirmed')}:{setup.get('visit')}"),)
-        return C.EngineResult(interface=1, version=self.version, areas=tuple(areas), signals=signals)
+        from atp_private.amw_a1.drawables import to_drawables
+        drawn = to_drawables(out.get("items"), C, TO_ATP) if hasattr(C, "Drawable") else ()
+        extra = {"drawables": drawn} if drawn else {}
+        return C.EngineResult(interface=1, version=self.version, areas=tuple(areas), signals=signals, **extra)
 
 
 def get_provider():

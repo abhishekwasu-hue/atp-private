@@ -1,7 +1,14 @@
 """AMW-BOT A1/A2 (owner 2 Dec): the child process of the AMW A1 provider. It runs the plugin IN PLACE (its scripts folder
 first on sys.path, so the plugin's flat module names - market, signals, overlay, ... - never meet ATP's modules) and does
 exactly what the plugin's own walk-forward replay does at one cutoff (backtest/a1_replay.py): analyze -> discover ->
-analyze with the frozen setup. JSON in on stdin, JSON out on stdout. No network, no order, no file written."""
+analyze with the frozen setup. JSON in on stdin, JSON out on stdout. No network, no order, no file written.
+
+AMW-BOT A3: `items` are the plugin's OWN chart items for that read, from its own builders run in place, exactly as its OHLC
+pipeline uses them (ohlc_pipeline.full_chart_items / the Elliott engine view): ew_overlay.items on the wave timeframe (counts,
+M5 levels and clusters, channels with light_from, triangle thrust, setups) and auto_chart.build_items for the book projections
+(wave timeframe) and Demand-Supply / Market Structure / Trade Setup (the profile's execution timeframe). The builders get the
+closed bars of that timeframe up to as_of and an unbounded price window: the live chart scales itself, so no item is dropped
+or moved to a pane edge (the window only sizes the plugin's PNG). The bridge maps each item to ATP's concepts."""
 import json
 import os
 import sys
@@ -46,6 +53,10 @@ def run(req):
         setup["indicator_gate"] = {"status": "PASS", "known": setup["visit"]}
         result = analyze({**data, "setup": setup})
     zones = []
+    try:                                                          # the drawing is optional: a failure there never costs the signals
+        items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars)
+    except Exception:  # noqa: BLE001
+        items = []
     for tf, ev in (result.get("evidence") or {}).items():
         if isinstance(ev, dict):
             for z in ev.get("zones") or []:
@@ -58,7 +69,50 @@ def run(req):
             "setup": None if setup is None else {"side": setup.get("side"), "zone": setup.get("zone"), "visit": setup.get("visit"),
                                                   "level": setup.get("level")},
             "primary": (result.get("primary") or {}).get("pattern") if isinstance(result.get("primary"), dict) else None,
-            "zones": zones}
+            "zones": zones, "items": items}
+
+
+ITEM_KEYS = ("layer", "shape", "style", "label", "projected", "provisional", "light_from")
+WAVE_LAYERS = {"Fibonacci"}                                  # build_items on the wave timeframe: the book projections
+EXEC_LAYERS = {"Demand–Supply", "Market Structure", "Trade Setup"}  # build_items on the execution timeframe
+
+
+def _item(tf, item):
+    out = {k: item.get(k) for k in ITEM_KEYS}
+    out["tf"] = tf
+    out["points"] = [[int(t), float(p)] for t, p in item.get("points") or []]
+    return out
+
+
+def chart_items(result, ohlc, cutoff, exec_tf, closed_bars):
+    """The plugin's own chart items for this read (see the module text). Only closed bars up to `cutoff` are used."""
+    from advance_plans import projections
+    from auto_chart import build_items, fit_items
+    from ew_overlay import a1_status
+    from ew_overlay import items as ew_items
+
+    lo, hi = float("-inf"), float("inf")
+    setup_result = result if result.get("setup_visit") else None
+    wave_tf = result.get("wave_timeframe")
+    out = []
+    for tf, layers in ((wave_tf, WAVE_LAYERS), (exec_tf, EXEC_LAYERS)):
+        bars = closed_bars(ohlc.get(tf) or [], cutoff)
+        if not bars:
+            continue
+        times = [b.t for b in bars]
+        levels = []
+        if tf == wave_tf:
+            levels = [dict(level, hypothesis=h) for h, key in (("PRIMARY", "primary"), ("ALTERNATE", "alternate"))
+                      for level in projections(result.get(key), tf, observed=bars)]
+        built = build_items(result, setup_result, tf, times=times, price_lo=lo, price_hi=hi, right_t=times[-1],
+                            wave_levels=levels, bars=bars)
+        out += [_item(tf, i) for i in fit_items(built, set(times), times[0]) if i.get("layer") in layers]
+    engine = result.get("elliott") or {}
+    bars = closed_bars(ohlc.get(wave_tf) or [], cutoff)
+    if engine.get("primary") and bars:
+        spec = {"time_axis": [(b.t, n) for n, b in enumerate(bars)], "price_axis": [(lo, 0), (hi, 1)]}
+        out += [_item(wave_tf, i) for i in ew_items(engine, spec, status=a1_status(result)) if i.get("points")]
+    return out
 
 
 if __name__ == "__main__":
