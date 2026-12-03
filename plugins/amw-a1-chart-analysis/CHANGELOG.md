@@ -1,5 +1,13 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.14.0: AMW-BOT A3 - ATP's live-chart drawables from the plugin's own builders (no method change)
+
+- atp_private/amw_a1 (the ATP bridge) now also returns the plugin's own chart items for each read: ew_overlay.items on the
+  wave timeframe (counts, M5 levels and clusters, channels with light_from, triangle thrust, setups) and
+  auto_chart.build_items (book projections on the wave timeframe; Demand-Supply, Market Structure and Trade Setup on the
+  execution timeframe), on the closed bars up to as_of only. The bridge maps each item to an ATP concept key.
+- No script logic, rule, threshold or drawing changed; only the version moves so installed copies stay in step.
+
 ## 0.13.0: prompt 8 - the book's channel / trendline engine (Gorman & Kennedy only)
 
 - ew_lines (CH0-CH10): lines only through the count's own wave pivots, x = bar index, arithmetic price scale. Impulse:

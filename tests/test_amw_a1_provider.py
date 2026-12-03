@@ -3,6 +3,8 @@
 - the bridge's profiles are the plugin's own (signals.PROFILES); ATP bars become the plugin's rows keyed by bar CLOSE time,
   and a bar ending after as_of is never handed in (no look-ahead);
 - the child process runs the plugin in isolation (its flat module names never enter this process);
+- A3: the child's chart items are the plugin's own builders' items; each maps to one ATP concept; no item point lies after
+  as_of and bars after as_of change nothing drawn; with ATP's contract v2 (ATP_BACKEND) the drawables validate;
 - parity (A5): on a synthetic 1m series, a read on every closed 5m bar gives a signal exactly on the bars where the plugin's own
   walk-forward replay (backtest/a1_replay.py) confirms a setup, with the same side - needs ATP's backend (ATP_BACKEND) for the
   contract objects, else skipped with that reason (as tests/test_trade_engine_shim.py).
@@ -18,6 +20,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from atp_private import amw_a1 as A
+from atp_private.amw_a1 import drawables as D
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "amw-a1-chart-analysis")
@@ -116,3 +119,142 @@ def test_parity_with_the_plugins_own_walk_forward_replay(atp, monkeypatch):
     later = {A.TO_ATP[tf]: frame(tf, frames[tf], frames["5m"][-1]["t"]) for tf in A.PROFILES["INTRADAY"]}
     with pytest.raises(atp.ContractViolation):
         atp.EngineRequest(symbol="SYN", as_of=datetime.fromtimestamp(expected[0][0], UTC), calendar=cal, frames=later)
+
+
+# --- AMW-BOT A3: drawables (the plugin's own chart items -> ATP's optional EngineResult.drawables) ---------------------
+
+CONCEPTS = ("wave", "wave_alt", "fib", "channel", "triangle", "setup", "zone_demand", "zone_supply", "structure",
+            "trade_entry", "trade_stop", "trade_target", "divergence")
+
+
+def _payload(frames, cutoff, extra_after=False):
+    """The child request at `cutoff`; extra_after also hands in every later bar (the child must ignore them)."""
+    keep = (lambda b: True) if extra_after else (lambda b: b["t"] <= cutoff)
+    return {"instrument": "SYN", "as_of": cutoff, "profile": "INTRADAY", "timeframes": list(A.PROFILES["INTRADAY"]),
+            "ohlc": {tf: [b for b in frames[tf] if keep(b)] for tf in A.PROFILES["INTRADAY"]}}
+
+
+@pytest.fixture(scope="module")
+def frames5():
+    sys.path.insert(0, os.path.join(PLUGIN, "backtest"))
+    try:
+        import a1_replay as R
+    finally:
+        sys.path.pop(0)
+    rows = synthetic(6, 13)
+    return R.frames_for(rows, R.sessions_from(rows), A.PROFILES["INTRADAY"])
+
+
+def test_the_mapping_uses_only_the_plugin_items_own_layer_style_and_label():
+    c = D.concept_of
+    assert c({"layer": "Elliott Wave", "style": "Elliott Wave"}) == "wave"
+    assert c({"layer": "Elliott Wave", "style": "Subwave"}) == "wave"
+    assert c({"layer": "Elliott Wave", "style": "Alternate Wave Count"}) == "wave_alt"
+    assert c({"layer": "Elliott Wave", "style": "Invalidation", "label": "alt invalidation 1"}) == "wave_alt"
+    assert c({"layer": "Elliott Wave", "style": "Invalidation", "label": "invalidation 1"}) == "wave"
+    assert c({"layer": "Fibonacci", "style": "Projection C"}) == "fib"
+    assert c({"layer": "Channels", "style": "Channel"}) == "channel"
+    assert c({"layer": "Triangle Thrust", "style": "Thrust"}) == "triangle"
+    assert c({"layer": "Setups", "style": "Trigger"}) == "setup"
+    assert c({"layer": "Market Structure", "style": "BOS"}) == "structure"
+    assert c({"layer": "Demand–Supply", "style": "Demand"}) == "zone_demand"
+    assert c({"layer": "Demand–Supply", "style": "Broken", "label": "Supply dead"}) == "zone_supply"
+    assert c({"layer": "Demand–Supply", "style": "Swap", "label": "Swap level (was Demand)"}) == "zone_supply"
+    assert c({"layer": "Demand–Supply", "style": "Spring", "label": "spring"}, "zone_demand") == "zone_demand"
+    assert [c({"layer": "Trade Setup", "style": s}) for s in ("Trigger", "Entry", "Stop", "Target")] == [
+        "trade_entry", "trade_entry", "trade_stop", "trade_target"]
+    assert c({"layer": "Status", "style": "x"}) is None
+    line = {"shape": "line", "points": [[1, 5.0], [2, 5.0]]}
+    assert D.kind_of(line) == "level" and D.kind_of({**line, "points": [[1, 5.0], [2, 6.0]]}) == "line"
+    assert D.kind_of({**line, "light_from": 0}) == "polyline" and D.kind_of({**line, "points": [[1, 1.0]] * 3}) == "polyline"
+    assert D.kind_of({"shape": "zone"}) == "box" and D.kind_of({"style": "Sweep"}) == "marker" and D.kind_of({"style": "HH"}) == "label"
+    assert D.style_of({"projected": True}) == "dashed" and D.style_of({"style": "Stale", "projected": True}) == "light"
+    assert D.style_of({}) == "solid" and D.style_of({"style": "Broken"}) == "light"
+    assert D.label_of({"label": "C", "provisional": True}) == "C?" and D.label_of({"label": "C?", "provisional": True}) == "C?"
+    assert D.label_of({"label": "C"}) == "C" and D.label_of({}) is None
+
+
+def test_the_child_draws_with_the_plugins_own_builders_and_every_item_has_a_concept(frames5):
+    cutoff = frames5["5m"][-1]["t"]
+    items = A.run_child(_payload(frames5, cutoff))["items"]
+    assert items, "the plugin's builders draw on the synthetic series"
+    assert {i["layer"] for i in items} >= {"Elliott Wave", "Fibonacci", "Demand–Supply", "Market Structure"}
+    zone = None
+    for i in items:
+        concept = D.concept_of(i, zone)
+        if i["layer"] == D.ZONE_LAYER and i["style"] != "Spring":
+            zone = concept
+        assert concept in CONCEPTS, i
+        assert i["tf"] in A.PROFILES["INTRADAY"] and i["points"]
+        assert all(t <= cutoff for t, _ in i["points"]), i                        # nothing after as_of
+    channels = [i for i in items if i["layer"] == "Channels"]
+    assert all(i["light_from"] is None or 0 <= i["light_from"] < len(i["points"]) - 1 for i in channels)
+
+
+def test_no_look_ahead_bars_after_as_of_change_no_drawn_item(frames5):
+    """Truncating the input at bar k changes nothing drawn at k: the read at k with every later bar handed in draws
+    exactly what the read on the bars up to k draws, and no point lies after k."""
+    for k in (-40, -1):
+        cutoff = frames5["5m"][k]["t"]
+        cut = A.run_child(_payload(frames5, cutoff))["items"]
+        full = A.run_child(_payload(frames5, cutoff, extra_after=True))["items"]
+        assert cut == full
+        assert all(t <= cutoff for i in cut for t, _ in i["points"])
+
+
+def _request(atp, frames, cutoff):
+    from datetime import time as dtime
+
+    def frame(tf):
+        span = {"1H": 60, "15m": 15, "5m": 5}[tf] * 60
+        kept = [b for b in frames[tf] if b["t"] <= cutoff]
+        return atp.Frame(timeframe=A.TO_ATP[tf], bars=tuple(atp.Bar(
+            start=datetime.fromtimestamp(b["t"] - span, UTC), end=datetime.fromtimestamp(b["t"], UTC), open=b["open"],
+            high=max(b["high"], b["open"], b["close"]), low=min(b["low"], b["open"], b["close"]), close=b["close"]) for b in kept))
+    cal = atp.MarketCalendar(timezone="Asia/Kolkata", regular_open=dtime(9, 15), regular_close=dtime(15, 30))
+    return atp.EngineRequest(symbol="SYN", as_of=datetime.fromtimestamp(cutoff, UTC), calendar=cal,
+                             frames={A.TO_ATP[tf]: frame(tf) for tf in A.PROFILES["INTRADAY"]})
+
+
+def test_drawables_validate_against_the_contract_and_end_at_or_before_as_of(atp, frames5):
+    if not hasattr(atp, "Drawable"):
+        pytest.skip("ATP_BACKEND has no contract v2 (EngineResult.drawables, ATP PR #1211)")
+    assert tuple(atp.DRAW_CONCEPTS) == CONCEPTS
+    provider = A.get_provider()
+    cutoff = frames5["5m"][-1]["t"]
+    req = _request(atp, frames5, cutoff)
+    result = provider.read(req)
+    assert result.drawables and all(isinstance(d, atp.Drawable) for d in result.drawables)
+    for d in result.drawables:
+        assert d.concept in atp.DRAW_CONCEPTS and d.kind in atp.DRAW_KINDS and d.style in atp.DRAW_STYLES
+        assert d.timeframe in req.frames
+        assert all(p.at <= req.as_of for p in d.points)
+    # A read is deterministic, and the items of the child become exactly these drawables.
+    assert provider.read(req).drawables == result.drawables
+    # An earlier read draws only up to its own as_of.
+    early = _request(atp, frames5, frames5["5m"][-40]["t"])
+    assert all(p.at <= early.as_of for d in provider.read(early).drawables for p in d.points)
+
+
+def test_channels_with_light_from_and_the_trade_setup_are_drawn_when_the_plugin_draws_them():
+    sys.path.insert(0, os.path.join(PLUGIN, "backtest"))
+    try:
+        import a1_replay as R
+    finally:
+        sys.path.pop(0)
+    rows = synthetic(12, 13)
+    frames = R.frames_for(rows, R.sessions_from(rows), A.PROFILES["INTRADAY"])
+    got = set()
+    for k in (210, 855, 870):                        # bars where the synthetic series has a book channel / an A1 setup
+        cutoff = frames["5m"][k]["t"]
+        payload = _payload({tf: [b for b in frames[tf] if b["t"] <= cutoff][-400:] for tf in frames}, cutoff)
+        zone = None
+        for i in A.run_child(payload)["items"]:
+            concept = D.concept_of(i, zone)
+            if i["layer"] == D.ZONE_LAYER and i["style"] != "Spring":
+                zone = concept
+            got.add((concept, D.kind_of(i), D.style_of(i)))
+            if i["layer"] == "Channels" and i["light_from"] is not None:
+                got.add(("channel", "light_from"))
+    assert {("channel", "light_from"), ("trade_entry", "marker", "solid"), ("trade_stop", "level", "solid"),
+            ("trade_target", "level", "dashed"), ("fib", "level", "dashed"), ("wave", "polyline", "solid")} <= got
