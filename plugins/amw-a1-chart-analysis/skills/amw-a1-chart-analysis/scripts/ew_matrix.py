@@ -83,7 +83,8 @@ def judge_row(comp: Composer, i: int, parts: tuple, name: str, position: str, de
 
 
 def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, policy: Policy | None = None, *,
-                      prior: tuple[float, float] | None = None, forms: Sequence[str] | None = None) -> dict:
+                      prior: tuple[float, float] | None = None, forms: Sequence[str] | None = None,
+                      prior_idx: tuple[int, int] | None = None) -> dict:
     """Every form x partition of swings[i..j] as one correction in `position`.
 
     prior: (start, end) prices of the motive wave this correction retraces (depth); forms: restrict the forms tried.
@@ -100,6 +101,9 @@ def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, po
             if any(p > 1 for p in parts) and policy.max_compose_depth < 1:
                 continue
             rows.append(judge_row(comp, i, parts, name, position, policy.max_compose_depth))
+    idx_of = {sw.t: sw.idx for sw in swings}
+    for r in rows:
+        _time_row(r, prior, prior_idx, idx_of, policy)
     passing = [r for r in rows if r["status"] != FAIL]
     assign(passing, policy)
     for r in rows:
@@ -108,6 +112,25 @@ def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, po
     passing.sort(key=lambda r: (-r["weight"], -r.get("score", 0.0), sum(p > 1 for p in r["parts"]) * -1))
     return {"rows": rows, "passing": passing, "rejected": len(rows) - len(passing),
             "primary": passing[0] if passing else None, "alternate": passing[1] if len(passing) > 1 else None}
+
+
+def _time_row(row: dict, prior, prior_idx, idx_of: dict, policy: Policy) -> None:
+    """Prompt 7 T1-T3 on one matrix row: PR and TR of the correction against the wave it corrects, its character and
+    the form-vs-character guide (guides only: they change the row's weight, never its rule result)."""
+    import ew_time as T
+    if not prior or not prior_idx or row.get("status") == FAIL:
+        return
+    d = 1 if prior[1] > prior[0] else -1
+    extreme = min(row["legs"]) if d > 0 else max(row["legs"])
+    end_idx = idx_of.get(row["anchors"][-1][0])
+    rt = T.retracements(prior[0], prior[1], extreme, prior_idx[0], prior_idx[1], end_idx)
+    ch = T.character(rt["pr"], rt["tr"], policy)
+    row["time"] = {**rt, "character": ch, "windows": T.windows(prior_idx[1], rt["bars_wave"], policy)}
+    guides = dict(row.get("guides") or {})
+    guides["time_depth"] = T.depth_guide(rt["pr"], rt["tr"], policy)
+    guides["time_form"] = T.form_guide(row["form"], ch)
+    row["guides"] = guides
+    row["score"], row["score_detail"] = score_guides(guides)
 
 
 def _depth(row: dict, prior: tuple[float, float] | None) -> float | None:
@@ -139,7 +162,7 @@ __all__ = ["correction_matrix", "label_test", "judge_row", "CHARACTER", "FORM_LE
 
 
 def span_readings(swings: Sequence[Pivot], i: int, j: int, position: str, policy: Policy | None = None, *,
-                  prior: tuple[float, float] | None = None) -> dict:
+                  prior: tuple[float, float] | None = None, prior_idx: tuple[int, int] | None = None) -> dict:
     """The correction starting at swings[i] may end at any later pivot of its own direction; the pivots after its end
     are then the forming next motive wave (i, ii, ...), judged by the impulse rules (an EQUAL-AT-LIMIT there lowers the
     reading's weight). Every (end, form, partition) reading that passes is weighted over the whole span.
@@ -148,7 +171,7 @@ def span_readings(swings: Sequence[Pivot], i: int, j: int, position: str, policy
     policy = policy or Policy()
     readings, rows = [], []
     for end in range(i + 3, j + 1, 2):
-        m = correction_matrix(swings, i, end, position, policy, prior=prior)
+        m = correction_matrix(swings, i, end, position, policy, prior=prior, prior_idx=prior_idx)
         rows.extend(m["rows"])
         tail = [s.price for s in swings[end:j + 1]]
         forming = evaluate("impulse", tail, complete=False, policy=policy) if len(tail) >= 2 else None

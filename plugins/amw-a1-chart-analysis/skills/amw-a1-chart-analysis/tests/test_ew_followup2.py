@@ -60,7 +60,12 @@ class ImpulseOverFlat(unittest.TestCase):
             bars = demo_bars([sign * v for v in IMPULSE])
             out = run(bars, {"ew_policy": {"fib_fit_tolerance": .05}})
             self.assertEqual(out["primary"]["pattern"], "impulse")
-            self.assertEqual(len(out["primary"]["anchors"]), 5)
+            # Prompt 7 T5: here wave 4 (20 points, 4 bars) exceeds wave 2 (14 points, 3 bars) in BOTH price and bars -
+            # OVERBALANCED - so the waves 1-4 count is weighted down and the reading "waves 1-3 done, wave 4 still
+            # forming" leads; either way the primary is the impulse.
+            self.assertIn(len(out["primary"]["anchors"]), (4, 5))
+            if len(out["primary"]["anchors"]) == 4:
+                self.assertTrue(out["primary"].get("forming_tail"))
             self.assertEqual(out["alternate"]["pattern"], "flat")
             self.assertEqual(out["alternate"]["guides"]["flat_b_size"]["status"], WARN)
 

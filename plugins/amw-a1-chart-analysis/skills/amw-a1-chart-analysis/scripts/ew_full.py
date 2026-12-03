@@ -96,14 +96,23 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
                 prior = (leader["anchors"][k - 1][1], leader["anchors"][k][1])
                 position = POSITION.get((leader["pattern"] if leader["pattern"] in ("zigzag", "flat", "double_zigzag",
                                                                                      "double_three") else "impulse", k), "4")
-                matrix = span_readings(swings, idx[t0], idx[t1], position, policy, prior=prior)
+                bar_of = {r.t: n for n, r in enumerate(rows)}
+                prior_idx = (bar_of.get(leader["anchors"][k - 1][0]), bar_of.get(t0))
+                prior_idx = prior_idx if None not in prior_idx else None
+                matrix = span_readings(swings, idx[t0], idx[t1], position, policy, prior=prior, prior_idx=prior_idx)
                 matrix["position"], matrix["span_prices"] = position, (swings[idx[t0]].price, swings[idx[t1]].price)
                 # The rule level by position: wave 2 never beyond the start of wave 1 (I-R1), wave 4 never into wave-1
                 # territory (I-R3), zigzag B never beyond the start of A (Z-R2); a flat's B or an X has none of its own.
                 a = leader["anchors"]
                 matrix["levels"]["rule_level"] = {"2": a[0][1], "4": a[1][1], "ZZ_B": a[0][1]}.get(position)
                 if position in ("2", "4"):                          # R: a correction inside a motive wave
-                    scen = scenarios(prior[0], prior[1], {"passing": matrix["readings"]})
+                    live = None
+                    if prior_idx:                                    # T10: the correction so far, to the last bar
+                        import ew_time as T
+                        live = T.forming(prior[0], prior[1], float(rows[-1].close), prior_idx[0], prior_idx[1],
+                                         len(rows) - 1, policy)
+                    matrix["time_live"] = live
+                    scen = scenarios(prior[0], prior[1], {"passing": matrix["readings"]}, time=live, policy=policy)
     table = verify(leader, rows, policy, rd["origin"])
     verified = all(r["result"] in ("PASS",) for r in table if r["check"] != "bars after the last anchor") and \
         not any(r["result"] == "CROSSED" for r in table)
@@ -133,9 +142,11 @@ def marathi_tables(rep: dict) -> str:
     m = rep.get("matrix")
     if m:
         out += ["", f"## Reading matrix (correction, position {m['position']})",
-                "| Form | Legs | निकाल | वजन % | Character | Depth |", "|---|---|---|---|---|---|"]
+                "| Form | Legs | निकाल | वजन % | Character | PR | TR | वेळ-स्वभाव |", "|---|---|---|---|---|---|---|---|"]
         for r in m["readings"][:6]:
-            out.append(f"| {r['form']} | {r['parts']} | {r['result']} | {r['weight']} | {r['character']} | {r['depth']} |")
+            t = r.get("time") or {}
+            out.append(f"| {r['form']} | {r['parts']} | {r['result']} | {r['weight']} | {r['character']} | "
+                       f"{t.get('pr', r['depth'])} | {t.get('tr', '-')} | {t.get('character', '-')} |")
         rejected = [r for r in m["rows"] if r["result"] == "FAIL"]
         ids = sorted({i.split(' ')[0] for r in rejected for i in r["failed_ids"]})
         out.append(f"\nनाकारलेली रूपे: {len(rejected)} (नियम: {', '.join(ids) or '-'})")

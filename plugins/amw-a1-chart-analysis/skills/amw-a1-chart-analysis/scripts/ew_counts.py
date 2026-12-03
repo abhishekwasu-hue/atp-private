@@ -76,7 +76,11 @@ def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
         m = motives.get(c["anchors"][0][0])
         if m is None:
             continue
-        lower = {**lower_evidence(c), "prev_wave4": (float(m["anchors"][3][1]), float(m["anchors"][4][1]))}
+        imap = {r["t"]: k for k, r in enumerate(bar_rows)}
+        lower = {**lower_evidence(c), "prev_wave4": (float(m["anchors"][3][1]), float(m["anchors"][4][1])),
+                 # prompt 7 T1: the corrected wave (the motive count) in price and bars
+                 "prior_motive": ((float(m["anchors"][0][1]), float(m["anchors"][-1][1])),
+                                  (imap.get(m["anchors"][0][0]), imap.get(m["anchors"][-1][0])))}
         book, _ = guide_scores(c, bar_rows, policy, lower)
         c["guides"] = {**c["guides"], **book}
         c["score"], c["score_detail"] = score_guides(c["guides"])
