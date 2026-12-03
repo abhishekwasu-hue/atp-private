@@ -100,10 +100,21 @@ def channels(count: dict | None, bars: list[dict], policy: Policy, report: dict 
     for ln in report["lines"]:
         x0 = min(a["bar"] for a in ln["anchors"]) if ln["kind"] != "parallel" else min(
             [a["bar"] for a in ln["anchors"]] + [ln["line"]["p1"][0]])
-        out.append({"name": ln["name"], "points": [(bars[x0]["t"], bl.ch.value_at(ln["line"], x0)),
-                                                   (bars[end]["t"], ln["value_last"])],
+        # CH-OUT: the part beyond the count's last pivot is the projection - drawn lighter (light_from = its first
+        # segment); the chart has no space right of the last closed bar, so the projection ends there.
+        xp = max(x0, max(a["bar"] for a in report_anchors(report)))
+        pts = [(bars[x0]["t"], bl.ch.value_at(ln["line"], x0))]
+        if x0 < xp < end:
+            pts.append((bars[xp]["t"], round(bl.ch.value_at(ln["line"], xp), 2)))
+        pts.append((bars[end]["t"], ln["value_last"]))
+        out.append({"name": ln["name"], "points": pts, "light_from": len(pts) - 2 if xp < end else None,
                     "style": ln["style"], "projected": ln["kind"] == "parallel", "value_last": ln["value_last"]})
     return out
+
+
+def report_anchors(report: dict) -> list[dict]:
+    """Every pivot anchor the report's lines use (the count's last pivot ends the observed part of a line)."""
+    return [a for ln in report["lines"] for a in ln["anchors"]]
 
 
 def prior_lines(primary: dict | None, ranked: list, bars: list[dict], policy: Policy) -> dict | None:

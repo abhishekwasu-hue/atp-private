@@ -253,6 +253,16 @@ def channel_break(p, x, d: int, bars, policy: Policy) -> dict:
     return _g(PASS, bar=idx, source=SOURCE) if idx is not None else _g("NOT_YET", reason="2-4 line not broken yet")
 
 
+def zigzag_channel_break(p, x, d: int, bars, policy: Policy) -> dict:
+    """Prompt 8 CH5 (Z-G4): completion evidence - after C, a closed bar back through the zigzag's base line (start of
+    A - end of B, the line opposite the zigzag's direction). PASS with the bar index; NOT_YET while it has not."""
+    if len(p) < 4 or any(v is None for v in x[:4]) or not bars:
+        return _g(INSUFFICIENT, reason="needs A, B, C on the bars")
+    chan = ch.zigzag_channel((x[0], p[0]), (x[1], p[1]), (x[2], p[2]), d)
+    idx = ch.completion_break(chan, bars, x[3], policy.break_semantics)
+    return _g(PASS, bar=idx, source="VG Z-G4") if idx is not None else _g("NOT_YET", reason="base line not broken yet")
+
+
 def channel_fit(fam: str, p, x, d: int, policy: Policy) -> dict:
     """Impulse: P5 near the P2-P4 parallel (within policy.fib_fit_tolerance x len(w5)) or a throw-over -> PASS.
     Zigzag: C end near the parallel through A's end (tolerance x len(C)) or beyond it -> PASS.
@@ -421,6 +431,7 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
         g["slope_c_vs_a"] = slope_guide(p, x, 0, 2, "SHALLOWER")
         g["b_band"] = b_band(p, count.get("b_form") or lower.get("b_form"))
         g["channel_fit"] = channel_fit(fam, p, x, d, policy)
+        g["channel_break"] = zigzag_channel_break(p, x, d, bars, policy)
     elif fam == "flat":
         if len(p) >= 3:
             r = abs(p[2] - p[1]) / abs(p[1] - p[0])

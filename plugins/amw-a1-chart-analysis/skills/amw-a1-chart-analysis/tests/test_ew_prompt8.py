@@ -153,6 +153,34 @@ class KL8(unittest.TestCase):
             self.assertIn("built", e)
 
 
+class CompletionGuides(unittest.TestCase):
+    def test_zigzag_base_break_is_completion_evidence(self):
+        from ew_guides import zigzag_channel_break
+        zz_p, zz_x = [200, 170, 185, 160], [0, 10, 16, 25]
+        close = lambda i: 171.0 if i == 32 else 160.0                                # base 170.0 at bar 32
+        g = zigzag_channel_break(zz_p, zz_x, -1, bars(40, close), P)
+        self.assertEqual((g["status"], g["bar"]), ("PASS", 32))
+        self.assertEqual(zigzag_channel_break(zz_p, zz_x, -1, bars(31, close), P)["status"], "NOT_YET")
+
+    def test_impulse_base_break_raises_the_correction_after_it(self):
+        from ew_counts import _prior_fourth
+        anchors = [(t, p) for t, p in IMPULSE + [(50, 180)]]
+        motive = {"status": "PASS", "pattern": "impulse", "anchors": anchors,
+                  "guides": {"channel_break": {"status": "PASS", "bar": 55}}}
+        corr = {"status": "PASS", "pattern": "zigzag", "direction": -1, "guides": {},
+                "anchors": [(50, 180), (55, 157), (58, 166), (65, 150)]}
+        _prior_fourth([motive, corr], _kl2_bars(70), P)
+        self.assertEqual(corr["guides"]["prior_channel_break"]["status"], "PASS")
+
+    def test_projection_beyond_the_last_pivot_is_lighter(self):
+        from ew_engine import channels
+        rep = L.book_lines("impulse", 1, IMPULSE, bars(51), P)
+        segs = channels(None, bars(51), P, rep)
+        base = [c for c in segs if c["name"] == "2-4"][0]
+        self.assertEqual([t for t, _ in base["points"]], [15, 40, 50])                # P2 -> P4 observed, P4 -> last lighter
+        self.assertEqual(base["light_from"], 1)
+
+
 class Clusters(unittest.TestCase):
     def test_channel_target_is_a_cluster_level(self):
         rep = L.book_lines("impulse", 1, IMPULSE, bars(51), P)

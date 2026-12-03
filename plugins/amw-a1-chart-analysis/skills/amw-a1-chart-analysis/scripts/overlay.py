@@ -190,15 +190,18 @@ def render(source, destination, spec):
             (a,b),(c,d) = pts
             draw.rectangle((min(a,c),min(b,d),max(a,c),max(b,d)),fill=color+"29",outline=color,width=2)
         elif shape=="line":
-            for (a,b),(c,d) in zip(pts,pts[1:]):
+            light = item.get("light_from")
+            for seg,((a,b),(c,d)) in enumerate(zip(pts,pts[1:])):
                 step = 3 if item.get("projected") else 11 if category=="Alternate Wave Count" else 0
+                # Prompt 8 CH-OUT: the projected part of a channel line (beyond the count's last pivot) is lighter.
+                ink_color = color+"80" if light is not None and seg>=light and color.startswith("#") and len(color)==7 else color
                 if step:
                     distance = max(abs(a-c),abs(b-d),1)
                     for k in range(0,distance,step*2):
                         start,end = k/distance,min(k+step,distance)/distance
-                        draw.line((a+(c-a)*start,b+(d-b)*start,a+(c-a)*end,b+(d-b)*end),fill=color,width=width)
+                        draw.line((a+(c-a)*start,b+(d-b)*start,a+(c-a)*end,b+(d-b)*end),fill=ink_color,width=width)
                 else:
-                    draw.line((a,b,c,d),fill=color,width=width)
+                    draw.line((a,b,c,d),fill=ink_color,width=width)
         else:
             x,y = pts[-1]
             draw.ellipse((x-4,y-4,x+4,y+4),outline=color,width=2,

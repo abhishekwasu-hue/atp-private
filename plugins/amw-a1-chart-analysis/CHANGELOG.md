@@ -16,7 +16,11 @@
   (base solid, parallel dashed, value at the last bar in the label); channel targets join the target clusters as one more
   anchor set. Every line event is guide evidence or an existing setup trigger, never a discard.
 - Policy: `channel_well_beyond` .25, `decisive_close` 0, `channel_near` .10 (OPEN_QUESTIONS Q30-Q34; Q35 closed: a count that fails a rule gets no line, stated as fact).
-- Tests: K-L1 .. K-L8 (tests/test_ew_prompt8.py).
+- Completion evidence as guides (never a discard): zigzag `channel_break` (CH5, Z-G4: close back through the A-B base
+  after C); `prior_channel_break` on a correction whose corrected impulse broke its 2-4 line after wave 5 (CH3: raises
+  the counts that treat the impulse as complete); the impulse's own `channel_break` / `channel_fit` (throw-over) stay.
+- Chart: the part of a channel line beyond the count's last pivot (the projection) is drawn lighter.
+- Tests: K-L1 .. K-L8 and the completion guides (tests/test_ew_prompt8.py).
 
 ## 0.12.0: prompt 7 - time analysis (bar counts only, guide evidence only)
 

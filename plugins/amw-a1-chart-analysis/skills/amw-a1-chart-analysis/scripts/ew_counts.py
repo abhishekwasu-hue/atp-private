@@ -82,6 +82,11 @@ def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
                  "prior_motive": ((float(m["anchors"][0][1]), float(m["anchors"][-1][1])),
                                   (imap.get(m["anchors"][0][0]), imap.get(m["anchors"][-1][0])))}
         book, _ = guide_scores(c, bar_rows, policy, lower)
+        # Prompt 8 CH3: the corrected impulse's 2-4 line broken after its wave 5 = evidence it ended; this raises the
+        # correction that treats it as complete (guide only, never a discard).
+        brk = (m.get("guides") or {}).get("channel_break") or {}
+        if isinstance(brk, dict) and brk.get("status") == PASS:
+            book["prior_channel_break"] = {"status": PASS, "bar": brk.get("bar"), "source": "VG 4.4"}
         c["guides"] = {**c["guides"], **book}
         c["score"], c["score_detail"] = score_guides(c["guides"])
         c["prior_motive"] = [a[1] for a in m["anchors"]]
