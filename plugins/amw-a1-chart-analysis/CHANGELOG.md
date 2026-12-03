@@ -15,7 +15,7 @@
   `lines_log` (a relabel removes the old count's lines and builds the new count's), `channels` built from the book lines
   (base solid, parallel dashed, value at the last bar in the label); channel targets join the target clusters as one more
   anchor set. Every line event is guide evidence or an existing setup trigger, never a discard.
-- Policy: `channel_well_beyond` .25, `decisive_close` 0, `channel_near` .10 (OPEN_QUESTIONS Q30-Q35).
+- Policy: `channel_well_beyond` .25, `decisive_close` 0, `channel_near` .10 (OPEN_QUESTIONS Q30-Q34; Q35 closed: a count that fails a rule gets no line, stated as fact).
 - Tests: K-L1 .. K-L8 (tests/test_ew_prompt8.py).
 
 ## 0.12.0: prompt 7 - time analysis (bar counts only, guide evidence only)
