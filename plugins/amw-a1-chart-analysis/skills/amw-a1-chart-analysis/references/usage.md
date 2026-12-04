@@ -49,8 +49,21 @@ Optional `forms` lists verified subwave pattern names (e.g. A, B, C forms) and e
 arithmetic scale): impulse 2-4 base + parallel (P3, or P1 when wave 3 is very steep); diagonal 1-3 / 2-4 with the
 contracting check; zigzag A-B base + end-A parallel; triangle A-C / B-D with its type. Flats and combinations:
 "no book channel for this form". `elliott.lines_log` lists each relabel's removed / built lines. Channel targets
-join the clusters (source "channel"). Line events are guide evidence or existing setup triggers (S3, S11, S13),
+join the clusters (source "channel") and the live target zone as a member (Q47); the report has one Marathi table per
+count (`ew_lines.marathi_section`). S3 has one definition (`ew_lines.s3_offset`). Line events are guide evidence or existing setup triggers (S3, S11, S13),
 never a discard. Thresholds: OPEN_QUESTIONS Q30-Q35.
+
+### Time analysis (v0.12.0, completed v0.17.0)
+
+A correction may complete in price, in time or both; time evidence is a guide (it changes scores, weights and
+scenarios, never discards a count and never triggers an entry). Time is a bar count only (bar index distance; screenshot:
+the candle-column order, blank x-space is no bar; a duration over an estimated candle is APPROXIMATE). Each count's
+`time` holds per-leg bars / velocity, PR and TR of waves 2 / 4 / B and the whole correction with their character
+(PRICE / TIME / HYBRID / INCOMPLETE?), windows .382-2.618, alternate time projections (`atp`), overbalance, degree
+breaks with their relabel attempt (`degree_relabel`) and the book's bar-count projections. Guides: `time_depth*`,
+`time_form`, `time_alternation`, `time_overbalance`, `time_divider`, `time_degree`. `elliott.full.time_live` is the
+forming correction (bars elapsed, TR, next window ahead, character). Charts: time boxes "PR | TR | character" and
+windows as light vertical bands labelled by ratio. Thresholds: OPEN_QUESTIONS Q28, Q48-Q50.
 
 ### Elliott engine (v0.9.0)
 

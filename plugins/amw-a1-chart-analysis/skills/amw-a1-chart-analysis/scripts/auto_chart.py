@@ -282,7 +282,9 @@ def run(config, destination):
     # Prompt 6 N2 / I1: the engine reads the pixel tolerance in price as its rule tolerance band, and the header /
     # last-price label as the last price (off-screen -> the live state says so and every plan stays WAIT).
     shot = {"price_tolerance":_P().screenshot_price_tolerance_px*float(digitized.get("price_resolution") or 0),
-            "last_price":config.get("last_price_label"),"off_screen":integrity["status"]!="OK"}
+            "last_price":config.get("last_price_label"),"off_screen":integrity["status"]!="OK",
+            # Prompt 7 T0: a duration over a candle whose column had to be estimated (touching candles) is APPROXIMATE.
+            "approximate_bars":[r["t"] for r,c in zip(rows,candles) if c.get("split")]}
     data = {"instrument":config.get("instrument","Chart"),"as_of":cutoff,"timeframes":[tf],
             "ohlc":{tf:rows},"zone_policy":{tf:dict(ZONE_POLICY)},"ew_screenshot":shot}
     result = analyze(data)
@@ -353,10 +355,23 @@ def run(config, destination):
                         "state":r["state"],"springs":r.get("springs",[]),"pattern":r["zone"]["pattern"]} for r in rows_z],
               "primary":(result.get("primary") or {}).get("pattern"),"alternate":(result.get("alternate") or {}).get("pattern"),
               "wave_projections":wave_levels,"setup":setup,"trade_plan":(setup_result or {}).get("trade_plan"),
-              "settings":{"zone_policy":ZONE_POLICY},"views":files,"drawn_labels":drawn,"execution_enabled":False}
+              "settings":{"zone_policy":ZONE_POLICY},"views":files,"drawn_labels":drawn,"execution_enabled":False,
+              # prompt 8 CH-OUT and prompt 7 L1: the book-line table and the time table of the engine (Marathi)
+              "lines_table":_lines_table(result.get("elliott") or {}),
+              "time_table":_time_table(result.get("elliott") or {})}
     (destination/f"{prefix}_Report.json").write_text(json.dumps(report,default=str,indent=1,ensure_ascii=False),encoding="utf-8")
     (destination/f"{prefix}_MR.md").write_text(marathi_summary(report),encoding="utf-8")
     return report
+
+
+def _lines_table(engine):
+    from ew_lines import marathi_section
+    return marathi_section(engine.get("lines"))
+
+
+def _time_table(engine):
+    from ew_full import time_table
+    return time_table({"primary":engine.get("primary"),"time_live":(engine.get("full") or {}).get("time_live")})
 
 
 def marathi_summary(r):
@@ -383,4 +398,5 @@ def marathi_summary(r):
                   "हा screenshot अंदाज आहे; खऱ्या OHLC वर पुष्टी करा."]
     else:
         lines += ["","- A1 setup: सध्या नाही (WAIT)."]
+    lines += list(r.get("time_table") or [])+list(r.get("lines_table") or [])
     return "\n".join(lines)+"\n"

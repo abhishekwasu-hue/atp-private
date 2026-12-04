@@ -127,6 +127,9 @@ class Policy:
     degree_ratio: float = 1 / 3
     overbalance_factor: float = 0.75
     time_scenario_factor: float = 1.25
+    # Prompt 7 T0 (screenshot mode, data not a threshold): bar times whose candle column the screenshot could not read
+    # cleanly (touching candles split at the thinnest column, digitize "split"); a duration over one is APPROXIMATE.
+    approximate_bars: tuple = ()
     # Owner Q27: the most finer-degree legs one count may span when every leg is read at one finer pivot set.
     finer_max_legs: int = 25          # T10: the scenario a forming correction's time evidence favours
     rule_tolerance: float = 0.0
@@ -246,6 +249,8 @@ class Policy:
         shot = data.get("ew_screenshot") or {}
         if shot.get("price_tolerance") is not None:
             values.setdefault("rule_tolerance", float(shot["price_tolerance"]))
+        if shot.get("approximate_bars"):
+            values.setdefault("approximate_bars", tuple(shot["approximate_bars"]))
         return cls(**values)
 
     def as_dict(self) -> dict:

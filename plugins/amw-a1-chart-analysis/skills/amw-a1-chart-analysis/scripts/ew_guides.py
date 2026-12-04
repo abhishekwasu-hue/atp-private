@@ -27,7 +27,7 @@ from typing import Sequence
 
 import ew_channels as ch
 import ew_fib as fib
-from ew_types import INSUFFICIENT, PASS, WARN, B_BANDS, Policy, beyond, slope
+from ew_types import FAIL, INSUFFICIENT, PASS, WARN, B_BANDS, Policy, beyond, new_count, slope
 
 SOURCE = "VG App. A"
 
@@ -463,40 +463,109 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
 
 def time_guides(count: dict, fam: str, p, x, policy: Policy, lower: dict) -> dict:
     """Prompt 7 Part T as guides (bar counts only; never a discard or a trigger). The per-count time report (legs, PR / TR,
-    windows, projections, degree breaks, overbalance) is stored on count["time"]."""
+    windows, projections, degree breaks with their relabel attempt, overbalance, alternate time projections, velocities)
+    is stored on count["time"]."""
     import ew_time as T
     g: dict[str, dict] = {}
-    rep: dict = {"legs": T.summary(p, x), "degree_breaks": T.degree_breaks(p, x, policy)}
+    ts = [a[0] for a in count.get("anchors") or []]
+    approx = tuple(policy.approximate_bars or ())
+
+    def flag(entry: dict, k0: int, k1: int) -> dict:             # T0: a duration over an estimated screenshot bar
+        if approx and len(ts) > k1 and T.approximate_span(ts[k0], ts[k1], approx):
+            entry["approximate"] = True
+        return entry
+
+    legs = [flag(leg, leg["leg"] - 1, leg["leg"]) for leg in T.summary(p, x)]
     forming = count.get("complete") is False
-    if fam in ("impulse", "diagonal") and len(p) >= 3:
+    breaks = T.degree_breaks(p, x, policy)
+    rep: dict = {"legs": legs, "degree_breaks": breaks}
+    if breaks:                                                    # T7: back to composition / relabel (never a discard)
+        rep["degree_relabel"] = [degree_relabel(count, p, x, br["legs"], policy) for br in breaks]
+    # A forming last leg is not judged in time yet (as prompt 4 A3 for the guides that measure where C ends): its
+    # break is reported, the guide reads only the finished legs.
+    judged = [br for br in breaks if not (forming and br["legs"][1] == len(p) - 1)]
+    if any(leg["bars"] for leg in legs):
+        g["time_degree"] = _g(WARN if judged else "NOT_YET" if breaks else PASS, breaks=len(judged),
+                              forming_breaks=len(breaks) - len(judged), source="prompt 7 T7")
+    motive = fam in ("impulse", "diagonal")
+    if motive and len(p) >= 3:
         w2 = T.retracements(p[0], p[1], p[2], x[0], x[1], x[2])
         ch2 = T.character(w2["pr"], w2["tr"], policy)
-        rep["wave2"] = {**w2, "character": ch2, "windows": T.windows(x[1], w2["bars_wave"], policy)}
+        rep["wave2"] = flag({**w2, "character": ch2, "windows": T.windows(x[1], w2["bars_wave"], policy),
+                             "velocity": T.velocity_ratio(abs(p[2] - p[1]), w2["bars_correction"], abs(p[1] - p[0]),
+                                                          w2["bars_wave"])}, 0, 2)
         g["time_depth_2"] = T.depth_guide(w2["pr"], w2["tr"], policy, forming=forming and len(p) == 3)
         if len(p) >= 5:
             w4 = T.retracements(p[2], p[3], p[4], x[2], x[3], x[4])
             ch4 = T.character(w4["pr"], w4["tr"], policy)
-            rep["wave4"] = {**w4, "character": ch4, "windows": T.windows(x[3], w4["bars_wave"], policy)}
+            rep["wave4"] = flag({**w4, "character": ch4, "windows": T.windows(x[3], w4["bars_wave"], policy),
+                                 "velocity": T.velocity_ratio(abs(p[4] - p[3]), w4["bars_correction"],
+                                                              abs(p[3] - p[2]), w4["bars_wave"])}, 2, 4)
             g["time_depth_4"] = T.depth_guide(w4["pr"], w4["tr"], policy, forming=forming and len(p) == 5)
             g["time_alternation"] = T.alternation_guide(ch2, ch4, w2["bars_correction"], w4["bars_correction"])
             ob = T.overbalance(w2["bars_correction"], abs(p[2] - p[1]), w4["bars_correction"], abs(p[4] - p[3]))
             rep["overbalance"] = ob
             rep["overbalanced"] = bool(ob.get("overbalanced"))
+            if ob["status"] != INSUFFICIENT:                      # T5 in the guide list (H4); the weight shift stays
+                g["time_overbalance"] = _g(ob["status"], time_ratio=ob["time_ratio"], price_ratio=ob["price_ratio"],
+                                           source="prompt 7 T5")
             rep["wave5_projection"] = T.wave5_projection(x)
         if len(p) >= 6:
-            g["time_divider"] = T.divider_guide(x[0], x[4], x[5], policy)
-        if fam == "diagonal" and len(p) >= 6:
+            g["time_divider"] = T.divider_guide(x[0], x[4], x[5], policy, i_div2=x[2])
+        if count.get("pattern") == "ending" and len(p) >= 6:     # T8: the reversal after an ENDING diagonal
             rep["diagonal_reversal"] = T.diagonal_reversal(x[0], x[5])
     elif len(p) >= 3:                                         # zigzag / flat / combination / triangle: B (or X) vs A
         b = T.retracements(p[0], p[1], p[2], x[0], x[1], x[2])
-        rep["B"] = {**b, "character": T.character(b["pr"], b["tr"], policy)}
+        rep["B"] = flag({**b, "character": T.character(b["pr"], b["tr"], policy),
+                         "windows": T.windows(x[1], b["bars_wave"], policy),
+                         "velocity": T.velocity_ratio(abs(p[2] - p[1]), b["bars_correction"], abs(p[1] - p[0]),
+                                                      b["bars_wave"])}, 0, 2)
         prior = lower.get("prior_motive")                     # (prices, indices) of the wave this count corrects
         if prior and len(p) >= 2:
             (pp0, pp1), (ii0, ii1) = prior
-            whole = T.retracements(pp0, pp1, (min(p) if pp1 > pp0 else max(p)), ii0, ii1, x[-1])
+            extreme = min(p) if pp1 > pp0 else max(p)
+            whole = T.retracements(pp0, pp1, extreme, ii0, ii1, x[-1])
             ch = T.character(whole["pr"], whole["tr"], policy)
-            rep["correction"] = {**whole, "character": ch, "windows": T.windows(ii1, whole["bars_wave"], policy)}
+            rep["correction"] = {**whole, "character": ch, "windows": T.windows(ii1, whole["bars_wave"], policy),
+                                 "velocity": T.velocity_ratio(abs(extreme - pp1), whole["bars_correction"],
+                                                              abs(pp1 - pp0), whole["bars_wave"])}
             g["time_depth"] = T.depth_guide(whole["pr"], whole["tr"], policy, forming=forming)
             g["time_form"] = T.form_guide(count.get("subtype") or count.get("pattern"), ch)
+    rep["atp"] = T.atp_series(p, x, policy, corrective_legs=(2, 4) if motive else ())
     count["time"] = rep
     return g
+
+
+RELABEL_FORMS = {6: ("impulse", "leading", "ending", "triangle"), 4: ("zigzag", "flat")}
+
+
+def degree_relabel(count: dict, p, x, legs: tuple[int, int], policy: Policy) -> dict:
+    """Prompt 7 T7: the relabel attempt after a degree break. The span is recomposed (ew_time.recompose: the smaller
+    wave becomes a sub-wave of the larger degree) and the recomposed pivots are judged by the book rules (M3) in every
+    form with that many pivots. Report only: the count itself is never discarded or changed here."""
+    import ew_time as T
+    from ew_rules import validate_count
+    rec = T.recompose(p, x, legs)
+    out = {"legs": tuple(legs), "action": "recompose and relabel", "readings": []}
+    if rec is None:
+        out["note"] = "nothing left to recompose"
+        return out
+    anchors = count.get("anchors") or []
+    kept = [anchors[k] for k in rec["pivots"]] if len(anchors) == len(p) else [(k, pr, k) for k, pr in
+                                                                                zip(rec["pivots"], rec["prices"])]
+    out.update(small_leg=rec["small_leg"], dropped=rec["dropped"], prices=[round(v, 2) for v in rec["prices"]])
+    forms = RELABEL_FORMS.get(len(kept), ())
+    if not forms:
+        out["note"] = f"no book form has {len(kept)} pivots: the span joins the next larger count"
+        return out
+    d = 1 if kept[1][1] > kept[0][1] else -1
+    for name in forms:
+        try:
+            judged = validate_count(new_count(name, d, kept), policy, complete=count.get("complete") is not False)
+        except (ValueError, KeyError, IndexError, ZeroDivisionError):
+            continue
+        if judged["status"] != FAIL:
+            out["readings"].append({"pattern": name, "status": judged["status"], "subtype": judged.get("subtype")})
+    out["note"] = ("relabel candidates: " + ", ".join(r["pattern"] for r in out["readings"])) if out["readings"] \
+        else "no rule-valid relabel of the recomposed span"
+    return out

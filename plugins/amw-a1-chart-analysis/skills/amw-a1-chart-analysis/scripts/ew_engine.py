@@ -117,7 +117,10 @@ def channels(count: dict | None, bars: list[dict], policy: Policy, report: dict 
             pts.append((bars[xp]["t"], round(bl.ch.value_at(ln["line"], xp), 2)))
         pts.append((bars[end]["t"], ln["value_last"]))
         out.append({"name": ln["name"], "points": pts, "light_from": len(pts) - 2 if xp < end else None,
-                    "style": ln["style"], "projected": ln["kind"] == "parallel", "value_last": ln["value_last"]})
+                    "style": ln["style"], "projected": ln["kind"] == "parallel", "value_last": ln["value_last"],
+                    # CH-OUT: the line one bar right of the last closed bar (bar count, no time); a chart with a slot
+                    # there draws that part lighter.
+                    "next_value": round(bl.ch.value_at(ln["line"], end + 1), 2)})
     return out
 
 
@@ -245,6 +248,8 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
         # Prompt 6 I1-I3 / J2: the live state of the full engine's verified primary (target zone, STALE projections,
         # the forming leg's sub-count, plans at two degrees). The chart draws the zone box and the stale projections.
         out["live"] = out["full"].get("live")
+        # Prompt 8 CH-OUT: the line table (line, anchors, value at the last bar, distance, events) in the report.
+        out["full"]["marathi"] += "\n".join(bl.marathi_section(lines))
     return out
 
 
@@ -268,6 +273,7 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
                                    "character": r["character"]} for r in m["readings"][:3]],
                           "rejected": sum(1 for r in m["rows"] if r["result"] == "FAIL")} for m in rep["matrices"]],
             "scenarios": rep["scenarios"], "scenario_events": rep["scenario_events"], "live": rep["live"],
+            "time_live": rep.get("time_live"),
             "relabel": rep["relabel"], "calibration": rep["calibration"], "not_nested": rd.get("not_nested", []),
             "verification": rep["verification"], "status": rep["status"],
             "marathi": marathi_tables(rep)}

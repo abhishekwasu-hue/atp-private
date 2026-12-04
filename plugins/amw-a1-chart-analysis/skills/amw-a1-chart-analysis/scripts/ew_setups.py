@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable
 
+from ew_lines import s3_offset
 from ew_types import INSUFFICIENT, Policy
 
 ARMED, TRIGGERED, INVALIDATED = "ARMED", "TRIGGERED", "INVALIDATED"
@@ -46,7 +47,7 @@ def family(pattern: str | None) -> str | None:
     p = (pattern or "").lower()
     if "triangle" in p and not p.startswith(("double", "triple")):
         return "triangle"
-    if "diagonal" in p:
+    if "diagonal" in p or p in ("leading", "ending"):         # the engine's own names are "leading" / "ending"
         return "leading" if "leading" in p else "ending"
     if p.startswith("impulse"):
         return "impulse"
@@ -175,7 +176,8 @@ def _level_setup(sid: str, s: int, structural: float, inval: float, style: str, 
 
 def _line_setup(sid: str, s: int, p_a: tuple[int, float], p_b: tuple[int, float], inval: float, style: str,
                 reason: str, count: dict, policy: Policy, bars, after_t: int, targets,
-                extra_targets: list[float] | None = None, closed_only: bool = False) -> dict:
+                extra_targets: list[float] | None = None, closed_only: bool = False,
+                offset: float | None = None) -> dict:
     """A setup whose trigger is a line through two anchors (t, price), mapped to bar indices."""
     if not bars:
         return _insufficient(sid, s, inval, style, reason + " Needs bars to place the line.", count.get("pattern"))
@@ -184,7 +186,8 @@ def _line_setup(sid: str, s: int, p_a: tuple[int, float], p_b: tuple[int, float]
         return _insufficient(sid, s, inval, style, reason + " Line anchors are not on the supplied bars.",
                              count.get("pattern"))
     line = _line(ia, p_a[1], ib, p_b[1])
-    level_at = lambda i: line(i) + s * policy.trigger_buffer
+    off = policy.trigger_buffer if offset is None else offset           # S3: ew_lines.s3_offset (one definition)
+    level_at = lambda i: line(i) + s * off
     state, hit, _ = _scan(bars, after_t, level_at, s, inval, policy.break_semantics,
                           "CLOSED_BAR" if closed_only else None)
     trig = hit if hit is not None else level_at(len(bars) - 1)
@@ -266,7 +269,7 @@ def _diagonal(count, policy, bars, targets) -> list[dict]:
         out.append(_line_setup("S3", s, (T[2], P[2]), (T[4], P[4]), P[5], MODERATE,
                                "Ending diagonal: decisive close beyond the 2-4 line; invalidation at the diagonal "
                                "extreme; minimum target the diagonal origin.", count, policy, bars, T[5], targets,
-                               origin, closed_only=True))
+                               origin, closed_only=True, offset=s3_offset(P[5] - P[4], policy)))
     elif legs == 4:
         inval = P[4] + d * abs(P[3] - P[2])          # wave 5 would become as long as wave 3 (K19)
         state = ARMED

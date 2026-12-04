@@ -223,14 +223,34 @@ def _prior_lower_fourth(count: dict, k: int) -> float | None:
     return float(subs[4][1]) if subs and len(subs) >= 5 else None
 
 
-def _span(swings: list, t0, t1, position: str, policy: Policy, rows, prior, prior_t) -> dict | None:
+def time_context(count: dict, k: int, rows, policy: Policy) -> dict | None:
+    """Prompt 7 H4: what a matrix row needs for T4-T6 - the previous same-direction correction of the context motive
+    count (wave 2 when the span is wave 4) and the complete impulse's first and last bar index."""
+    import ew_time as T
+    if count["pattern"] not in MOTIVE and _base(count["pattern"]) not in ("leading", "ending"):
+        return None
+    a = count["anchors"]
+    bar_of = {r.t: n for n, r in enumerate(rows)}
+    x = [bar_of.get(t) for t, *_ in a]
+    out: dict = {}
+    if k == 3 and len(a) >= 3 and None not in x[:3]:
+        w2 = T.retracements(a[0][1], a[1][1], a[2][1], x[0], x[1], x[2])
+        out["prev"] = {"character": T.character(w2["pr"], w2["tr"], policy), "bars": w2["bars_correction"],
+                       "points": abs(a[2][1] - a[1][1])}
+    if len(a) == 6 and x[0] is not None and x[5] is not None:
+        out["impulse_idx"] = (x[0], x[5])
+    return out or None
+
+
+def _span(swings: list, t0, t1, position: str, policy: Policy, rows, prior, prior_t,
+          context: dict | None = None) -> dict | None:
     idx = {p.t: n for n, p in enumerate(swings)}
     if t0 not in idx or t1 not in idx or idx[t1] - idx[t0] < 3:
         return None
     bar_of = {r.t: n for n, r in enumerate(rows)}
     prior_idx = tuple(bar_of.get(t) for t in prior_t) if prior_t else None
     prior_idx = prior_idx if prior_idx and None not in prior_idx else None
-    m = span_readings(swings, idx[t0], idx[t1], position, policy, prior=prior, prior_idx=prior_idx)
+    m = span_readings(swings, idx[t0], idx[t1], position, policy, prior=prior, prior_idx=prior_idx, context=context)
     m["position"], m["span_prices"] = position, (swings[idx[t0]].price, swings[idx[t1]].price)
     m["position_label"] = POSITION_LABEL.get(position, position)
     m["span_t"] = (t0, t1)
@@ -291,11 +311,12 @@ def matrices(pooled: list[dict], rows, policy: Policy, cutoff) -> list[dict]:
                 continue
             prior = (a[k - 1][1], a[k][1]) if k >= 1 else None
             prior_t = (a[k - 1][0], a[k][0]) if k >= 1 else None
+            tc = time_context(c, k, rows, policy)
             if forming:
                 sw = _forming_swings(c, swings, rows, pol, cutoff)
-                m = _span(sw, a[k][0], sw[-1].t, position, policy, rows, prior, prior_t) if sw else None
+                m = _span(sw, a[k][0], sw[-1].t, position, policy, rows, prior, prior_t, tc) if sw else None
             else:
-                m = _span(swings, a[k][0], a[k + 1][0], position, policy, rows, prior, prior_t)
+                m = _span(swings, a[k][0], a[k + 1][0], position, policy, rows, prior, prior_t, tc)
             if m is None:
                 continue
             m.update(context={"rank": rank + 1, "pattern": c["pattern"], "anchors": [x[1] for x in a],
@@ -354,7 +375,8 @@ def live_state(count: dict | None, rows, policy: Policy, data: dict, cutoff, wid
         w2 = sub3[1] if isinstance(sub3, list) and len(sub3) > 1 and isinstance(sub3[1], dict) else None
         st = correction_state([x[1] for x in a[:4]], tail["prices"][1], tail["prices"][2], last, policy,
                               prior_lower_fourth=_prior_lower_fourth(count, 3),
-                              wave2_character=CHARACTER.get(w2.get("pattern")) if w2 else None)
+                              wave2_character=CHARACTER.get(w2.get("pattern")) if w2 else None,
+                              channel_target=_channel_target(rows, (a[3][0], a[3][1]), tail, policy))
         out["state"], out["zone"], out["zone_from_t"] = st, st["zone"], tail["times"][2]
         leg_start = (tail["times"][2], tail["prices"][2], -_last_dir(count))
     else:
@@ -374,6 +396,22 @@ def live_state(count: dict | None, rows, policy: Policy, data: dict, cutoff, wid
                          wait_reason="latest bars off-screen" if lp["off_screen"] else None)
     out["direction_next"] = d_next
     return out
+
+
+def _channel_target(rows, start: tuple, tail: dict, policy: Policy) -> float | None:
+    """Prompt 8 CH-OUT / CH5: the C target of a zigzag whose A and B are read (wave 4 forming as a zigzag): the end-A
+    parallel's value at the last closed bar, from the book's zigzag channel (ew_lines); None when an anchor is not on
+    the bars."""
+    import ew_lines as bl
+    bar_of = {r.t: n for n, r in enumerate(rows)}
+    ts = [start[0], tail["times"][1], tail["times"][2]]
+    if any(t not in bar_of for t in ts):
+        return None
+    pts = [(bar_of[t], p) for t, p in zip(ts, (start[1], tail["prices"][1], tail["prices"][2]))]
+    bars = [{"t": r.t, "high": float(r.high), "low": float(r.low), "close": float(r.close)} for r in rows]
+    d = 1 if pts[1][1] > pts[0][1] else -1
+    rep = bl.book_lines("zigzag", d, pts, bars, policy)
+    return next((t["price"] for t in rep["targets"] if t["name"] == "C channel target"), None)
 
 
 # ---- N4: calibration -------------------------------------------------------------------------------------------------
@@ -435,7 +473,7 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
     done = [m for m in lead_spans if not m["forming"] and m["leg"] in CORRECTIVE_LEGS.get(leader["pattern"], ())]
     matrix = max(done, key=lambda m: m["leg"]) if done else None
     forming = next((m for m in lead_spans if m["forming"]), None)
-    scen, events = None, []
+    scen, events, live_t = None, [], None
     basis = forming if forming and forming["position"] in ("2", "4") else \
         matrix if matrix and matrix["position"] in ("2", "4") else None
     if basis and basis.get("prior"):
@@ -443,7 +481,6 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
         prior, k = basis["prior"], basis["leg"]
         a = leader["anchors"]
         bar_of = {r.t: n for n, r in enumerate(rows)}
-        live_t = None
         if a[k - 1][0] in bar_of and a[k][0] in bar_of:                # T10: the correction so far, to the last bar
             live_t = T.forming(prior[0], prior[1], float(rows[-1].close), bar_of[a[k - 1][0]], bar_of[a[k][0]],
                                len(rows) - 1, policy)
@@ -468,7 +505,9 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
         calibration = store.report(policy, upto=upto)
     return {"readings": rd, "matrix": matrix, "matrices": spans, "forming_matrix": forming, "scenarios": scen,
             "scenario_events": events, "live": live, "verification": table, "relabel": relabel, "status": status,
-            "primary": leader, "alternate": rd["alternate"], "last": lp["price"], "calibration": calibration}
+            "primary": leader, "alternate": rd["alternate"], "last": lp["price"], "calibration": calibration,
+            "time_live": None if not live_t else {**live_t, "position": basis["position"],
+                                                  "forming": bool(basis.get("forming")), "last_bar": len(rows) - 1}}
 
 
 def group_rows(reports: dict) -> list[dict]:
@@ -549,9 +588,10 @@ def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
                        f"{sum(1 for r in s['rows'] if r['result'] == 'FAIL')} |")
     if rep.get("scenarios"):
         out += ["", f"## Scenarios (दोन्ही स्वभाव, {rep['scenarios'][0].get('for', '')})",
-                "| स्वभाव | वजन % | पुष्टी | रद्द | स्थिती |", "|---|---|---|---|---|"]
+                "| स्वभाव | वजन % | पुष्टी | रद्द | स्थिती | वेळ windows (bar) |", "|---|---|---|---|---|---|"]
         for s in rep["scenarios"]:
-            out.append(f"| {s['character']} | {s['weight']} | {s['confirms']} | {s['void']} | {s.get('state', 'OPEN')} |")
+            tw = ", ".join(f"{w['ratio']:g}: {w['bar']:g}±{w['half']:g}" for w in (s.get("time_windows") or [])[:3]) or "-"
+            out.append(f"| {s['character']} | {s['weight']} | {s['confirms']} | {s['void']} | {s.get('state', 'OPEN')} | {tw} |")
         for e in rep.get("scenario_events") or []:
             out.append(f"- घटना: {e['scenario']} {e['event']} ({_px(e['level'])}, close {_px(e['close'])})")
     if comparison:
@@ -592,6 +632,7 @@ def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
             for p in lv["plans"]:
                 out.append(f"| {p['degree']} | {p['plan']} | {p['state']} | {_px(p['zone']['low'])}-{_px(p['zone']['high'])} | "
                            f"{_px(p['invalidation'])} | {p['structure']} |")
+    out += time_table(rep)
     out += ["", "## Verification (स्व-तपासणी)", "| तपासणी | निकाल | तपशील |", "|---|---|---|"]
     for r in rep["verification"]:
         out.append(f"| {r['check']} | {r['result']} | {r['detail']} |")
@@ -603,3 +644,51 @@ def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
             "", "**डेटा काय दाखवत नाही:** लहान degree चे आतील swings न दिसल्यास ते UNVERIFIED; उद्याची दिशा नाही; "
             "SL / lots / exits तुमच्या settings मधून."]
     return "\n".join(out)
+
+
+def time_table(rep: dict) -> list[str]:
+    """Prompt 7 L1 / T5-T10: the time analysis in Marathi tables (bar counts only, no dates): the primary's corrections
+    with PR and TR side by side, velocity and the APPROXIMATE flag, the forming correction live, the alternate time
+    projections, degree breaks with their relabel attempt and the book's bar-count projections."""
+    t = (rep.get("primary") or {}).get("time") or {}
+    live = rep.get("time_live")
+    if not t and not live:
+        return []
+    out = ["", "## वेळ विश्लेषण (bars, फक्त guide)", "| Correction | PR | TR | Bars (correction / wave) | स्वभाव | वेग ratio |",
+           "|---|---|---|---|---|---|"]
+    for key, name in (("wave2", "wave 2"), ("wave4", "wave 4"), ("B", "B"), ("correction", "संपूर्ण correction")):
+        r = t.get(key)
+        if not r or r.get("pr") is None:
+            continue
+        v = (r.get("velocity") or {}).get("ratio")
+        out.append(f"| {name}{' (APPROXIMATE)' if r.get('approximate') else ''} | {r['pr']:.2f} | "
+                   f"{'-' if r.get('tr') is None else format(r['tr'], '.2f')} | {r.get('bars_correction')} / "
+                   f"{r.get('bars_wave')} | {r.get('character') or '-'} | {'-' if v is None else v} |")
+    if live:
+        nw = live.get("next_window") or {}
+        ahead = f"{nw['ratio']:g} → bar {nw['bar']:g} ±{nw['half']:g} ({nw['bar'] - live['last_bar']:+g} bars)" if nw else "-"
+        out += ["", "| चालू correction (live) | मूल्य |", "|---|---|",
+                f"| Position | wave {live['position']}{' (forming)' if live.get('forming') else ''} |",
+                f"| Bars elapsed | {live.get('bars_elapsed')} |",
+                f"| PR / TR | {live.get('pr')} / {live.get('tr')} |",
+                f"| स्वभाव | {live.get('character') or '-'} |",
+                f"| पुढचा time window | {ahead} |"]
+        if live.get("scenario_note"):
+            out.append(f"| Scenario | {live['scenario_note']} |")
+    atp = t.get("atp") or []
+    if atp:
+        out += ["", "| ATP: leg vs leg | bars ratio | किंमत ratio | windows (bar) | overbalanced |", "|---|---|---|---|---|"]
+        for r in atp:
+            ws = ", ".join(f"{w['ratio']:g}: {w['bar']:g}" for w in r.get("windows") or []) or "-"
+            ob = "-" if "overbalanced" not in r else ("हो" if r["overbalanced"] else "नाही")
+            out.append(f"| {r['leg']} vs {r['previous']} | {r['time_ratio']} | {r['price_ratio']} | {ws} | {ob} |")
+    for br, rl in zip(t.get("degree_breaks") or [], t.get("degree_relabel") or [{}] * len(t.get("degree_breaks") or [])):
+        out.append(f"\nDegree break: legs {br['legs'][0]}-{br['legs'][1]} ({br['bars'][0]} / {br['bars'][1]} bars) → "
+                   f"{rl.get('note', '-')}")
+    if t.get("wave5_projection"):
+        out.append("\nWave 5 bar-count (पुस्तक 4.8, माहितीसाठी): " + ", ".join(
+            f"{w['ratio']:g} → bar {w['bar']:g}" for w in t["wave5_projection"]))
+    if t.get("diagonal_reversal"):
+        dr = t["diagonal_reversal"]
+        out.append(f"\nEnding diagonal नंतर reversal (पुस्तक): bar {dr['bar_low']:g}-{dr['bar_high']:g}")
+    return out

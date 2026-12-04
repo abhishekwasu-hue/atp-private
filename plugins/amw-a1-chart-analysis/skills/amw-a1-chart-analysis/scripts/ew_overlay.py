@@ -153,8 +153,19 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
                      f"{rep.get('bars_wave')} bars) | {rep.get('character') or '-'}")
     if (p or {}).get("time", {}).get("overbalanced"):
         lines.append("  OVERBALANCED in time and price: the larger trend may be changing")
-    for br in ((p or {}).get("time") or {}).get("degree_breaks", [])[:1]:
-        lines.append(f"  degree break: legs {br['legs'][0]}-{br['legs'][1]} ({br['bars'][0]} / {br['bars'][1]} bars)")
+    tm = (p or {}).get("time") or {}
+    for br, rl in list(zip(tm.get("degree_breaks", []), tm.get("degree_relabel") or [{}] * 9))[:1]:
+        lines.append(f"  degree break: legs {br['legs'][0]}-{br['legs'][1]} ({br['bars'][0]} / {br['bars'][1]} bars)"
+                     + (f" -> {rl['note']}" if rl.get("note") else ""))
+    tl = full.get("time_live") or {}
+    if tl.get("bars_elapsed") is not None:                                               # prompt 7 T10
+        nw = tl.get("next_window") or {}
+        lines.append(f"TIME live wave {tl.get('position')}: {tl['bars_elapsed']} bars | PR {tl.get('pr')} | TR "
+                     f"{tl.get('tr')} | {tl.get('character') or '-'}"
+                     + (f" | next {nw['ratio']:g} in {nw['bar'] - tl['last_bar']:+g} bars" if nw and
+                        tl.get("last_bar") is not None else ""))
+    if tm.get("wave5_projection"):                                                       # prompt 7 T8
+        lines.append("  wave-5 bars (book): " + ", ".join(f"{w['ratio']:g} = {w['bars']:g}" for w in tm["wave5_projection"]))
     zone = (engine.get("live") or {}).get("zone") or {}
     if zone.get("low") is not None:                                                      # prompt 6 L2: target zone
         lines.append(f"TARGET ZONE: {_px(zone['low'])}-{_px(zone['high'])} ({', '.join(zone.get('members', []))})")
@@ -410,14 +421,18 @@ def time_items(count: dict | None, seen) -> list[dict]:
     times = sorted(seen)
     if wave[1][0] in times:
         i_end = times.index(wave[1][0])
-        lo, hi = min(wave[0][1], corr[1][1]), max(wave[0][1], wave[1][1])
         for w in rep.get("windows") or []:
             centre = i_end + int(round(w["ratio"] * (rep.get("bars_wave") or 0)))
             half = int(round(w["half"]))
             j0, j1 = centre - half, centre + half
-            if 0 <= j0 and j1 < len(times):
-                items.append({"layer": "Elliott Wave", "shape": "zone", "style": "Time window", "thin": True,
-                              "points": [(times[j0], lo), (times[j1], hi)], "label": f'{w["ratio"]:g}'})
+            if j1 < 0:
+                continue
+            # L2: a light vertical band over the full plot height, labelled with the ratio only (no dates). Bands right
+            # of the last drawn bar are placed by the chart's own bar spacing (overlay "vband"); a band that would
+            # fall outside the plot is not drawn (the live next window is in the status panel's TIME line).
+            items.append({"layer": "Elliott Wave", "shape": "vband", "style": "Time window", "thin": True,
+                          "points": [], "bars": (max(0, j0), j1), "label": f'{w["ratio"]:g}',
+                          "ahead": j1 >= len(times)})
     return items
 
 
@@ -464,8 +479,13 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None 
     for ch in engine.get("channels", []):
         # Prompt 8 CH-OUT: base lines solid, parallels dashed; the line's value at the last bar printed at its end.
         value = f' {ch["value_last"]:,.2f}' if ch.get("value_last") is not None else ""
-        add("Channels", ch["points"], shape="line", projected=bool(ch.get("projected")), label=ch["name"] + value,
-            light_from=ch.get("light_from"),
+        pts, light = list(ch["points"]), ch.get("light_from")
+        if ch.get("next_value") is not None and pts and right > pts[-1][0]:
+            # CH-OUT: the part right of the last closed bar (the chart's next-bar slot) is projected: drawn lighter.
+            pts.append((right, ch["next_value"]))
+            light = len(pts) - 2 if light is None else light
+        add("Channels", pts, shape="line", projected=bool(ch.get("projected")), label=ch["name"] + value,
+            light_from=light,
             style="Alternate Wave Count" if ch.get("alternate") else "Channel")
     th = engine.get("thrust")
     if th:

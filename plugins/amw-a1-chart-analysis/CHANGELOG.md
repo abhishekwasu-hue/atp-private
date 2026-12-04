@@ -1,5 +1,30 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.17.0: prompt 7 (time analysis) and prompt 8 (book channels) gap items (audit of orders 6 and 7)
+
+- T0: a duration over a screenshot candle whose column had to be estimated (touching candles split by `digitize`,
+  candle flag `split`) is flagged APPROXIMATE (`ew_time.approximate_span`, `Policy.approximate_bars`, fed by
+  `auto_chart`). K-T7 now also runs through the screenshot path: a blank x-gap between sessions adds no bar.
+- T5: `ew_time.atp_series` compares every swing with the previous same-direction swing of the count (bar / price ratios,
+  windows .618 / 1 / 1.618); the overbalance is also a guide (`time_overbalance`) next to the existing weight factor.
+- T6: the divider passes on the end of wave 4 or, failing that, wave 2 (both ratios reported). T7: a degree break is a
+  guide (`time_degree`) and triggers a relabel attempt (`ew_time.recompose` + `ew_guides.degree_relabel`: the smaller
+  wave becomes a sub-wave, the recomposed pivots are judged by the book rules; report only, never a discard).
+- T8: the diagonal reversal projection only after an ENDING diagonal; wave-5 bar projection in the report and panel.
+  T9: `ew_time.velocity_ratio` (correction vs corrected wave) on waves 2 / 4, B and the whole correction.
+- T10 / L1 / L2 / R: `ew_full.analyze` returns `time_live`; Marathi `time_table` (PR / TR side by side, velocity, live
+  correction, ATP, degree breaks, bar-count projections); scenarios table shows its time windows; status panel
+  "TIME live" and wave-5 bars lines; time windows drawn as light full-height vertical bands, also right of the last bar
+  (overlay shape `vband`, bar pitch of the chart). H4: matrix rows carry T4-T7 and T9 (context: previous correction,
+  complete impulse) via `ew_full.time_context`.
+- CH4: ONE S3 definition (`ew_lines.s3_offset` / `s3_trigger`) used by the line event and the S3 setup; fix:
+  `ew_setups.family` now maps the engine's own diagonal names (`leading`, `ending`), so the engine path builds S2-S4.
+- CH-OUT: line tables in the engine's Marathi report and the screenshot `_MR.md` (`ew_lines.marathi_section`); lines
+  drawn one bar right of the last closed bar, lighter (`next_value`); the zigzag channel's C target joins the prompt-6
+  target zone as a member when it lies inside it (Q47).
+- Tests: tests/test_ew_prompt7_gaps.py, tests/test_ew_prompt8_gaps.py (CH0 screenshot lines, CH6 types, K-L5 parallel,
+  NIFTY 30m reference check from the private key REF-NIFTY30m-check: reproduction is an expected failure, Q35).
+
 ## 0.16.0: prompt 6 gap items (audit of order 5)
 
 - Main gap: `ew_full.analyze` now builds the live state of its verified primary and the engine sets `engine["live"]`

@@ -35,8 +35,12 @@ def structure_type(direction: int) -> str:
 
 
 def correction_state(motive: list[float], a_end: float, b_end: float, last: float, policy: Policy | None = None, *,
-                     prior_lower_fourth: float | None = None, wave2_character: str | None = None) -> dict:
-    """A zigzag wave 4 (or B) after the motive 0-1-2-3 (`motive`), its A end, B end and the last closed price."""
+                     prior_lower_fourth: float | None = None, wave2_character: str | None = None,
+                     channel_target: float | None = None) -> dict:
+    """A zigzag wave 4 (or B) after the motive 0-1-2-3 (`motive`), its A end, B end and the last closed price.
+    channel_target (prompt 8 CH-OUT): the zigzag channel's C target at the last bar (end-A parallel, ew_lines CH5). It
+    joins the chosen zone as one more independent anchor (a member) when it lies inside the zone; it does not choose
+    or widen the zone (both moved the K-G answer key: OPEN_QUESTIONS Q47). It is always listed in `levels`."""
     policy = policy or Policy()
     p0, p1, p2, p3 = motive
     d = _d(p0, p3)                                       # the motive direction; the correction moves -d
@@ -50,6 +54,7 @@ def correction_state(motive: list[float], a_end: float, b_end: float, last: floa
             (".618 of the motive", "retracement", p3 - d * .618 * full)]
     if prior_lower_fourth is not None:
         proj.append(("prior lower-degree fourth wave", "fourth", prior_lower_fourth))
+
     # ACTIVE: still ahead of the price in the correction's direction (-d); STALE: the price has already crossed it.
     levels = [{"name": n, "class": c, "price": p, "state": "ACTIVE" if _beyond(p, last, -d) else "STALE"}
               for n, c, p in proj]
@@ -62,6 +67,13 @@ def correction_state(motive: list[float], a_end: float, b_end: float, last: floa
             all(_beyond(last, x["price"], -d) for x in zone):
         zone_state = "STALE"
         zone = _zone([lv for lv in levels if lv["state"] == "ACTIVE"], band, last)
+    if zone and channel_target is not None:
+        ch_lv = {"name": "C channel (end-A parallel)", "class": "channel", "price": channel_target,
+                 "state": "ACTIVE" if _beyond(channel_target, last, -d) else "STALE"}
+        levels.append(ch_lv)
+        prices = [x["price"] for x in zone]
+        if min(prices) <= channel_target <= max(prices):
+            zone = zone + [ch_lv]
     lo, hi = (min(x["price"] for x in zone), max(x["price"] for x in zone)) if zone else (None, None)
     w1 = abs(p1 - p0)
     net = full

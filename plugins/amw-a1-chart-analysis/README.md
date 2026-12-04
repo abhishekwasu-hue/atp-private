@@ -26,6 +26,9 @@ broker execution is disabled and missing evidence means WAIT.
 - v0.13.0: the book's channel / trendline lines for each count (impulse 2-4 + parallel, diagonal 1-3 / 2-4,
   zigzag A-B + end-A parallel, triangle A-C / B-D), only through the count's own pivots; flats and combinations get
   no line. Rebuilt on every relabel. Details: `usage.md` ("Book channels / trendlines"); defaults: Q30-Q35.
+- v0.17.0: time analysis complete (bar counts only, guide evidence only): PR / TR, character, ATP, dividers,
+  degree breaks with a relabel attempt, live correction, windows as bands; one S3 definition; line tables in the report.
+  Details: `usage.md` ("Time analysis"); defaults: Q28, Q47-Q50.
 
 ## Claude Code (auto-update from this repository)
 
