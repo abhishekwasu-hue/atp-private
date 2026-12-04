@@ -356,7 +356,7 @@ def b_band(p, form: str | None) -> dict:
     return _g(PASS if lo <= r <= hi else WARN, retracement=r, band=(lo, hi), form=key, source="VG p.272")
 
 
-def c_leg_guides(p, x, bars, d: int, fam: str, subtype: str | None, imap: dict) -> dict:
+def c_leg_guides(p, x, bars, d: int, fam: str, subtype: str | None, imap: dict, policy: Policy | None = None) -> dict:
     """Prompt 4, A3 (guides only): C relative to A for a flat (regular: C slightly beyond A's end; expanded: C well
     beyond A's end, about 1.618 A or .618 A beyond A's end; running: C short of A's end), and C as a motive leg:
     trend-direction gaps inside C are tagged by position (first third = breakaway, middle = acceleration, last third =
@@ -371,7 +371,8 @@ def c_leg_guides(p, x, bars, d: int, fam: str, subtype: str | None, imap: dict) 
         elif "expanded" in st:
             ok = beyond_a
         else:
-            ok = beyond_a or abs(p[3] - p[1]) <= .1 * a_len if "regular" in st else None
+            tol = (policy or Policy()).flat_c_regular_tolerance           # "slightly beyond" (OPEN_QUESTIONS Q37)
+            ok = beyond_a or abs(p[3] - p[1]) <= tol * a_len if "regular" in st else None
         out["flat_c_position"] = (_g(INSUFFICIENT, reason="flat subtype provisional") if ok is None else
                                   _g(PASS if ok else WARN, c_of_a=c_len / a_len, c_beyond_a=beyond_a, subtype=st,
                                      source="VG App. A flat types"))
@@ -448,7 +449,7 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
     tgt = _fib_target(fam, p, d, subtype, extended, kind)
     g["fibonacci_fit"] = fit(tgt[0], tgt[1], policy.fib_fit_tolerance) if tgt else _g(INSUFFICIENT, reason="no target")
     if fam in ("zigzag", "flat") and len(p) >= 4:
-        g.update(c_leg_guides(p, x, bars, d, fam, subtype, imap))
+        g.update(c_leg_guides(p, x, bars, d, fam, subtype, imap, policy))
         if count.get("complete") is False:
             # Prompt 4, A3: C is still forming; a guide that measures where C ends is not judged yet (never a WARN).
             for name in ("c_beyond_a", "slope_c_vs_a", "channel_fit", "fibonacci_fit", "flat_c_position"):

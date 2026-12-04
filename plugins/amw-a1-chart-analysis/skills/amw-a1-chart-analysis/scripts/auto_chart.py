@@ -10,6 +10,10 @@ Config (JSON):
   last_candle_closed  true if the last candle is known to be closed (default false: it is dropped)
   colours/bull  optional candle colours [[r,g,b],[r,g,b]] and the index of the rising colour
   file_prefix   output name prefix (default "Chart")
+  axis_box      optional [x0, y0, x1, y1] of the price-axis strip: tick labels are snapped to their text and the chart's
+                last-price label is read from its pixels (prompt 4, B7) when `last_price_label` is not given
+  last_price_label / scroll_to_latest_visible  optional, read by Claude off the chart (B7)
+  rsi_pane      true when the screenshot shows an RSI pane (default false: the panel says "RSI pane not on chart")
 Everything else is automatic: candles are digitized from the image, the bundled owner zone policy, the
 broken-zone states, structure, Elliott counts with the book projections and the A1 discovery run on them,
 and every layer is drawn back on the original image. All prices are screenshot estimates; candle times are
@@ -112,9 +116,21 @@ def build_items(result, setup_result, tf, *, times, price_lo, price_hi, right_t,
     # and the status panel; book projections from the same anchors, labelled "conditional".
     engine = result.get("elliott") or {}
     if engine.get("primary"):
-        from ew_overlay import a1_status, wave_items
+        from ew_overlay import a1_status, off_chart_note, wave_items
         items += wave_items(engine,seen_times=list(times)+[right_t],price_lo=price_lo,price_hi=price_hi,right=right_t,
                             status=status or a1_status(setup_result or result))
+        # F2: the engine's Fibonacci clusters as green boxes listing their measurements, and the primary's projections
+        # beyond the chart as one boxed "conditional" note at the bottom edge.
+        last_t = engine["primary"]["anchors"][-1][0]
+        for c in engine.get("clusters",[])[:3]:
+            lo,hi = max(price_lo,c["low"]),min(price_hi,c["high"])
+            if lo < hi and last_t in times:
+                members = " | ".join(str(m) for m in (c.get("members") or [])[:4])
+                items.append({"layer":"Fibonacci","shape":"zone","style":"Fib cluster","points":[(last_t,lo),(right_t,hi)],
+                              "label":f'CLUSTER {c["low"]:,.0f}-{c["high"]:,.0f}: {members}'})
+        note = off_chart_note(engine,price_lo,price_hi)
+        if note:
+            items.append(note)
     for level in wave_levels:
         keep = (level["ratio"] in (.618,1,1.618) or level["measurement"] in ("PAST_A","EXPANDED_FLAT_B"))
         if keep and level["wave_role"] in ("C","5","B") and level["measurement"] != "RETRACEMENT":
@@ -187,6 +203,45 @@ def screenshot_integrity(config, digitized, policy=None):
     return {"status":"LATEST_BARS_OFF_SCREEN" if reasons else "OK","reasons":reasons}
 
 
+def detect_last_price(config, digitized, policy=None):
+    """B7: the last-price label read from the axis strip's pixels (digitize.last_price_label) and converted to a price;
+    None when no single label box is found. APPROXIMATE (a pixel reading)."""
+    from digitize import last_price_label
+    from ew_types import Policy
+    policy = policy or Policy()
+    box = config.get("axis_box")
+    if not box:
+        return None
+    got = last_price_label(config["source"],box,[tuple(c) for c in digitized["colours"]],
+                           min_fill=policy.price_label_min_fill,height_px=policy.price_label_height_px)
+    if got is None:
+        return None
+    _,price = price_mapping(config["price_axis"],config.get("scale","linear"))
+    return {"price":price(got["y"]),"pixel_y":got["y"],"box":got["box"],"values":"APPROXIMATE"}
+
+
+def verify_anchors(engine, rows, candles, image_path, colours, plot, *, tolerance=70):
+    """Prompt 4, E3: every count anchor drawn on the screenshot must pass the wick-pixel test at the pixel row the
+    candle was read at (review.wick_verified); the bar times of anchors that fail are returned (drawn "unverified")."""
+    from PIL import Image
+    from review import wick_verified
+    by_t = {r["t"]:c for r,c in zip(rows,candles)}
+    failed = []
+    with Image.open(image_path) as img:
+        pixels = img.convert("RGB")
+        for key in ("primary","alternate"):
+            for a in (engine.get(key) or {}).get("anchors",[]):
+                c = by_t.get(a[0])
+                if c is None:
+                    continue
+                side = "high" if abs(a[1]-c["high"]) <= abs(a[1]-c["low"]) else "low"
+                y = c["pixels"][side]
+                xs = range(c["x_range"][0],c["x_range"][1]+1)
+                if not any(wick_verified(pixels,x,y,side,[tuple(v) for v in colours],plot,tolerance=tolerance) for x in xs):
+                    failed.append(a[0])
+    return failed
+
+
 def run(config, destination):
     from PIL import Image
     from analyze import analyze
@@ -205,7 +260,14 @@ def run(config, destination):
         config = {**config,"price_axis":refine_axis(config["source"],config["axis_box"],config["price_axis"])}
     digitized = digitize(config["source"],plot,config["price_axis"],scale=scale,
                          colours=config.get("colours"),bull=config.get("bull"))
+    detected = None
+    if config.get("last_price_label") is None:
+        detected = detect_last_price(config,digitized)                     # B7: read from the axis pixels
+        if detected is not None:
+            config = {**config,"last_price_label":detected["price"]}
     integrity = screenshot_integrity(config,digitized)
+    integrity["last_price_label_source"] = "PIXELS" if detected else ("CALLER" if config.get("last_price_label")
+                                                                       is not None else None)
     candles = digitized["candles"]
     dropped = None
     if not config.get("last_candle_closed",False):
@@ -226,23 +288,7 @@ def run(config, destination):
     # Prompt 4, E3: every count anchor drawn on the screenshot passes the wick-pixel test, or is drawn unverified.
     engine = result.get("elliott") or {}
     if engine.get("primary"):
-        from review import wick_verified
-        by_t = {r["t"]:c for r,c in zip(rows,candles)}
-        with Image.open(config["source"]) as img:
-            pixels = img.convert("RGB")
-            failed = []
-            for key in ("primary","alternate"):
-                for a in (engine.get(key) or {}).get("anchors",[]):
-                    c = by_t.get(a[0])
-                    if c is None:
-                        continue
-                    side = "high" if abs(a[1]-c["high"]) <= abs(a[1]-c["low"]) else "low"
-                    y = c["pixels"][side]
-                    xs = range(c["x_range"][0],c["x_range"][1]+1)
-                    if not any(wick_verified(pixels,x,y,side,[tuple(v) for v in digitized["colours"]],plot,
-                                             tolerance=70) for x in xs):
-                        failed.append(a[0])
-        engine["unverified_anchors"] = failed
+        engine["unverified_anchors"] = verify_anchors(engine,rows,candles,config["source"],digitized["colours"],plot)
     wave_levels = [dict(level,hypothesis=h) for h,key in (("PRIMARY","primary"),("ALTERNATE","alternate"))
                    for level in projections(result.get(key),tf,observed=closed_bars(rows,cutoff))]
     pixel,price = price_mapping(config["price_axis"],scale)
@@ -254,9 +300,14 @@ def run(config, destination):
     right_x = min(width-2,max(plot[2],candles[-1]["x"]+2*digitized["median_width"]+4))
     time_axis = [(t,c["x"]) for t,c in zip(times,candles)]+[(right_t,right_x)]
     from ew_overlay import a1_status
+    from ew_types import Policy
+    policy = Policy()
+    status = a1_status(setup_result or result,off_screen=integrity["status"]!="OK")
+    # F3: screenshot prices are pixel readings; the RSI pane is read only when the chart shows one.
+    status.update(pixel_tolerance=policy.screenshot_price_tolerance_px*float(digitized["price_resolution"]),
+                  rsi_pane=bool(config.get("rsi_pane",False)))
     items = build_items(result,setup_result,tf,times=times,price_lo=price_lo,price_hi=price_hi,
-                        right_t=right_t,wave_levels=wave_levels,bars=closed_bars(rows,cutoff),
-                        status=a1_status(setup_result or result,off_screen=integrity["status"]!="OK"))
+                        right_t=right_t,wave_levels=wave_levels,bars=closed_bars(rows,cutoff),status=status)
     on_pane = [a for a in config["price_axis"] if plot[1] <= a[1] <= plot[3]]
     spec = {"plot":[plot[0],plot[1],max(plot[2],right_x),plot[3]],"time_axis":time_axis,
             "price_axis":on_pane if len(on_pane) >= 3 else config["price_axis"],"scale":scale,"omit_crowded_labels":True,"legend":"concepts",
@@ -272,11 +323,19 @@ def run(config, destination):
             if out.size != (width,height):
                 raise ValueError("Export dimensions changed")
         files[name] = path.name
+    # F1: the original image scaled up for readability (whole factor, at least Policy.annotation_min_width wide) with
+    # the Elliott and Fibonacci layers and the status panel under the plot.
+    from math import ceil
+    factor = max(1,ceil(policy.annotation_min_width/width))
+    path = destination/f"{prefix}_Annotated.png"
+    annotated_labels = render(config["source"],path,{**spec,"items":items,"layer":"Elliott Wave","layers":["Elliott Wave","Fibonacci"],
+                                                      "zoom":factor,"panel_below":True,"reserve_last_bars":3})
     rows_z = result["evidence"].get(tf,{}).get("zones",[])
     report = {"instrument":data["instrument"],"timeframe":tf,"source_kind":"SCREENSHOT_DIGITIZED",
               "candles_read":len(digitized["candles"]),"last_candle_dropped":dropped is not None,
               "price_resolution":digitized["price_resolution"],"note":digitized["note"],
               "bias":result["bias"],"status":(setup_result or result)["status"],"integrity":integrity,
+              "annotation":{"file":path.name,"scale":factor,"panel":"below the plot","drawn_labels":annotated_labels},
               "status_reason":"latest bars off-screen" if integrity["status"]!="OK" else None,
               "relabels":[{k:e[k] for k in ("old","new","trigger")} for e in (result.get("elliott") or {}).get("relabels",[])],
               "unverified_anchors":(result.get("elliott") or {}).get("unverified_anchors",[]),

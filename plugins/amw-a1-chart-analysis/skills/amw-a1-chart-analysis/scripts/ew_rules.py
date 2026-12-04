@@ -118,6 +118,11 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
 
     if pattern in COMPOSITE:
         _composite(pattern, p, n, expected, children, check)
+        # Prompt 4, A1.5 (book: X is "usually a zigzag"): a guide only. The X legs' forms come from the composed children
+        # or the composed-leg forms; an X that is a single (unread) leg is not evidence either way.
+        xs = [_form(c) for c in children[1::2]] if children is not None else \
+            [f for f in (forms or [])[1::2] if f is not None]
+        guide("X_usually_zigzag", None if not xs else all(str(f) == "zigzag" for f in xs))
         if pattern.endswith("zigzag"):
             auto(prices[0], "X must not go beyond the start of W (VG p.73)")
     elif pattern in CORRECTIVE_3:

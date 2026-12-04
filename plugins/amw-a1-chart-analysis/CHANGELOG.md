@@ -1,5 +1,27 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.15.0: prompt 4 gap items (audit of order 4)
+
+- A1.4 / A1.5: flat A / B "rarely a flat" guides tested; new guide `X_usually_zigzag` (X legs of doubles / triples; guide only,
+  weights the ranking, never a rule). A3.6: `flat_c_position` tested per subtype; its regular-flat tolerance is now
+  `Policy.flat_c_regular_tolerance` (same value).
+- B4: relabel events and stale counts in the OHLC Marathi engine report (advance_plans.engine_lines). B5: retired setups keep
+  frozen trigger / invalidation (`frozen_at`); the new count's setups carry their count and `armed_after_relabel`. B6:
+  `ew_pivots.after_anchor` + engine `pivot_coverage` (range extremes and every swing after the primary's last anchor).
+  B7: the last-price label is read from the price-axis pixels (`digitize.last_price_label`); off-screen -> every plan WAIT.
+- E3: the wick-pixel check is `auto_chart.verify_anchors` (tested with a failing wick). E4: both lower degrees drawn
+  (purple a-b-c, teal a'-b'-c'), unreadable legs marked "unverified".
+- F1: screenshot mode also writes `<prefix>_Annotated.png` - the source scaled up (whole factor, >= 1800 px) with the
+  Elliott + Fibonacci layers and the status panel under the plot (report["annotation"]; the six existing views unchanged).
+  F2: thick primary with boxed labels, yellow gap boxes with their tag, the forming leg's lower-degree impulse with its
+  orange sub-count invalidation and purple WATCH area (ew_live I3 wired to the engine as `sub_count`), grey retracements of
+  the prior motive, green cluster box listing its measurements, off-chart levels in one boxed conditional note.
+  F3: panel lines B/A, forming-leg state, STATUS per side (Sell / Buy), "RSI pane not on chart", pixel tolerance, "analysis
+  only". F4: renderer draws zones before lines (a zone fill used to erase lines under it, e.g. the primary under the time
+  box); labels keep their order; tests for label clearance of each other, the last bars and the price axis.
+- New Policy defaults: OPEN_QUESTIONS Q36-Q41. E5 / F5 screenshot comparison skipped: the K-E source screenshot is not in
+  trade-data (Q39).
+
 ## 0.14.0: AMW-BOT A3 - ATP's live-chart drawables from the plugin's own builders (no method change)
 
 - atp_private/amw_a1 (the ATP bridge) now also returns the plugin's own chart items for each read: ew_overlay.items on the

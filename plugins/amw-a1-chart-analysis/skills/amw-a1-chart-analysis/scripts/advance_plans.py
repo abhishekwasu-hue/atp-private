@@ -275,6 +275,17 @@ def engine_lines(plan, engine):
     agreement = {"AGREE":"दोन्ही counts एकाच दिशेला","OPPOSE":"counts विरुद्ध दिशेला: dual plan (OCO)"}.get(engine.get("agreement"))
     if agreement:
         lines.append(f"- Agreement: {agreement}")
+    # Prompt 4, B4: every relabel event (old count -> new count, trigger, crossed level, price, bar) and the stale counts
+    # (grey on the chart, never live targets).
+    for e in (engine.get("relabels") or [])[-3:]:
+        trig = e.get("trigger") or {}
+        lines.append(f'- Wave count बदलला (relabel): {(e.get("old") or {}).get("label","—")} → {(e.get("new") or {}).get("label","—")} '
+                     f'(कारण: {str(trig.get("kind","")).lower()}'
+                     + (f', पातळी {_fmt(trig["level"])}' if trig.get("level") is not None else "")
+                     + (f', भाव {_fmt(trig["price"])}' if trig.get("price") is not None else "")
+                     + (f', bar {trig["bar_index"]}' if trig.get("bar_index") is not None else "") + ")")
+    for st in (engine.get("stale") or [])[-2:]:
+        lines.append(f'- Stale count (जुना, फक्त राखाडी; target नाही): {" → ".join(_fmt(a[1]) for a in st["anchors"])}')
     for lim in (engine.get("primary") or {}).get("live_limits",[]):
         lines.append(f'- Live limit: {_fmt(lim["price"])} ({lim["reason"]})')
     setups = engine.get("setups") or []

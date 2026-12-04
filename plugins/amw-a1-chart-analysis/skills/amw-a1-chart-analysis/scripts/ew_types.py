@@ -85,6 +85,16 @@ class Policy:
     # Prompt 4, B7: a header / last-price label further than this many pixels (x the screenshot's price resolution)
     # from the last visible candle's range means the latest bars are off-screen.
     screenshot_price_tolerance_px: int = 3
+    # Prompt 4 gaps (OPEN_QUESTIONS Q36-Q40). B7: the chart's last-price label read from pixels: a box in the price-axis
+    # strip whose rows are filled with a candle colour over at least `price_label_min_fill` of the strip width, and whose
+    # height in pixels lies inside `price_label_height_px`. A3.6: a regular flat's C ends "slightly" beyond A's end or
+    # within `flat_c_regular_tolerance` x A of it. F2: the prior motive's retracement ratios drawn grey. F1: the screenshot
+    # annotation is scaled up to at least `annotation_min_width` pixels wide (whole multiples of the source).
+    price_label_min_fill: float = .6
+    price_label_height_px: tuple = (8, 40)
+    flat_c_regular_tolerance: float = .1
+    prior_retracements: tuple = (.382, .5, .618)
+    annotation_min_width: int = 1800
     # K-E (owner 2 Dec, real NIFTY 15m): the chart is read as one unit at the LARGEST middle-degree swing width (of the
     # configured one and these) that still shows at least `min_degree_swings` swings - about one five-wave move and its
     # correction. The lower degree is the next smaller width, the higher twice the chosen one. Empty ladder = the
@@ -170,6 +180,10 @@ class Policy:
         if self.rule_tolerance < 0 or not 0 < self.at_limit_factor <= 1 or self.min_calibration_cases < 1 \
                 or any(float(w) < 0 for w in self.guide_weights.values()):
             raise ValueError("Invalid likelihood policy")
+        lo, hi = self.price_label_height_px
+        if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
+                or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
+            raise ValueError("Invalid prompt 4 layout / screenshot policy")
 
     @classmethod
     def from_data(cls, data: dict | None) -> "Policy":

@@ -64,6 +64,38 @@ def refine_axis(image_path, axis_box, ticks, *, window=14, brightness=500):
     return sorted(out)                                  # ascending price, as price_mapping expects
 
 
+def last_price_label(image_path, axis_box, colours, *, tolerance=70, min_fill=.6, height_px=(8, 40)):
+    """Prompt 4, B7: the chart's last-price label read from pixels. Charting platforms mark the last price with a box on
+    the price axis filled in the last candle's colour. Rows of the axis strip `axis_box` [x0, y0, x1, y1] whose pixels
+    match a candle colour over at least `min_fill` of the strip width are grouped into boxes; a box whose height lies in
+    `height_px` is a label. Returns the pixel y of its centre and its colour index, or None when there is no such box or
+    more than one (ambiguous: nothing is assumed)."""
+    from PIL import Image
+
+    with Image.open(image_path) as source:
+        image = source.convert("RGB")
+    ax0,ay0,ax1,ay1 = (int(v) for v in axis_box)
+    ax1,ay1 = min(ax1,image.width-1),min(ay1,image.height-1)
+    width = ax1-ax0+1
+    rows = []
+    for y in range(max(0,ay0),ay1+1):
+        hits = Counter(_classify(image.getpixel((x,y)),colours,tolerance) for x in range(ax0,ax1+1))
+        hits.pop(None,None)
+        if hits and hits.most_common(1)[0][1] >= min_fill*width:
+            rows.append((y,hits.most_common(1)[0][0]))
+    boxes = []
+    for y,c in rows:
+        if boxes and y == boxes[-1]["y1"]+1 and c == boxes[-1]["colour"]:
+            boxes[-1]["y1"] = y
+        else:
+            boxes.append({"y0":y,"y1":y,"colour":c})
+    found = [b for b in boxes if height_px[0] <= b["y1"]-b["y0"]+1 <= height_px[1]]
+    if len(found) != 1:
+        return None
+    b = found[0]
+    return {"y":(b["y0"]+b["y1"])/2,"colour":b["colour"],"box":[ax0,b["y0"],ax1,b["y1"]]}
+
+
 def _strip_lines(ink_map, width, height, *, max_thickness=3, min_run=8, dash_thickness=6, row_share=.25):
     """Drop horizontal price lines, dashed lines and label edges (a candle's wick is vertical):
     - a solid line: ink whose vertical run is at most `max_thickness` px and whose same-colour horizontal run is at

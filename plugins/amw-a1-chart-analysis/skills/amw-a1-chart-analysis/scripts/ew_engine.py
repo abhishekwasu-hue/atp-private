@@ -225,6 +225,12 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
            "warnings": (primary or {}).get("warnings", []), "execution_eligible": False}
     _attach_m7_m9(out, rows, data, policy)
     _retire_setups(out, counts.get("relabels", []), rows, policy)
+    lower = out.pop("_lower_primary", None)
+    out["last_close"] = last
+    out["pivot_coverage"] = pivot_coverage(rows, primary, policy)
+    out["sub_count"] = forming_sub_count(primary, lower, last)
+    out["retracements"] = prior_retracements(lines["prior"], policy)
+    out["gaps"] = drawable_gaps(primary, rows)
     if ranked is None and data.get("full_engine", True):
         out["full"] = _full(rows, data, cutoff)
     return out
@@ -290,9 +296,18 @@ def _retire_setups(out: dict, relabels: list[dict], rows: list[dict], policy: Po
     except (ValueError, KeyError, IndexError, TypeError):
         found = []
     state = "INVALIDATED" if last["trigger"]["kind"] in ("INVALIDATED", "STALE") else "RETIRED"
+    # The retired setups keep their anchors, trigger and invalidation as they were (frozen, never re-anchored).
     out["retired_setups"] = [{"id": x.get("id"), "side": x.get("side"), "state": state,
                               "count": (last.get("old") or {}).get("label"),
+                              "trigger_level": x.get("trigger_level"), "invalidation_level": x.get("invalidation_level"),
+                              "frozen_at": {"t": last.get("t"), "bar_index": last.get("bar_index")},
                               "reason": last["trigger"]["reason"]} for x in found]
+    # The new count's setups are its own (built from its anchors, never from the retired ones) and start fresh: each is
+    # tagged with the count it belongs to and the relabel bar from which it is armed.
+    label = (last.get("new") or {}).get("label")
+    for x in out.get("setups", []):
+        x["count"] = label
+        x["armed_after_relabel"] = {"t": last.get("t"), "bar_index": last.get("bar_index")}
 
 
 def _lower_counts(rows: list[dict], count: dict | None, policy: Policy) -> list[dict]:
@@ -322,7 +337,8 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
     alt_targets = [lv for lv in out["levels"] if lv.get("alternate")]
     try:
         band = cluster_band(primary, policy)                  # S14 compares price with clusters in price units
-        found = st.setups(primary, Policy(**{**policy.as_dict(), "cluster_tolerance": band}), bars=bars, lower_count=_lower_counts(rows, primary, policy) or None,
+        out["_lower_primary"] = _lower_counts(rows, primary, policy)
+        found = st.setups(primary, Policy(**{**policy.as_dict(), "cluster_tolerance": band}), bars=bars, lower_count=out["_lower_primary"] or None,
                           alternate=alternate, targets=targets, alternate_targets=alt_targets,
                           alternate_lower_count=_lower_counts(rows, alternate, policy) or None,
                           clusters=out["clusters"])
@@ -343,3 +359,87 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
         if side is not None:
             tag["agreement"] = cf.conflict(side, [tag.get("type")])["tag"]
         out["confirmations"].append(tag)
+
+
+def pivot_coverage(rows: list[dict], primary: dict | None, policy: Policy) -> dict:
+    """Prompt 4, B6: the pivot set always holds the readable range's highest high and lowest low and every swing after
+    the current primary's last anchor (ew_pivots.after_anchor; the newest one provisional until a later bar confirms it).
+    `pivots` is that set: the middle degree's swings plus the post-anchor swings."""
+    from ew_pivots import HIGH, LOW, after_anchor, multi_degree
+    bars = [SimpleNamespace(**r) for r in rows]
+    middle = multi_degree(bars, policy)["middle"]
+    hi, lo = max(r["high"] for r in rows), min(r["low"] for r in rows)
+    after: list = []
+    if primary and primary.get("anchors"):
+        t, price = primary["anchors"][-1][0], primary["anchors"][-1][1]
+        row = next((r for r in rows if r["t"] == t), None)
+        kind = None if row is None else HIGH if abs(price - row["high"]) <= abs(price - row["low"]) else LOW
+        after = after_anchor(bars, t, policy, anchor_kind=kind)
+    view = lambda p, extra: {"t": p.t, "price": p.price, "kind": p.kind, "degree": p.degree, "known": p.known, **extra}  # noqa: E731
+    pivots = [view(p, {}) for p in middle]
+    have = {(p["t"], p["kind"]) for p in pivots}
+    pivots += [view(p, {"post_anchor": True}) for p in after if (p.t, p.kind) not in have]
+    pivots.sort(key=lambda p: p["t"])
+    return {"range_high": hi, "range_low": lo, "after_last_anchor": [view(p, {}) for p in after],
+            "pivots": pivots,
+            "holds_range": any(p["price"] == hi and p["kind"] == HIGH for p in pivots)
+                           and any(p["price"] == lo and p["kind"] == LOW for p in pivots)}
+
+
+def forming_sub_count(primary: dict | None, lower: list[dict] | None, last: float) -> dict | None:
+    """The forming motive leg's lower-degree impulse (C, 3 or 5) read by the engine (the last leg's lower counts), with
+    its sub-count invalidation - wave (iv) must not go beyond the end of (i) (book rule I-R3 one degree lower) - and,
+    while (iv) has not formed, the sub-wave 4 watch area of ew_live.sub_count (prompt 6 I3). Analysis only: the watch
+    area is never an entry. None when the leg's own impulse is not read."""
+    if not primary or primary.get("complete") or len(primary.get("anchors") or []) < 2 or not lower:
+        return None
+    start_t, start_p = primary["anchors"][-2][0], primary["anchors"][-2][1]
+    d = 1 if primary["anchors"][-1][1] > start_p else -1
+    for c in lower:
+        a = c.get("anchors") or []
+        if c.get("pattern") not in MOTIVE or c.get("status") == "FAIL" or len(a) < 4 or a[0][0] != start_t:
+            continue
+        if (1 if a[1][1] > a[0][1] else -1) != d:
+            continue
+        from ew_live import sub_count
+        names = ["(i)", "(ii)", "(iii)", "(iv)", "(v)"]
+        out = {"pattern": c["pattern"], "anchors": [tuple(x[:2]) for x in a],
+               "labels": [(x[0], x[1], names[k]) for k, x in enumerate(a[1:])],
+               "invalidation": {"price": a[1][1], "text": f"(iv) must stay {'below' if d < 0 else 'above'} (i) end"},
+               "watch": None, "source": "prompt 6 I3 (ew_live.sub_count)"}
+        if len(a) == 4:
+            sub = sub_count(start_p, a[1][1], a[2][1], a[3][1], last)
+            out["watch"] = {"low": sub["sub4_zone"]["low"], "high": sub["sub4_zone"]["high"], "from_t": a[3][0],
+                            "label": "(iv) WATCH (not an entry)"}
+        return out
+    return None
+
+
+def prior_retracements(prior: dict | None, policy: Policy) -> list[dict]:
+    """Prompt 4, F2: retracement levels of the prior motive wave the primary corrects (ratios Policy.prior_retracements),
+    drawn grey with their ratios. Only from a rule-valid prior motive count (prior_lines, CH9)."""
+    if not prior or len(prior.get("anchors") or []) < 2:
+        return []
+    p0, p1 = prior["anchors"][0], prior["anchors"][-1]
+    return [{"ratio": float(r), "price": p1 - (p1 - p0) * float(r), "from": p0, "to": p1} for r in policy.prior_retracements]
+
+
+def drawable_gaps(primary: dict | None, rows: list[dict]) -> list[dict]:
+    """Prompt 4, F2: the gaps the primary's guides tagged (C-leg gaps, impulse gap positions), each with the price range
+    of the empty space between the bar before it and the gap bar, its bar times and its book tag."""
+    if not primary:
+        return []
+    out, seen = [], set()
+    for name in ("c_gap", "gap_position"):
+        for g in ((primary.get("guides") or {}).get(name) or {}).get("gaps") or []:
+            i = g.get("idx")
+            if not isinstance(i, int) or not 0 < i < len(rows) or i in seen:
+                continue
+            seen.add(i)
+            prev, bar = rows[i - 1], rows[i]
+            lo, hi = (prev["high"], bar["low"]) if bar["low"] > prev["high"] else (bar["high"], prev["low"])
+            tag = str(g.get("tag") or "gap").lower()
+            where = g.get("wave") or ("C" if name == "c_gap" else None)
+            out.append({"t0": prev["t"], "t1": bar["t"], "low": min(lo, hi), "high": max(lo, hi),
+                        "tag": f"gap: {tag}" + (f" ({where})" if where else "")})
+    return out

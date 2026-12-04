@@ -92,7 +92,11 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
     if p:
         state = (p.get("count_state") or {}).get("state") or ""
         weight = f"  {shares[0]}%" if shares else ""                               # prompt 6 L2: weight %
-        lines.append(f"PRIMARY: {count_name(p)}{weight}  {count_text(p)}  {state}".rstrip())
+        ratio = f"  B/A {b_over_a(p):.2f}" if b_over_a(p) is not None else ""                # F3: ratios such as B/A
+        lines.append(f"PRIMARY: {count_name(p)}{weight}  {count_text(p)}{ratio}  {state}".rstrip())
+        c_line = forming_leg_line(p, engine)
+        if c_line:
+            lines.append(c_line)
     if p:
         inv, conf = p.get("invalidation"), p.get("confirmation")
         level_text = []
@@ -157,10 +161,49 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
     status = status or {}
     pending = status.get("pending") or []
     lines.append(f"STATUS: {status.get('status', 'WAIT')}" + (f" - pending: {', '.join(pending[:4])}" if pending else ""))
+    for side, gates in (status.get("sides") or {}).items():                             # F3: pending A1 gates per side
+        lines.append(f"  {side}: " + (f"pending {', '.join(gates[:4])}" if gates else "all A1 gates met"))
     rsi = next((c for c in engine.get("confirmations", []) if c.get("count") == "primary"), None)
-    lines.append("RSI divergence: " + (str(rsi.get("type") or rsi.get("status") or "none").replace("_", " ").lower()
-                                       if rsi else "not read"))
+    if status.get("rsi_pane") is False:
+        lines.append("RSI divergence: RSI pane not on chart")                                 # F3 (screenshot mode)
+    else:
+        lines.append("RSI divergence: " + (str(rsi.get("type") or rsi.get("status") or "none").replace("_", " ").lower()
+                                           if rsi else "not read"))
+    if status.get("pixel_tolerance") is not None:
+        lines.append(f"prices are pixel readings (about +/-{_px(status['pixel_tolerance'])})")
+    lines.append("analysis only")
     return lines
+
+
+def b_over_a(count: dict | None) -> float | None:
+    """F3: B's length over A's length for a three-wave correction (zigzag / flat family)."""
+    a = (count or {}).get("anchors") or []
+    if _labels((count or {}).get("pattern", "")) != LABELS["three"] or len(a) < 3 or a[1][1] == a[0][1]:
+        return None
+    return abs(a[2][1] - a[1][1]) / abs(a[1][1] - a[0][1])
+
+
+def forming_leg_line(count: dict, engine: dict) -> str | None:
+    """F3: the forming last leg's state: its label, the last closed price, whether the confirmation level is crossed by
+    a close, and the lower-degree sub-count of the leg when the engine read one."""
+    if count.get("complete") or len(count.get("anchors") or []) < 2:
+        return None
+    names = _labels(count["pattern"])
+    legs = len(count["anchors"]) - 1
+    name = names[legs - 1] if legs - 1 < len(names) else "last leg"
+    parts = [f"{name} forming"]
+    last = engine.get("last_close")
+    if last is not None:
+        parts.append(f"last close {_px(last)}")
+    conf = count.get("confirmation")
+    if conf and last is not None:
+        d = 1 if count["anchors"][-1][1] > count["anchors"][-2][1] else -1
+        crossed = (last - conf["price"]) * d > 0
+        parts.append(f"close beyond {_px(conf['price'])}: {'yes' if crossed else 'not yet'}")
+    sub = engine.get("sub_count")
+    if sub:
+        parts.append("sub-count " + " ".join(f"{lab} {_px(p)}" for _, p, lab in sub["labels"]))
+    return "  " + " · ".join(parts)
 
 
 def degree_labels(pattern: str, depth: int) -> list[str]:
@@ -186,7 +229,13 @@ def a1_status(result: dict | None, *, off_screen: bool = False) -> dict:
             pending.append("closed break")
         if result.get("retest_at") is None:
             pending.append("retest close")
-    return {"status": status, "pending": pending}
+    # F3: the gates per side. The side of the A1 zone being worked carries the gates above; the other side has not
+    # started, so every gate is pending there (and both wait while the latest bars are off-screen).
+    side = (result.get("support") or {}).get("side") or (result.get("trade_plan") or {}).get("side")
+    full = (["latest bars off-screen"] if off_screen else []) + ["zone visit", "closed break", "retest close"]
+    sides = {"Sell": pending if side == -1 else full, "Buy": pending if side == 1 else full} if side in (1, -1) else \
+        {"Sell": pending, "Buy": pending}
+    return {"status": status, "pending": pending, "sides": sides}
 
 
 def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, right: int,
@@ -206,11 +255,12 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
     def draw_leg(leg: dict, depth: int) -> None:
         """E4: the next lower degree inside a composed leg (a-b-c / (i)-(v)), and one more below it (a'-b'-c' / 1-5)."""
         run = [(t, p) for t, p, *_ in leg["anchors"]]
-        add("Elliott Wave", run, shape="line", style="Subwave", thin=True)
+        style = "Subwave a-b-c" if depth <= 1 else "Subwave a'-b'-c'"            # F2: purple one degree, teal two
+        add("Elliott Wave", run, shape="line", style=style, thin=True)
         names = degree_labels(leg["pattern"], depth)
         for k, (t, p) in enumerate(run[1:-1]):
             if k < len(names):
-                add("Elliott Wave", [(t, p)], label=names[k], style="Subwave", small=True)
+                add("Elliott Wave", [(t, p)], label=names[k], style=style, small=True)
         for sub in leg.get("composition") or []:
             draw_leg(sub, depth + 1)
 
@@ -227,7 +277,7 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
         anchors = [(t, p) for t, p, *_ in count["anchors"]]
         forming = not count.get("complete")
         solid = anchors[:-1] if forming and len(anchors) > 2 else anchors
-        add(layer, solid, shape="line", style=style)
+        add(layer, solid, shape="line", style=style, thick=not alt)                  # F2: primary thick solid
         if forming and len(anchors) >= 2:
             add(layer, anchors[-2:], shape="line", style=style, projected=True)
         names = _labels(count["pattern"])
@@ -236,8 +286,8 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
             mark = "?" if forming and k == len(anchors) - 1 else ""
             check = " (unverified)" if anchor[0] in unverified else ""
             add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}{check}",
-                provisional=bool(mark or check), style=style)
-        add(layer, [anchors[0]], label=f"{tag}(0) {_px(anchors[0][1])} {count_name(count)}", style=style)
+                provisional=bool(mark or check), style=style, boxed=not alt)
+        add(layer, [anchors[0]], label=f"{tag}(0) {_px(anchors[0][1])} {count_name(count)}", style=style, boxed=not alt)
         if not alt:
             for leg in count.get("composition") or []:
                 draw_leg(leg, 1)
@@ -263,6 +313,7 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
         if conf and not alt:
             add(layer, [(anchors[-1][0], conf["price"]), (right, conf["price"])], shape="line", projected=True,
                 label=f'confirmation: close beyond {_px(conf["price"])}', style="Confirmation", label_at="start")
+    extra_items(engine, add, right)
     if engine.get("relabels"):
         trig = engine["relabels"][-1]["trigger"]
         if trig.get("t") is not None and trig.get("level") is not None:
@@ -271,6 +322,34 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
     out.extend(i for i in time_items(engine.get("primary"), seen) if all(price_lo <= p <= price_hi for _, p in i["points"]))
     out.append({"layer": "Elliott Wave", "shape": "panel", "points": [], "lines": status_lines(engine, status)})
     return out
+
+
+def extra_items(engine: dict, add, right) -> None:
+    """Prompt 4, F2: gaps (yellow boxes with their book tag), the forming leg's lower-degree impulse (light blue) with
+    its sub-count invalidation (orange dashed) and WATCH area (purple, "not an entry"), and the grey retracement levels
+    of the prior motive with their ratios. Every value comes from the engine output; `add` drops what is off the chart."""
+    for g in engine.get("gaps") or []:
+        add("Elliott Wave", [(g["t0"], g["low"]), (g["t1"], g["high"])], shape="zone", style="Gap", label=g["tag"],
+            small=True)
+    sub = engine.get("sub_count")
+    if sub:
+        pts = [tuple(a) for a in sub["anchors"]]
+        add("Elliott Wave", pts, shape="line", style="Subwave", thin=True)
+        for t, p, lab in sub["labels"]:
+            add("Elliott Wave", [(t, p)], label=f"{lab} {_px(p)}", style="Subwave", small=True, boxed=True)
+        inv = sub["invalidation"]
+        add("Elliott Wave", [(pts[1][0], inv["price"]), (right, inv["price"])], shape="line", projected=True,
+            style="Sub invalidation", label=f'{inv["text"]} {_px(inv["price"])}', label_at="start", small=True)
+        w = sub.get("watch")
+        if w:
+            add("Elliott Wave", [(w["from_t"], w["low"]), (right, w["high"])], shape="zone", style="Watch",
+                label=f'WATCH (not an entry) {_px(w["low"])}-{_px(w["high"])}', small=True)
+    p = engine.get("primary") or {}
+    if p.get("anchors"):
+        t0 = p["anchors"][0][0]
+        for r in engine.get("retracements") or []:
+            add("Elliott Wave", [(t0, r["price"]), (right, r["price"])], shape="line", projected=True, thin=True,
+                style="Retracement", label=f'{r["ratio"]:g} {_px(r["price"])}', label_at="start", small=True)
 
 
 def last_correction(count: dict | None) -> tuple[int, dict] | None:
@@ -338,8 +417,14 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None 
             add("Fibonacci", [(alt_t, lv["price"]), (right, lv["price"])], shape="line", projected=True,
                 label=f'Alt conditional {lv["name"]} {lv["price"]:.2f}', style="Alternate Wave Count", label_at="start")
     for c in engine.get("clusters", [])[:3]:
+        # F2: the green cluster box lists its contributing measurements.
+        members = " | ".join(str(m) for m in (c.get("members") or [])[:4])
         add("Fibonacci", [(last_t, c["low"]), (right, c["high"])], shape="zone", projected=True,
-            label=f'Cluster x{c["count"]}', style="Fib cluster")
+            label=f'CLUSTER {_px(c["low"])}-{_px(c["high"])}: {members}' if members else f'Cluster x{c["count"]}',
+            style="Fib cluster")
+    off = off_chart_note(engine, lo, hi, max_levels)
+    if off:
+        out.append(off)
     for ch in engine.get("channels", []):
         # Prompt 8 CH-OUT: base lines solid, parallels dashed; the line's value at the last bar printed at its end.
         value = f' {ch["value_last"]:,.2f}' if ch.get("value_last") is not None else ""
@@ -363,3 +448,14 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None 
             add("Setups", [(last_t, s["invalidation_level"]), (right, s["invalidation_level"])], shape="line",
                 projected=True, label=f'{s["id"]} invalidation {s["invalidation_level"]:.2f}', style="Invalidation")
     return out
+
+
+def off_chart_note(engine: dict, lo: float, hi: float, max_levels: int = 6) -> dict | None:
+    """Prompt 4, F2: the primary's projections beyond the drawn price range, as ONE boxed note at the bottom edge,
+    labelled conditional (never drawn as lines off the chart)."""
+    far = [lv for lv in engine.get("levels", []) if not lv.get("alternate") and not lo <= lv["price"] <= hi][:max_levels]
+    if not far:
+        return None
+    text = " | ".join(f'{lv["name"]} {_px(lv["price"])}' for lv in far)
+    return {"layer": "Fibonacci", "shape": "note", "style": "Off-chart", "points": [],
+            "lines": [f"Next (off-chart, conditional): {text}"]}
