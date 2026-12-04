@@ -305,6 +305,9 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     out["sub_count"] = forming_sub_count(primary, lower, last)
     out["retracements"] = prior_retracements(lines["prior"], policy)
     out["gaps"] = drawable_gaps(primary, rows)
+    # Prompt 10/11 CP2 / NX (report only): the confusion pair with its deciding level, and the nearest book examples.
+    out["deciding"] = decide_view(primary, alternate, last, policy)
+    out["nearest_examples"] = nearest_view(primary, data, policy)
     if ranked is None and data.get("full_engine", True):
         out["full"] = _full(rows, data, cutoff)
         # Prompt 6 I1-I3 / J2: the live state of the full engine's verified primary (target zone, STALE projections,
@@ -312,6 +315,11 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
         out["live"] = out["full"].get("live")
         # Prompt 8 CH-OUT: the line table (line, anchors, value at the last bar, distance, events) in the report.
         out["full"]["marathi"] += "\n".join(bl.marathi_section(lines))
+        from ew_decide import marathi_lines as decide_lines
+        from golden_nearest import marathi_lines as nearest_lines
+        extra = decide_lines(out["deciding"]) + nearest_lines(out["nearest_examples"])
+        if extra:
+            out["full"]["marathi"] += "\n" + "\n".join(extra)
         if narrow is not None:
             from ew_full import wider_section
             from ew_readings import wider_view
@@ -322,6 +330,54 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
                                  "wide_primary": view["wide"]["primary"] and view["wide"]["primary"]["pattern"]}
             out["full"]["marathi"] += "\n" + "\n".join(wider_section(view))
     return out
+
+
+def decide_view(primary: dict | None, alternate: dict | None, last: float | None, policy: Policy) -> dict | None:
+    """CP2: the pair view (ew_decide.deciding) with the CP1 library's book prior when the library is available."""
+    from ew_decide import book_prior, deciding
+
+    prior = None
+    if primary and alternate:
+        prior = book_prior(primary.get("pattern"), alternate.get("pattern"), _cp_library())
+    return deciding(primary, alternate, last, policy, prior)
+
+
+_CP_LIBRARY: dict = {}
+
+
+def _cp_library() -> list[dict] | None:
+    """The CP1 confusion-pair library from the local trade-data checkout (never bundled), or None."""
+    import golden_cases as GC
+
+    base = GC.golden_dir()
+    path = base / "confusion_pairs.yaml" if base else None
+    if not path or not path.is_file():
+        return None
+    if str(path) not in _CP_LIBRARY:
+        try:
+            import yaml
+
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if isinstance(raw, dict):                         # every list of pair entries in the file
+                raw = [e for v in raw.values() if isinstance(v, list) for e in v if isinstance(e, dict)]
+            _CP_LIBRARY[str(path)] = raw
+        except Exception:                                    # unreadable library: no prior, nothing guessed
+            _CP_LIBRARY[str(path)] = None
+    return _CP_LIBRARY[str(path)]
+
+
+def nearest_view(primary: dict | None, data: dict, policy: Policy) -> list[dict]:
+    """NX: up to two golden cases with the primary's pattern and position (instrument class when known); empty
+    without the local golden folder or when the input sets `nearest_examples: false`."""
+    if not primary or data.get("nearest_examples") is False:
+        return []
+    import golden_cases as GC
+    from golden_nearest import nearest
+
+    if GC.golden_dir() is None:
+        return []
+    klass = GC.instrument_class(data.get("instrument")) if data.get("instrument") else policy.instrument_class
+    return nearest(primary.get("pattern"), primary.get("position"), klass, exclude=data.get("golden_exclude"))
 
 
 def run_group(instruments: dict, data: dict | None = None, cutoff: int | None = None) -> dict:

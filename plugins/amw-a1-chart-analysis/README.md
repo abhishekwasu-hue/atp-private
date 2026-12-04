@@ -43,6 +43,10 @@ broker execution is disabled and missing evidence means WAIT.
   orthodox measuring ends, the lesser second-wave depth guide, the triangle apex window, wave 4's extreme as a golden
   division point, the commodity wave-4 triangle and overlapping phases, "the following three is B". Details: `usage.md`
   ("Orders 5-8 final gap items"); defaults: Q67-Q72.
+- v0.21.0: prompt 10/11 stage S1, the book golden-case harness: book-chart extraction (OCR axis, semilog, masks),
+  per-case scoring, scoreboard / PNGs / Marathi report, Gorman replay, the confusion-pair deciding level in every
+  report (`deciding`), the regression gate (`scripts/golden_gate.py`) and the nearest book examples
+  (`nearest_examples`). Private data only from AMW_GOLDEN_DIR / AMW_TRADE_DATA; defaults: Q73-Q88.
 
 ## Claude Code (auto-update from this repository)
 
