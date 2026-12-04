@@ -158,6 +158,13 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
     zone = (engine.get("live") or {}).get("zone") or {}
     if zone.get("low") is not None:                                                      # prompt 6 L2: target zone
         lines.append(f"TARGET ZONE: {_px(zone['low'])}-{_px(zone['high'])} ({', '.join(zone.get('members', []))})")
+    live = engine.get("live") or {}
+    stale = [x["name"] for x in live.get("projections") or [] if x["state"] == "STALE"]
+    if stale:                                                                            # prompt 6 L2 / I2
+        nxt = live.get("next_projection")
+        lines.append(f"STALE targets: {', '.join(stale[:3])}" + (f" · next {nxt['name']} {_px(nxt['price'])}" if nxt else ""))
+    for pl in live.get("plans") or []:                                                   # prompt 6 J1 / J2
+        lines.append(f"PLAN {pl['degree']}: {pl['state']} ({pl['structure']})")
     status = status or {}
     pending = status.get("pending") or []
     lines.append(f"STATUS: {status.get('status', 'WAIT')}" + (f" - pending: {', '.join(pending[:4])}" if pending else ""))
@@ -344,12 +351,35 @@ def extra_items(engine: dict, add, right) -> None:
         if w:
             add("Elliott Wave", [(w["from_t"], w["low"]), (right, w["high"])], shape="zone", style="Watch",
                 label=f'WATCH (not an entry) {_px(w["low"])}-{_px(w["high"])}', small=True)
+    live_items(engine, add, right)
     p = engine.get("primary") or {}
     if p.get("anchors"):
         t0 = p["anchors"][0][0]
         for r in engine.get("retracements") or []:
             add("Elliott Wave", [(t0, r["price"]), (right, r["price"])], shape="line", projected=True, thin=True,
                 style="Retracement", label=f'{r["ratio"]:g} {_px(r["price"])}', label_at="start", small=True)
+
+
+def live_items(engine: dict, add, right) -> None:
+    """Prompt 6 L2 (engine["live"], ew_full.live_state): the target zone box labelled with its contributing
+    measurements, the projections already crossed drawn grey ("stale"), and - when the chart's own primary has no
+    sub-count - the forming leg's sub-count in the lower-degree style."""
+    live = engine.get("live") or {}
+    z = live.get("zone") or {}
+    if z.get("low") is not None and live.get("zone_from_t") is not None:
+        add("Fibonacci", [(live["zone_from_t"], z["low"]), (right, z["high"])], shape="zone", projected=True,
+            style="Fib cluster", label=f'TARGET ZONE {_px(z["low"])}-{_px(z["high"])}: ' + " | ".join(z.get("members", [])))
+    t0 = live.get("from_t")
+    for pr in [x for x in live.get("projections") or [] if x["state"] == "STALE"][:4]:
+        if t0 is not None:
+            add("Fibonacci", [(t0, pr["price"]), (right, pr["price"])], shape="line", projected=True, thin=True,
+                style="Stale", label=f'stale {pr["name"]} {_px(pr["price"])}', label_at="start", small=True)
+    sub = live.get("sub_count")
+    if sub and not engine.get("sub_count") and sub.get("rules") != "FAIL":
+        pts = [tuple(sub["start"])] + [(t, p) for t, p, _ in sub["labels"]]
+        add("Elliott Wave", pts, shape="line", style="Subwave", thin=True)
+        for t, p, lab in sub["labels"]:
+            add("Elliott Wave", [(t, p)], label=f"{lab} {_px(p)}", style="Subwave", small=True, boxed=True)
 
 
 def last_correction(count: dict | None) -> tuple[int, dict] | None:
@@ -394,9 +424,15 @@ def time_items(count: dict | None, seen) -> list[dict]:
 def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None = None) -> list[dict]:
     """Overlay items for one chart. Only candles and prices this chart shows are used (the caller fits them)."""
     times = sorted(t for t, _ in spec["time_axis"])
-    if not times or not engine or not engine.get("primary"):
+    if not times or not engine:
         return []
     lo, hi = spec["price_axis"][0][0], spec["price_axis"][-1][0]
+    if not engine.get("primary"):
+        # Prompt 6 L2: the full engine's live state (target zone, stale targets, forming sub-count) belongs to the
+        # verified readings primary; it is drawn with the status panel even when the chart's own primary is missing.
+        if not engine.get("live"):
+            return []
+        return wave_items(engine, seen_times=times, price_lo=lo, price_hi=hi, right=times[-1], status=status)
     right = times[-1]
     seen = set(times)
     out: list[dict] = wave_items(engine, seen_times=times, price_lo=lo, price_hi=hi, right=right, status=status)

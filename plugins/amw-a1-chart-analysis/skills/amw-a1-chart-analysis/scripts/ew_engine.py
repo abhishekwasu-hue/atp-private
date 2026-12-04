@@ -57,7 +57,16 @@ def count_levels(count: dict | None) -> list[dict]:
         elif n == 5:
             out = fib.wave5_levels(p, d, extended) + fib.dividers(p[0], p[3], p[4], d)
         else:
-            out = [lv for lv in fib.retracements(p, d) if lv["name"].startswith("impulse")]
+            # P2: after an extended fifth the reversal targets wave ii of the extension - when the fifth's own
+            # subwaves were read (ew_counts.lower_evidence), never assumed.
+            ext5 = None
+            if extended == 5:
+                from ew_counts import lower_evidence
+                sub5 = (lower_evidence(count).get("subwaves") or {}).get(5)
+                if sub5 and len(sub5) >= 3:
+                    ext5 = (float(sub5[1][1]), float(sub5[2][1]))
+            out = [lv for lv in fib.retracements(p, d, ext5_wave2=ext5)
+                   if lv["name"].startswith(("impulse", "wave 2 of extended 5"))]
     elif pattern == "zigzag" and n >= 3:
         out = fib.zigzag_levels(p[0], p[1], p[2], d)
     elif pattern == "flat" and n >= 2:
@@ -233,6 +242,9 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     out["gaps"] = drawable_gaps(primary, rows)
     if ranked is None and data.get("full_engine", True):
         out["full"] = _full(rows, data, cutoff)
+        # Prompt 6 I1-I3 / J2: the live state of the full engine's verified primary (target zone, STALE projections,
+        # the forming leg's sub-count, plans at two degrees). The chart draws the zone box and the stale projections.
+        out["live"] = out["full"].get("live")
     return out
 
 
@@ -250,7 +262,14 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
                 "rows": [{"form": r["form"], "parts": r["parts"], "result": r["result"], "weight": r.get("weight"),
                           "character": r["character"], "depth": r["depth"], "failed_ids": r.get("failed_ids", [])}
                          for r in rep["matrix"]["rows"]]},
-            "scenarios": rep["scenarios"], "verification": rep["verification"], "status": rep["status"],
+            "matrices": [{"context": m["context"], "position": m["position"], "position_label": m["position_label"],
+                          "forming": m["forming"], "span_prices": m["span_prices"], "levels": m["levels"],
+                          "top": [{"form": r["form"], "parts": r["parts"], "weight": r.get("weight"),
+                                   "character": r["character"]} for r in m["readings"][:3]],
+                          "rejected": sum(1 for r in m["rows"] if r["result"] == "FAIL")} for m in rep["matrices"]],
+            "scenarios": rep["scenarios"], "scenario_events": rep["scenario_events"], "live": rep["live"],
+            "relabel": rep["relabel"], "calibration": rep["calibration"], "not_nested": rd.get("not_nested", []),
+            "verification": rep["verification"], "status": rep["status"],
             "marathi": marathi_tables(rep)}
 
 

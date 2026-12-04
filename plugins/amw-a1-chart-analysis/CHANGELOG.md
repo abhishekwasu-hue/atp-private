@@ -1,5 +1,37 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.16.0: prompt 6 gap items (audit of order 5)
+
+- Main gap: `ew_full.analyze` now builds the live state of its verified primary and the engine sets `engine["live"]`
+  (I1-I3, J2): last price (last closed bar, or the screenshot's last-price label - off-screen keeps every plan WAIT),
+  `ew_live.correction_state` with its target zone for a wave 4 forming as a zigzag (prior lower-degree fourth wave read from
+  wave 3's own subwaves), the primary's projections ACTIVE / STALE and the next one, the forming motive leg's sub-count from
+  the lower degree (`ew_live.forming_leg`, sub-wave rules checked; a provisional newest extreme is never a formed (iv)) and
+  `ew_live.plans` at two degrees.
+- C-4: named Policy numbers `ranking_top`, `support_floor`, `nesting_factor`, `falsified_factor`, `nesting_reject`,
+  `matrix_contexts`, `matrix_max_spans`, `instrument_groups`, `compare_direction_scored`, `direction_disagree_factor`,
+  `emphasis_weights`, `calibration_store`.
+- N2: screenshot mode passes its pixel tolerance (in price) as `rule_tolerance`; the band also covers the triangle limits
+  (T-R2) and diagonal lengths (D-R3) once a tolerance is set. N4: book emphasis words per guide (`GUIDE_EMPHASIS`, weights
+  `emphasis_weights`, all 1.0 by default); the engine reads / records / reports the calibration store (replay-safe:
+  only resolutions known at the cutoff). N5: the origin is VERIFIED only as a confirmed window pivot of the largest
+  reading; `ew_readings.wider_view` / `relabel_log` log how the narrow view's labels read in the wider view (K-J).
+- P2: after an extended fifth, the retracement targets include wave ii of the extension (when its subwaves were read).
+  G1: at least three readings enforced. G2: every count a reading puts forward must nest in the next larger reading or it
+  is not accepted (`not_nested` listed). Q1: the leader is also challenged by every alternate's price levels.
+- H1 / H2 / H5: a matrix for every corrective span (2, 4, B, X, Y, Z) of the top pooled contexts and for the forming
+  correction; each row carries its confirmation, weight and why (FAIL rows: their rule IDs); a composed leg's book guides
+  are read and shown (`book_guides`, e.g. the W flat's B size).
+- R1 / R2: scenarios of the forming correction with the prior lower-degree fourth wave; `ew_live.scenario_events` voids a
+  scenario on a close beyond its void level, re-ranks and logs it. S1 / S2: `ew_full.analyze_group` compares each
+  `instrument_groups` group side by side; the direction score effect is a Policy switch.
+- K1 / K2: verification recomputes every leg ratio and checks the stored B / A, lists crossed projections as STALE, and
+  checks the notation across degrees; a failed check relabels to the next count that passes (logged), else UNVERIFIED.
+- L1: Marathi tables add all correction spans, scenario events, comparison, live state, plans, relabel and calibration.
+  L2: the chart draws the target zone box with its measurements, the stale targets grey and the forming sub-count; the
+  panel lists stale targets and the plans. Both are drawn even when the chart's own tracked primary is missing.
+- Tests: tests/test_ew_prompt6_gaps.py (synthetic, both directions; K-F / K-G key variants with AMW_TRADE_DATA).
+
 ## 0.15.1: answer keys read from the private trade-data checkout
 
 - Privacy (owner order AMW prompt 10+11): every answer-key value (book K1-K20, K-A, K-E, K-F, K-G, K-T1), the

@@ -7,7 +7,7 @@ Rules only discard (ew_rules); guides only rank. Each rule-passing count gets:
   * weight  - its share in % of the raw values of all rule-passing counts over the same span (same first and last
               anchor); a span with one count gives it 100 %;
   * why     - the guides that raised it (PASS) and lowered it (WARN) with their weights, and the at-limit rule IDs.
-Guide weights start from Policy.guide_weights (book emphasis). The calibration store records each resolved count
+Guide weights start from Policy.effective_guide_weights() (the owner's guide_weights, else the book's emphasis words). The calibration store records each resolved count
 (pattern, position, the guides it met, whether the market confirmed it) and, once Policy.min_calibration_cases are
 resolved for a pattern / position, reports the measured hit-rate; it re-weights guides only (a guide whose met cases
 confirm more often than the average weighs more, bounded), never a rule.
@@ -32,11 +32,16 @@ def _guide_statuses(count: dict) -> dict[str, str]:
     return out
 
 
+def _w(weights: dict, name: str) -> float:
+    """A guide's weight; a composed leg's guide ("leg2.b_band") weighs as the guide itself."""
+    return float(weights.get(name, weights.get(str(name).split(".")[-1], 1.0)))
+
+
 def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tuple[float, dict]:
-    weights = weights if weights is not None else policy.guide_weights
+    weights = weights if weights is not None else policy.effective_guide_weights()
     statuses = _guide_statuses(count)
-    total = sum(float(weights.get(n, 1.0)) for n in statuses)
-    balance = sum(float(weights.get(n, 1.0)) * (1 if s == PASS else -1) for n, s in statuses.items()) / total if total else 0.0
+    total = sum(_w(weights, n) for n in statuses)
+    balance = sum(_w(weights, n) * (1 if s == PASS else -1) for n, s in statuses.items()) / total if total else 0.0
     raw = FLOOR + (1 - FLOOR) * (1 + balance) / 2 if total else FLOOR
     at_limit = list(count.get("at_limit") or [])
     raw *= policy.at_limit_factor ** len(at_limit)
@@ -45,8 +50,8 @@ def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tupl
     overbalanced = bool((count.get("time") or {}).get("overbalanced"))
     if overbalanced:
         raw *= policy.overbalance_factor
-    why = {"raised": sorted((n, float(weights.get(n, 1.0))) for n, s in statuses.items() if s == PASS),
-           "lowered": sorted((n, float(weights.get(n, 1.0))) for n, s in statuses.items() if s == WARN),
+    why = {"raised": sorted((n, _w(weights, n)) for n, s in statuses.items() if s == PASS),
+           "lowered": sorted((n, _w(weights, n)) for n, s in statuses.items() if s == WARN),
            "at_limit": at_limit, "overbalanced": overbalanced}
     return raw, why
 
@@ -92,19 +97,36 @@ class Calibration:
         if self.path and self.path.exists():
             self.rows = [json.loads(x) for x in self.path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
-    def record(self, count: dict, confirmed: bool) -> dict:
+    def record(self, count: dict, confirmed: bool, *, resolved_t=None) -> dict | None:
+        """Append one resolved count. `resolved_t`: the closed bar at which the market resolved it; a count already in
+        the store (same pattern, position and anchors) is not recorded twice (a re-run over the same bars adds nothing)."""
+        key = [count.get("pattern"), count.get("position"),
+               [[a[0], round(float(a[1]), 6)] for a in count.get("anchors") or []]]
+        if count.get("anchors") and any(r.get("key") == key for r in self.rows):
+            return None
         row = {"pattern": count.get("pattern"), "position": count.get("position"), "confirmed": bool(confirmed),
                "guides_met": sorted(n for n, s in _guide_statuses(count).items() if s == PASS)}
+        if count.get("anchors"):
+            row["key"] = key
+        if resolved_t is not None:
+            row["resolved_t"] = resolved_t
         self.rows.append(row)
         if self.path:
             with self.path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(row) + "\n")
         return row
 
-    def report(self, policy: Policy) -> list[dict]:
+    def _known(self, upto) -> list[dict]:
+        """The rows resolved at or before the closed bar `upto` (all rows when None): a replay at an earlier cutoff
+        never reads a resolution recorded later (no look-ahead)."""
+        if upto is None:
+            return self.rows
+        return [r for r in self.rows if r.get("resolved_t") is None or r["resolved_t"] <= upto]
+
+    def report(self, policy: Policy, *, upto=None) -> list[dict]:
         """The measured hit-rate per pattern / position once at least Policy.min_calibration_cases are resolved."""
         cells: dict[tuple, list[bool]] = {}
-        for r in self.rows:
+        for r in self._known(upto):
             cells.setdefault((r["pattern"], r["position"]), []).append(r["confirmed"])
         out = []
         for (pattern, position), hits in sorted(cells.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
@@ -113,15 +135,16 @@ class Calibration:
             out.append(row)
         return out
 
-    def weights(self, policy: Policy) -> dict:
+    def weights(self, policy: Policy, *, upto=None) -> dict:
         """Guide weights re-weighted by the measured hit-rate of the counts that met each guide (rules untouched)."""
-        base = dict(policy.guide_weights)
-        if len(self.rows) < policy.min_calibration_cases:
+        base = policy.effective_guide_weights()
+        rows = self._known(upto)
+        if len(rows) < policy.min_calibration_cases:
             return base
-        overall = sum(r["confirmed"] for r in self.rows) / len(self.rows)
-        names = {n for r in self.rows for n in r["guides_met"]}
+        overall = sum(r["confirmed"] for r in rows) / len(rows)
+        names = {n for r in rows for n in r["guides_met"]}
         for name in names:
-            met = [r["confirmed"] for r in self.rows if name in r["guides_met"]]
+            met = [r["confirmed"] for r in rows if name in r["guides_met"]]
             if len(met) < policy.min_calibration_cases or overall <= 0:
                 continue
             factor = min(max((sum(met) / len(met)) / overall, CALIBRATION_BOUNDS[0]), CALIBRATION_BOUNDS[1])

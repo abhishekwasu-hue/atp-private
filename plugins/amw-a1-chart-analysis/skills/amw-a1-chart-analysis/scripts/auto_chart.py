@@ -115,10 +115,13 @@ def build_items(result, setup_result, tf, *, times, price_lo, price_hi, right_t,
     # Elliott (prompt 4, Part C): the engine's tracked counts, sub-waves, invalidation / confirmation, stale counts
     # and the status panel; book projections from the same anchors, labelled "conditional".
     engine = result.get("elliott") or {}
-    if engine.get("primary"):
+    if engine.get("primary") or engine.get("live"):
+        # Prompt 6 L2: the live state (target zone, stale targets, forming sub-count) and the panel are drawn even when
+        # the chart's own tracked primary is missing; the clusters and the off-chart note below need the primary.
         from ew_overlay import a1_status, off_chart_note, wave_items
         items += wave_items(engine,seen_times=list(times)+[right_t],price_lo=price_lo,price_hi=price_hi,right=right_t,
                             status=status or a1_status(setup_result or result))
+    if engine.get("primary"):
         # F2: the engine's Fibonacci clusters as green boxes listing their measurements, and the primary's projections
         # beyond the chart as one boxed "conditional" note at the bottom edge.
         last_t = engine["primary"]["anchors"][-1][0]
@@ -275,8 +278,13 @@ def run(config, destination):
         candles = candles[:-1]
     rows = _rows(candles,step)
     cutoff = rows[-1]["t"]
+    from ew_types import Policy as _P
+    # Prompt 6 N2 / I1: the engine reads the pixel tolerance in price as its rule tolerance band, and the header /
+    # last-price label as the last price (off-screen -> the live state says so and every plan stays WAIT).
+    shot = {"price_tolerance":_P().screenshot_price_tolerance_px*float(digitized.get("price_resolution") or 0),
+            "last_price":config.get("last_price_label"),"off_screen":integrity["status"]!="OK"}
     data = {"instrument":config.get("instrument","Chart"),"as_of":cutoff,"timeframes":[tf],
-            "ohlc":{tf:rows},"zone_policy":{tf:dict(ZONE_POLICY)}}
+            "ohlc":{tf:rows},"zone_policy":{tf:dict(ZONE_POLICY)},"ew_screenshot":shot}
     result = analyze(data)
     setup = discover(result,closed_bars(rows,cutoff),lookback=48,minimum_clearance=config.get("minimum_clearance"),
                      indicator_gate=config.get("indicator_gate",{}))

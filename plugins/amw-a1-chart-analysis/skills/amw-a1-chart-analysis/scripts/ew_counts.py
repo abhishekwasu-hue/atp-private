@@ -170,7 +170,8 @@ def finer_counts(middle: list, finer: list, policy: Policy, judge) -> list[dict]
                             continue
                         got["read_at"] = width
                         if tail:
-                            got["forming_tail"] = tail
+                            got["forming_tail"] = {**tail, "times": [raw["anchors"][3][0]] +
+                                                   [p.t for p in middle[len(middle) - tail_n:]]}
                             got["explained_t"] = middle[-1].t
                         out.append(got)
     return out
@@ -228,7 +229,7 @@ def wave4_forming(swings, policy: Policy, judge) -> list[dict]:
                 got = judge(raw, False)                       # waves 1-3 done, wave 4 forming: not complete
                 if got is None or got.get("status") == FAIL:
                     continue
-                got["forming_tail"] = tail
+                got["forming_tail"] = {**tail, "times": [a[3][0]] + [sw.t for sw in swings[end + 1:]]}
                 got["explained_t"] = swings[-1].t
                 out.append(got)
     return out

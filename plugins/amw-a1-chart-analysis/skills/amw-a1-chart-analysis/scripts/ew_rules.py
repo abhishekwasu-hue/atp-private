@@ -255,7 +255,17 @@ def _triangle(p, L, n, times, position, subdivisions, policy, check, guide, out,
     elif expanding and all(expanding):
         kind = "expanding"
     if n >= 4:
-        check("triangle_boundaries", kind is not None)
+        # Prompt 6 N2: how far each type's C / D / E limits are cleared, in price (> 0 inside); a miss within
+        # Policy.rule_tolerance is EQUAL-AT-LIMIT (kept, flagged) and reads as the nearer type.
+        c_margin = min([(p[1] + tol) - p[3]] + ([p[4] - (p[2] - tol)] if n >= 5 else []) +
+                       ([(p[3] + tol) - p[5]] if n >= 6 else []))
+        e_margin = min([p[3] - (p[1] + tol)] + ([(p[2] - tol) - p[4]] if n >= 5 else []) +
+                       ([p[5] - (p[3] + tol)] if n >= 6 else []))
+        # The limits already include equal_tolerance, so the band applies only once a rule_tolerance is set (Q43).
+        check("triangle_boundaries", kind is not None,
+              margin=max(c_margin, e_margin) if policy.rule_tolerance > 0 else None)
+        if kind is None and out["rules"].get("triangle_boundaries") == EQUAL_AT_LIMIT:
+            kind = "contracting" if c_margin >= e_margin else "expanding"
     running = n >= 3 and p[2] < 0                                         # B beyond the start of A
     if kind == "contracting" and running:
         kind = "running"
@@ -308,7 +318,10 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         # (and len(w5) < len(w3)); expanding needs len(w3) > len(w1). Neither possible -> FAIL.
         contracting_ok = L[2] < L[0] and (n < 5 or L[3] < L[1]) and (n < 6 or L[4] < L[2])
         expanding_ok = L[2] > L[0]
-        check("diagonal_lengths", contracting_ok or expanding_ok)
+        # Prompt 6 N2: the band applies to the length limits too (margin in price; within it EQUAL-AT-LIMIT).
+        c_margin = min([L[0] - L[2]] + ([L[1] - L[3]] if n >= 5 else []) + ([L[2] - L[4]] if n >= 6 else []))
+        check("diagonal_lengths", contracting_ok or expanding_ok,
+              margin=max(c_margin, L[2] - L[0]) if policy.rule_tolerance > 0 else None)          # (Q43)
     if n == 6:
         lengths = (L[0], L[2], L[4])
         if diagonal:

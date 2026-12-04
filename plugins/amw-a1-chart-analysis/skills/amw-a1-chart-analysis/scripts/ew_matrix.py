@@ -75,6 +75,18 @@ def judge_row(comp: Composer, i: int, parts: tuple, name: str, position: str, de
     for k, sub in enumerate(subs):                        # a composed leg's own guides are this reading's evidence too
         for g, v in ((sub or {}).get("guides") or {}).items():
             guides[f"leg{k + 1}.{g}"] = v
+        if sub and sub.get("anchors"):
+            # Prompt 6 H4 / K-F: the composed leg's book guides (M4, ew_guides.score: B size, C vs A, ...) on its own
+            # anchors, so e.g. a W flat's expanded-flat B guide is read and shown. Shown only, not weighted: weighting
+            # them moves prompt 7's KT1 reading (OPEN_QUESTIONS Q44).
+            from ew_guides import score as book_score
+            try:
+                book, _ = book_score({"pattern": sub["pattern"], "subtype": sub.get("subtype"), "anchors": sub["anchors"],
+                                      "direction": 1 if sub["anchors"][1][1] > sub["anchors"][0][1] else -1},
+                                     None, comp.policy)
+            except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
+                book = {}
+            sub["book_guides"] = book
     score, detail = score_guides(guides)
     return {**row, "status": status, "failed_ids": failed, "at_limit": judged.get("at_limit", []),
             "rules": judged["rules"], "guides": guides, "subtype": judged.get("subtype"),
@@ -109,6 +121,9 @@ def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, po
     for r in rows:
         r["result"] = "FAIL" if r["status"] == FAIL else EQUAL_AT_LIMIT if r.get("at_limit") else r["status"]
         r["depth"] = _depth(r, prior)
+        r["confirmation"] = row_confirmation(r["legs"])           # H5: per row
+        if r["result"] == "FAIL":
+            r["weight"], r["why_text"] = 0.0, "FAIL: " + ", ".join(r.get("failed_ids") or [])
     passing.sort(key=lambda r: (-r["weight"], -r.get("score", 0.0), sum(p > 1 for p in r["parts"]) * -1))
     return {"rows": rows, "passing": passing, "rejected": len(rows) - len(passing),
             "primary": passing[0] if passing else None, "alternate": passing[1] if len(passing) > 1 else None}
@@ -131,6 +146,18 @@ def _time_row(row: dict, prior, prior_idx, idx_of: dict, policy: Policy) -> None
     guides["time_form"] = T.form_guide(row["form"], ch)
     row["guides"] = guides
     row["score"], row["score_detail"] = score_guides(guides)
+
+
+def row_confirmation(legs: list[float]) -> dict | None:
+    """H5: one row's confirmation that the correction is complete: a close beyond its last counter-leg end (B, D or the
+    last X / Y end) and beyond its farthest counter-leg end - the same levels as the span's primary (_levels)."""
+    if len(legs) < 4:
+        return None
+    d = 1 if legs[1] > legs[0] else -1                    # the correction's direction
+    counter = [p for k, p in enumerate(legs) if k % 2 == 0 and 0 < k < len(legs) - 1]
+    far = min(counter) if d > 0 else max(counter)
+    return {"beyond": [x for x in dict.fromkeys([counter[-1], far])], "direction": -d,
+            "reason": "a close beyond the last counter-leg end confirms the correction is complete"}
 
 
 def _depth(row: dict, prior: tuple[float, float] | None) -> float | None:

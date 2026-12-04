@@ -58,10 +58,22 @@ class Pivot:
         return 1 if self.kind == HIGH else -1
 
 
-# Prompt 6 N4: guide weights (a guide not named weighs 1.0). The book does not quantify its emphasis, so every guide
-# starts equal (OPEN_QUESTIONS Q23); the calibration store (ew_likelihood) re-weights them from measured hit-rates, and
-# the owner may set them here. Calibration never touches a rule.
+# Prompt 6 N4: guide weights (a guide not named weighs 1.0). The calibration store (ew_likelihood) re-weights them from
+# measured hit-rates, and the owner may set them (Policy.guide_weights). Calibration never touches a rule.
 GUIDE_WEIGHTS: dict = {}
+# Prompt 6 N4 "book emphasis": the emphasis word the book notes attach to each guide (notes_VisualGuideEW_IMPLEMENTATION
+# guide tables: I-G4, Z-G1, Z-G4, ZZ-G1 / C-R3, F-G1, F-G2, D-R2). The book gives words, not numbers: the weight of each
+# word is Policy.emphasis_weights (OPEN_QUESTIONS Q42). A guide without an emphasis word weighs 1.0.
+GUIDE_EMPHASIS: dict = {
+    "c_beyond_a": "almost always",            # Z-G1
+    "wave_4_overlaps_wave_1": "almost always",  # D-R2 (a guide in the book's own words)
+    "slope_w2_vs_w1": "usually",              # I-G4
+    "X_usually_zigzag": "usually",            # ZZ-G1 / C-R3
+    "flat_b_min": "usually",                  # F-G1
+    "flat_B_at_least_flat_min": "usually",    # F-G1 (the M3 copy)
+    "slope_c_vs_a": "usually",                # F-G2
+    "channel_break": "often",                 # Z-G4
+}
 
 @dataclass
 class Policy:
@@ -130,6 +142,31 @@ class Policy:
     # cases per pattern / position before a measured hit-rate is reported or used to re-weight guides.
     guide_weights: dict = field(default_factory=lambda: dict(GUIDE_WEIGHTS))
     min_calibration_cases: int = 20
+    # N4: the weight of each book emphasis word (GUIDE_EMPHASIS); used while `guide_weights` is empty (an owner-supplied
+    # `guide_weights` replaces them). `calibration_store`: the JSON-lines file of resolved counts (None = no store); the
+    # engine reads its re-weighted guides and its hit-rate report, and records each count it sees resolved.
+    emphasis_weights: dict = field(default_factory=lambda: {"almost always": 1.0, "usually": 1.0, "often": 1.0})
+    calibration_store: str | None = None
+    # C-4 (prompt 6 gaps, OPEN_QUESTIONS Q42): the cross-check's named numbers. `ranking_top`: how many leaders must keep
+    # their order for "ranking unchanged" (Q2); pooled weight = mean share x (support_floor + (1 - support_floor) x
+    # support); `nesting_factor`: weight cut of a count not nested in the larger reading when `nesting_reject` is off;
+    # `falsified_factor`: weight cut per reading / alternate that falsifies the leader (Q1).
+    ranking_top: int = 3
+    support_floor: float = .5
+    nesting_factor: float = .5
+    falsified_factor: float = .5
+    # G2: a reading's count that does not fit as one leg of a rule-passing count of the next larger reading is not
+    # accepted (it leaves the pooled ranking); off = it stays with its weight x nesting_factor.
+    nesting_reject: bool = True
+    # H1 / H2: how many pooled counts (higher-degree contexts) and how many spans in all get a reading matrix.
+    matrix_contexts: int = 4
+    matrix_max_spans: int = 12
+    # S1 / S2: related instruments analysed in one run ({group: [instrument, ...]}); direction agreement is context
+    # only unless `compare_direction_scored` is on - then a count whose direction disagrees with the group's majority
+    # has its weight multiplied by `direction_disagree_factor`.
+    instrument_groups: dict = field(default_factory=dict)
+    compare_direction_scored: bool = False
+    direction_disagree_factor: float = .5
     # M3 / M4 tolerances (existing plugin values: equal_tolerance .02, flat_min .90)
     equal_tolerance: float = .02          # "about equal / about the same level", as a fraction of the reference leg
     flat_min: float = .90                 # flat B retracement guideline
@@ -174,12 +211,17 @@ class Policy:
             raise ValueError("Invalid composition / relabel policy")
         if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:
             raise ValueError("Invalid wave policy")
-        if len(self.reading_thresholds) < 1 or any(int(w) < 1 for w in self.reading_thresholds) \
-                or self.stable_passes < 2 or self.max_passes < self.stable_passes:
+        # G1: at least three pivot readings (small to large).
+        if len({int(w) for w in self.reading_thresholds}) < 3 or any(int(w) < 1 for w in self.reading_thresholds) \
+                or self.stable_passes < 2 or self.max_passes < self.stable_passes or self.ranking_top < 1:
             raise ValueError("Invalid readings policy")
         if self.rule_tolerance < 0 or not 0 < self.at_limit_factor <= 1 or self.min_calibration_cases < 1 \
-                or any(float(w) < 0 for w in self.guide_weights.values()):
+                or any(float(w) < 0 for w in self.guide_weights.values()) \
+                or any(float(w) < 0 for w in self.emphasis_weights.values()) or not 0 <= self.support_floor <= 1 \
+                or not 0 < self.nesting_factor <= 1 or not 0 < self.falsified_factor <= 1:
             raise ValueError("Invalid likelihood policy")
+        if self.matrix_contexts < 1 or self.matrix_max_spans < 1 or not 0 < self.direction_disagree_factor <= 1:
+            raise ValueError("Invalid matrix / comparison policy")
         lo, hi = self.price_label_height_px
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
                 or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
@@ -199,10 +241,21 @@ class Policy:
                 values.setdefault(key, policy[key])
         if "rsi_period" in data:
             values.setdefault("rsi_period", data["rsi_period"])
+        # Prompt 6 N2: in screenshot mode the rule tolerance band is the pixel tolerance converted to price
+        # (`ew_screenshot.price_tolerance`, set by auto_chart), unless the input sets its own `rule_tolerance`.
+        shot = data.get("ew_screenshot") or {}
+        if shot.get("price_tolerance") is not None:
+            values.setdefault("rule_tolerance", float(shot["price_tolerance"]))
         return cls(**values)
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    def effective_guide_weights(self) -> dict:
+        """N4: the owner's `guide_weights` when set, else the book-emphasis weights (GUIDE_EMPHASIS x emphasis_weights)."""
+        if self.guide_weights:
+            return dict(self.guide_weights)
+        return {name: float(self.emphasis_weights.get(word, 1.0)) for name, word in GUIDE_EMPHASIS.items()}
 
 
 # ---- geometry (prices directionalized by d = +1 up / -1 down) -------------------------------------------
