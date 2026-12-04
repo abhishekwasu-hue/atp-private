@@ -260,7 +260,7 @@ def triangle_thrust(points: Sequence[tuple[int, float]], d_next: int, kind: str 
 
 
 def zone_midpoint(a: float, b: float) -> float:
-    """Midpoint of a two-level target zone (book K2: 17.53-17.78 -> 17.66)."""
+    """Midpoint of a two-level target zone (book K2: see the private key file K2)."""
     return (a + b) / 2.0
 
 

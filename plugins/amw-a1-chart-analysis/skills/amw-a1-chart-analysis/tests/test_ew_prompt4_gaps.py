@@ -1,6 +1,6 @@
 """Prompt 4 gap items (audit of order 4): A1.4, A1.5, A3.6, B4-B7, C1, C3/F4, E3, E4, E5, F1-F3, F5.
-Synthetic bars with made-up numbers, or the K-A pivot fixture already in this repo; private data only through
-AMW_TRADE_DATA / AMW_KE_CSV (skipped when unset). Bar numbers only, no clock logic."""
+Synthetic bars with made-up numbers (the expanded-flat shape of tests/fixtures/ka_bars.py, neutral pivots); private
+data only through AMW_TRADE_DATA / AMW_KE_CSV (skipped when unset). Bar numbers only, no clock logic."""
 from pathlib import Path
 from types import SimpleNamespace
 import os
@@ -157,7 +157,7 @@ class B6Coverage(unittest.TestCase):
 
 
 def _ka_screenshot(tmp: Path, *, label_price=None):
-    """The K-A bars drawn as a screenshot; optionally a filled last-price label box in the axis strip."""
+    """The expanded-flat test bars drawn as a screenshot; optionally a filled last-price label box in the axis strip."""
     from PIL import Image, ImageDraw
     from ohlc_pipeline import candle_chart
     from overlay import price_mapping
@@ -198,7 +198,7 @@ class B7Integrity(unittest.TestCase):
     def test_label_off_the_last_candle_keeps_every_plan_wait(self):
         from auto_chart import run
         with tempfile.TemporaryDirectory() as tmp:
-            cfg, rows, _ = _ka_screenshot(Path(tmp), label_price=26050)        # far above the last candle
+            cfg, rows, _ = _ka_screenshot(Path(tmp), label_price=1420)        # far above the last candle
             report = run(cfg, Path(tmp) / "out")
             mr = (Path(tmp) / "out" / "Chart_MR.md").read_text(encoding="utf-8")
         self.assertEqual(report["integrity"]["status"], "LATEST_BARS_OFF_SCREEN")
@@ -363,25 +363,25 @@ class F1F3Output(unittest.TestCase):
     def test_f2_layers_from_engine_output(self):
         from ew_overlay import off_chart_note
         rows, e = _ka_engine()
-        e2 = dict(e, sub_count={"pattern": "impulse", "anchors": [(30, 26050.0), (32, 25900.0), (33, 26000.0),
-                                                                    (36, 25600.0)],
-                                "labels": [(32, 25900.0, "(i)"), (33, 26000.0, "(ii)"), (36, 25600.0, "(iii)")],
-                                "invalidation": {"price": 25900.0, "text": "(iv) must stay below (i) end"},
-                                "watch": {"low": 25690.0, "high": 25750.0, "from_t": 36, "label": "x"}},
-                  retracements=[{"ratio": .382, "price": 25750.0}])
+        e2 = dict(e, sub_count={"pattern": "impulse", "anchors": [(30, 1420.0), (32, 1300.0), (33, 1380.0),
+                                                                    (36, 1050.0)],
+                                "labels": [(32, 1300.0, "(i)"), (33, 1380.0, "(ii)"), (36, 1050.0, "(iii)")],
+                                "invalidation": {"price": 1300.0, "text": "(iv) must stay below (i) end"},
+                                "watch": {"low": 1120.0, "high": 1170.0, "from_t": 36, "label": "x"}},
+                  retracements=[{"ratio": .382, "price": 1170.0}])
         sub_t = [r["t"] for r in rows]
-        e2["sub_count"]["anchors"] = [(sub_t[k], p) for k, p in ((30, 26050.0), (32, 25900.0), (33, 26000.0), (36, 25600.0))]
-        e2["sub_count"]["labels"] = [(sub_t[k], p, lab) for k, p, lab in ((32, 25900.0, "(i)"), (33, 26000.0, "(ii)"),
-                                                                        (36, 25600.0, "(iii)"))]
+        e2["sub_count"]["anchors"] = [(sub_t[k], p) for k, p in ((30, 1420.0), (32, 1300.0), (33, 1380.0), (36, 1050.0))]
+        e2["sub_count"]["labels"] = [(sub_t[k], p, lab) for k, p, lab in ((32, 1300.0, "(i)"), (33, 1380.0, "(ii)"),
+                                                                        (36, 1050.0, "(iii)"))]
         e2["sub_count"]["watch"]["from_t"] = sub_t[36]
         items = _wave_items(e2, rows)
         by = lambda st: [i for i in items if i.get("style") == st]           # noqa: E731
         self.assertTrue(any(i["label"].startswith("gap: breakaway") and i["shape"] == "zone" for i in by("Gap")))
-        self.assertTrue(any(i.get("label") == "(iv) must stay below (i) end 25,900" and i["projected"]
+        self.assertTrue(any(i.get("label") == "(iv) must stay below (i) end 1,300" and i["projected"]
                             for i in by("Sub invalidation")))
-        self.assertTrue(any(i.get("label") == "WATCH (not an entry) 25,690-25,750" for i in by("Watch")))
-        self.assertTrue(any(i.get("label") == "(iii) 25,600" for i in by("Subwave")))
-        self.assertTrue(any(i.get("label") == "0.382 25,750" and i["projected"] for i in by("Retracement")))
+        self.assertTrue(any(i.get("label") == "WATCH (not an entry) 1,120-1,170" for i in by("Watch")))
+        self.assertTrue(any(i.get("label") == "(iii) 1,050" for i in by("Subwave")))
+        self.assertTrue(any(i.get("label") == "0.382 1,170" and i["projected"] for i in by("Retracement")))
         from ew_overlay import _px
         lo = min(r["low"] for r in rows)
         far = [lv for lv in e["levels"] if not lv.get("alternate") and lv["price"] < lo]
@@ -396,11 +396,11 @@ class F1F3Output(unittest.TestCase):
     def test_cluster_box_lists_its_measurements(self):
         from ew_overlay import items as chart_items
         rows, e = _ka_engine()
-        c = {"low": 25400.0, "high": 25440.0, "count": 3, "members": ["C = A", ".618 retrace", "(v) = (i)"]}
-        lo, hi = 24800, 26300
+        c = {"low": 1010.0, "high": 1050.0, "count": 3, "members": ["C = A", ".618 retrace", "(v) = (i)"]}
+        lo, hi = 500, 1600
         spec = {"time_axis": [(r["t"], i) for i, r in enumerate(rows)], "price_axis": [(lo, 0), (hi, 1)]}
         got = [i for i in chart_items(dict(e, clusters=[c]), spec) if i.get("style") == "Fib cluster"]
-        self.assertEqual(got[0]["label"], "CLUSTER 25,400-25,440: C = A | .618 retrace | (v) = (i)")
+        self.assertEqual(got[0]["label"], "CLUSTER 1,010-1,050: C = A | .618 retrace | (v) = (i)")
         from overlay import COLORS
         self.assertEqual(COLORS["Fib cluster"], "#15803d")                    # green box
 

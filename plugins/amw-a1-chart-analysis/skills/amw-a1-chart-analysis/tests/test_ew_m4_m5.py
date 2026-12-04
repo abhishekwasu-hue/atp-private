@@ -1,10 +1,9 @@
 """M4 guideline scorer and M5 Fibonacci / channel engine (Visual Guide to Elliott Wave Trading = VG).
 
-Answer keys are from notes_VisualGuideEW_IMPLEMENTATION.md section 13. The spec prints only outputs for most keys;
-where it does, the INPUTS used here are derived from the book's own numbers as given in the build order
-(K1 width 3.03 / E 20.81; K2 P4 20.81 / w1 5.31; K6 P4 284.91 / net 176.86; K7 anchor 284.88 / P0 145.30;
-K8 P2 797.1 / w1 23.3; K17 X 992.45 / W 65.05; K14 (iii) 70.80 / (v) 70.78). K4, K5, K16, K18, K20: the inputs are
-not in the spec, so those tests check the formula identity only.
+The book answer keys (K1-K20, notes_VisualGuideEW_IMPLEMENTATION.md section 13) are private: their inputs and expected
+values live in trade-data fixtures/amw_keys and are read through AMW_TRADE_DATA (tests/private_keys.py); without it the
+key tests skip. FormulaIdentities runs the same formulas on made-up numbers so CI covers every rule. K4, K5, K16, K18:
+the inputs are not in the spec, so those tests check the formula identity only (made-up numbers).
 """
 from pathlib import Path
 import sys
@@ -16,6 +15,11 @@ import ew_channels as ch
 import ew_fib as fib
 import ew_guides as gd
 from ew_types import INSUFFICIENT, PASS, WARN, Policy, new_count, project
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from private_keys import REASON, load  # noqa: E402
+
+KEY = {k: load(k) for k in ("K1", "K2", "K3", "K6", "K7", "K8", "K14", "K17", "K20")}
 
 
 def bars_through(points):
@@ -82,75 +86,164 @@ class Probe(unittest.TestCase):
                 self.assertNotIn("len(w3)", x["formula"])
 
 
+def _skip(*names):
+    return unittest.skipUnless(all(KEY[n] for n in names), REASON)
+
+
+def _in(name):
+    return KEY[name]["inputs"]
+
+
+def _out(name):
+    return KEY[name]["expected"]
+
+
+def _w5_ext3(p, d):
+    """Wave-5 levels from P4 when wave 3 is extended (w5 = 1.0 / .618 x len(w1)), by ratio."""
+    return {x["ratio"]: x["price"] for x in fib.wave5_levels(p, d, extended=3) if x.get("condition")}
+
+
 class AnswerKeys(unittest.TestCase):
+    """The book's answer keys, values from the private key files."""
+
+    @_skip("K1")
     def test_k1_triangle_thrust(self):
-        """K1: width 3.03, E 20.81, down -> 17.78 (formula and geometry at the start of A)."""
-        self.assertEqual(round(fib.thrust_from_width(20.81, 3.03, -1), 2), 17.78)
-        pts = [(0, 18.0), (2, 21.5), (4, 19.12), (6, 21.0), (8, 19.52), (10, 20.81)]
+        i, x = _in("K1"), _out("K1")
+        self.assertEqual(round(fib.thrust_from_width(i["e"], i["width"], i["direction"]), 2), x["thrust"])
+        pts = [tuple(p) for p in i["triangle_points"]]
+        t = fib.triangle_thrust(pts, i["direction"])
+        self.assertAlmostEqual(t["width"], i["width"], places=9)
+        self.assertEqual(round(t["price"], 2), x["thrust"])
+        self.assertEqual(t["measured_at"], "start of A")
+        self.assertEqual(fib.triangle_thrust(pts, i["direction"], "expanding")["measured_at"], "end of E")
+
+    def _k2(self, p4):
+        i = _in("K2")
+        return _w5_ext3([i["p0"], i["p0"] + i["direction"] * i["w1"], i["p2"], i["p3"], p4], i["direction"])
+
+    @_skip("K2")
+    def test_k2_wave5_of_wave1(self):
+        x = _out("K2")
+        lv = self._k2(_in("K2")["p4"])
+        self.assertEqual(round(lv[1.0], 2), x["w5_eq_w1"])
+        self.assertEqual(round(lv[.618], 2), x["w5_618"])
+        self.assertAlmostEqual(fib.zone_midpoint(*x["zone"]), x["zone_mid"], delta=.0051)
+
+    @_skip("K1", "K2", "K3")
+    def test_k3_retarget_when_e_moves(self):
+        i, x, width, d = _in("K3"), _out("K3"), _in("K1")["width"], _in("K1")["direction"]
+
+        def mid(e):
+            return fib.zone_midpoint(self._k2(e)[.618], fib.thrust_from_width(e, width, d))
+        self.assertAlmostEqual(mid(i["e_to"]) - mid(i["e_from"]), x["shift"], places=9)
+        lo, hi = _out("K2")["zone"]
+        self.assertAlmostEqual(fib.zone_midpoint(lo + x["shift"], hi + x["shift"]), x["target_to"], delta=.0051)
+        self.assertAlmostEqual(mid(i["e_to"]), x["target_to"], delta=.006)
+
+    @_skip("K6")
+    def test_k6_wave5_of_net13(self):
+        i, x = _in("K6"), _out("K6")
+        lv = {v["ratio"]: v["price"] for v in fib.wave5_levels(i["prices"], i["direction"], extended=None) if "condition" not in v}
+        self.assertEqual(round(lv[.382], 2), x["0.382"])
+        self.assertEqual(round(lv[.618], 2), x["0.618"])
+
+    @_skip("K7")
+    def test_k7_dividers(self):
+        i, x = _in("K7"), _out("K7")
+        lv = {v["name"]: v["price"] for v in fib.dividers(i["p0"], i["p3"], i["p4"], i["direction"])}
+        self.assertAlmostEqual(lv["P4 at 0.618 of 0->5"], x["golden"], delta=.005)
+        self.assertAlmostEqual(lv["P4 at 0.5 of 0->5"], x["half"], delta=x["half_delta"] + 1e-9)
+        self.assertEqual(len(fib.dividers(i["p0"], i["p3"], i["p4"], i["direction"])), 6)
+        bear = {v["name"]: v["price"] for v in fib.dividers(-i["p0"], -i["p3"], -i["p4"], -i["direction"])}
+        self.assertAlmostEqual(bear["P4 at 0.618 of 0->5"], -lv["P4 at 0.618 of 0->5"], places=9)
+
+    @_skip("K8")
+    def test_k8_wave3(self):
+        i, x = _in("K8"), _out("K8")
+        lv = {v["ratio"]: v["price"] for v in fib.wave3_levels(i["prices"], i["direction"])}
+        self.assertEqual(round(lv[1.618], 1), x["1.618"])
+        self.assertEqual(round(lv[2.618], 1), x["2.618"])
+
+    @_skip("K17")
+    def test_k17_double_zigzag(self):
+        i, x = _in("K17"), _out("K17")
+        w1 = i["w0"] + i["direction"] * i["w_len"]
+        lv = {v["name"]: v["price"] for v in fib.double_zigzag_levels(i["w0"], w1, i["x"], i["direction"])}
+        self.assertAlmostEqual(lv["Y = 1.0 x W"], x["y_eq_w"], delta=x["delta"])
+        self.assertAlmostEqual(lv["Y = 1.618 x W"], x["y_1618"], delta=x["delta"])
+
+    @_skip("K14")
+    def test_k14_truncation(self):
+        i = _in("K14")
+        self.assertIs(gd.is_truncated(i["w3_end"], i["w5_end"], 1), _out("K14")["truncated"])
+        self.assertIs(gd.is_truncated(-i["w3_end"], -i["w5_end"], -1), _out("K14")["truncated"])
+        self.assertFalse(gd.is_truncated(i["w3_end"], i["control_w5_end"], 1))
+
+    @_skip("K20")
+    def test_k20_equality_formula(self):
+        i = _in("K20")
+        lv = [v for v in fib.wave5_levels(i["prices"], i["direction"], i["extended"]) if v["name"] == "w5 = 1.0 x w1"][0]
+        self.assertAlmostEqual(lv["price"], _out("K20")["w5_eq_w1"], places=9)
+
+
+class FormulaIdentities(unittest.TestCase):
+    """The answer-key formulas on made-up numbers (CI coverage without the private keys)."""
+
+    def test_triangle_thrust(self):
+        """E 56, width 4, down -> 52. Geometry: A-C line through (2, 60) and (6, 58) is 61 at the start of A (x 0),
+        B-D line through (4, 44) and (8, 46) is 42 there: width 19, thrust 56 - 19 = 37."""
+        self.assertEqual(fib.thrust_from_width(56.0, 4.0, -1), 52.0)
+        pts = [(0, 40.0), (2, 60.0), (4, 44.0), (6, 58.0), (8, 46.0), (10, 56.0)]
         t = fib.triangle_thrust(pts, -1)
-        self.assertAlmostEqual(t["width"], 3.03, places=9)
-        self.assertEqual(round(t["price"], 2), 17.78)
+        self.assertAlmostEqual(t["width"], 19.0, places=9)
+        self.assertAlmostEqual(t["price"], 37.0, places=9)
         self.assertEqual(t["measured_at"], "start of A")
         self.assertEqual(fib.triangle_thrust(pts, -1, "expanding")["measured_at"], "end of E")
 
-    def _k2(self, p4):
-        p = [30.0, 30.0 - 5.31, 27.0, 18.0, p4]
-        return {x["ratio"]: x["price"] for x in fib.wave5_levels(p, -1, extended=3) if x.get("condition")}
+    def test_wave5_of_wave1_and_retarget(self):
+        """Down impulse, wave 3 extended, len(w1) 5, P4 40: w5 = w1 -> 35, .618 w1 -> 36.91. Zone (.618 level, thrust
+        E - 4) is linear in E: E 40 -> 39.5 moves its midpoint by -0.5."""
+        lv = _w5_ext3([50.0, 45.0, 48.0, 30.0, 40.0], -1)
+        self.assertAlmostEqual(lv[1.0], 35.0, places=9)
+        self.assertAlmostEqual(lv[.618], 40.0 - .618 * 5.0, places=9)
 
-    def test_k2_wave5_of_wave1(self):
-        """K2: P4 20.81, w1 5.31, down, wave 3 extended -> 15.50 / 17.53; zone 17.53-17.78 midpoint 17.66."""
-        lv = self._k2(20.81)
-        self.assertEqual(round(lv[1.0], 2), 15.50)
-        self.assertEqual(round(lv[.618], 2), 17.53)
-        self.assertAlmostEqual(fib.zone_midpoint(17.53, 17.78), 17.66, delta=.0051)
-
-    def test_k3_retarget_when_e_moves(self):
-        """K3: E 20.81 -> 20.30 (-0.51): both zone levels are linear in E, so the 17.66 target moves to 17.15."""
         def mid(e):
-            return fib.zone_midpoint(self._k2(e)[.618], fib.thrust_from_width(e, 3.03, -1))
-        self.assertAlmostEqual(mid(20.30) - mid(20.81), -0.51, places=9)
-        self.assertAlmostEqual(fib.zone_midpoint(17.53 - .51, 17.78 - .51), 17.15, delta=.0051)
-        self.assertAlmostEqual(mid(20.30), 17.15, delta=.006)
+            return fib.zone_midpoint(_w5_ext3([50.0, 45.0, 48.0, 30.0, e], -1)[.618], fib.thrust_from_width(e, 4.0, -1))
+        self.assertAlmostEqual(mid(39.5) - mid(40.0), -0.5, places=9)
+        self.assertEqual(fib.zone_midpoint(36.0, 37.0), 36.5)
 
-    def test_k6_wave5_of_net13(self):
-        """K6: P4 284.91, net(1..3) 176.86, up -> 352.47 / 394.21."""
-        p = [145.30, 200.0, 170.0, 145.30 + 176.86, 284.91]
-        lv = {x["ratio"]: x["price"] for x in fib.wave5_levels(p, 1, extended=None) if "condition" not in x}
-        self.assertEqual(round(lv[.382], 2), 352.47)
-        self.assertEqual(round(lv[.618], 2), 394.21)
+    def test_wave5_of_net13(self):
+        """Up impulse 100-130-120-180, P4 160: net(0..3) 80 -> 160 + .382 x 80 / .618 x 80."""
+        lv = {v["ratio"]: v["price"] for v in fib.wave5_levels([100.0, 130.0, 120.0, 180.0, 160.0], 1, extended=None)
+              if "condition" not in v}
+        self.assertAlmostEqual(lv[.382], 160.0 + .382 * 80.0, places=9)
+        self.assertAlmostEqual(lv[.618], 160.0 + .618 * 80.0, places=9)
 
-    def test_k7_dividers(self):
-        """K7: wave-4 anchor 284.88, P0 145.30, up -> golden 371.16 / half 424.48 (formula gives 424.46; 0.02)."""
-        lv = {x["name"]: x["price"] for x in fib.dividers(145.30, 322.16, 284.88, 1)}
-        self.assertAlmostEqual(lv["P4 at 0.618 of 0->5"], 371.16, delta=.005)
-        self.assertAlmostEqual(lv["P4 at 0.5 of 0->5"], 424.48, delta=.02 + 1e-9)
-        self.assertEqual(len(fib.dividers(145.30, 322.16, 284.88, 1)), 6)
-        bear = {x["name"]: x["price"] for x in fib.dividers(-145.30, -322.16, -284.88, -1)}
+    def test_dividers(self):
+        """P0 100, P4 160 -> P5 = 100 + 60 / r: golden 197.09, half 220; six levels; mirrored for a bear."""
+        lv = {v["name"]: v["price"] for v in fib.dividers(100.0, 180.0, 160.0, 1)}
+        self.assertAlmostEqual(lv["P4 at 0.618 of 0->5"], 100.0 + 60.0 / .618, places=9)
+        self.assertAlmostEqual(lv["P4 at 0.5 of 0->5"], 220.0, places=9)
+        self.assertEqual(len(lv), 6)
+        bear = {v["name"]: v["price"] for v in fib.dividers(-100.0, -180.0, -160.0, -1)}
         self.assertAlmostEqual(bear["P4 at 0.618 of 0->5"], -lv["P4 at 0.618 of 0->5"], places=9)
 
-    def test_k8_wave3(self):
-        """K8: P2 797.1, w1 23.3, up -> 834.8 / 858.1."""
-        lv = {x["ratio"]: x["price"] for x in fib.wave3_levels([780.0, 803.3, 797.1], 1)}
-        self.assertEqual(round(lv[1.618], 1), 834.8)
-        self.assertEqual(round(lv[2.618], 1), 858.1)
+    def test_wave3_and_double_zigzag(self):
+        """Wave 3 from P2 105 with len(w1) 10: 121.18 / 131.18. Double zigzag W 200 -> 180, X 190, down: Y = W 170,
+        Y = 1.618 W 157.64."""
+        lv = {v["ratio"]: v["price"] for v in fib.wave3_levels([100.0, 110.0, 105.0], 1)}
+        self.assertAlmostEqual(lv[1.618], 121.18, places=9)
+        self.assertAlmostEqual(lv[2.618], 131.18, places=9)
+        dz = {v["name"]: v["price"] for v in fib.double_zigzag_levels(200.0, 180.0, 190.0, -1)}
+        self.assertAlmostEqual(dz["Y = 1.0 x W"], 170.0, places=9)
+        self.assertAlmostEqual(dz["Y = 1.618 x W"], 157.64, places=9)
 
-    def test_k17_double_zigzag(self):
-        """K17: X 992.45, W 65.05, down -> Y = W 927.4, Y = 1.618 W 887.2."""
-        lv = {x["name"]: x["price"] for x in fib.double_zigzag_levels(1040.0, 1040.0 - 65.05, 992.45, -1)}
-        self.assertAlmostEqual(lv["Y = 1.0 x W"], 927.4, delta=.05)
-        self.assertAlmostEqual(lv["Y = 1.618 x W"], 887.2, delta=.05)
-
-    def test_k14_truncation(self):
-        """K14: (iii) 70.80, (v) 70.78, up -> truncated; mirrored bear the same."""
-        self.assertTrue(gd.is_truncated(70.80, 70.78, 1))
-        self.assertTrue(gd.is_truncated(-70.80, -70.78, -1))
-        self.assertFalse(gd.is_truncated(70.80, 70.85, 1))
-
-    def test_k20_equality_formula(self):
-        """K20 (inputs not in the spec): wave 5 = wave 1 from P4 is P4 + d*len(w1)."""
-        p = [40.0, 35.0, 38.0, 30.0, 34.55]
-        lv = [x for x in fib.wave5_levels(p, -1, 3) if x["name"] == "w5 = 1.0 x w1"][0]
-        self.assertAlmostEqual(lv["price"], 34.55 - 5.0, places=9)
+    def test_truncation_and_wave5_equality(self):
+        self.assertTrue(gd.is_truncated(50.0, 49.9, 1))
+        self.assertTrue(gd.is_truncated(-50.0, -49.9, -1))
+        self.assertFalse(gd.is_truncated(50.0, 50.5, 1))
+        lv = [v for v in fib.wave5_levels([40.0, 35.0, 38.0, 30.0, 34.0], -1, 3) if v["name"] == "w5 = 1.0 x w1"][0]
+        self.assertAlmostEqual(lv["price"], 34.0 - 5.0, places=9)
 
     def test_k4_k5_k16_k18_identities(self):
         """K4/K5/K16/K18: formula identities only (inputs not in the spec)."""
@@ -217,8 +310,8 @@ class FibEngine(unittest.TestCase):
         self.assertFalse(fib.in_zone(15.0, z))
 
     def test_clusters_independent_anchors(self):
-        p = [145.30, 200.0, 170.0, 322.16, 284.91]
-        levels = fib.wave5_levels(p, 1) + fib.dividers(145.30, 322.16, 284.91, 1)
+        p = [100.0, 130.0, 120.0, 220.0, 195.0]                       # made up: P4 at .5 -> 290, P3 at .618 -> 294.17
+        levels = fib.wave5_levels(p, 1) + fib.dividers(100.0, 220.0, 195.0, 1)
         self.assertEqual(fib.clusters(levels, None), [])
         found = fib.clusters(levels, 10.0)
         top = found[0]
@@ -444,12 +537,12 @@ class Guides(unittest.TestCase):
         tri = [(0, 0.0), (3, 10.0), (6, 4.0), (9, 9.0), (12, 9.0 - .618 * 6)]
         for c, bars in both("contracting_triangle", tri):
             self.assertEqual(gd.score(c, bars, self.TOL)[0]["fibonacci_fit"]["status"], PASS)
-        dz = [(0, 1040.0), (5, 974.95), (8, 992.45), (14, 927.4)]
+        dz = [(0, 200.0), (5, 180.0), (8, 190.0), (14, 170.0)]                  # made up: Y = W (20) from X 190
         for c, bars in both("double_zigzag", dz):
             self.assertEqual(gd.score(c, bars, self.TOL)[0]["fibonacci_fit"]["status"], PASS)
         for c, bars in both("double_zigzag", dz):
             m = c["direction"]
-            g, _ = gd.score(c, bars, self.TOL, {"prev_wave4": (m * -930.0, m * -925.0)})
+            g, _ = gd.score(c, bars, self.TOL, {"prev_wave4": (m * -172.0, m * -168.0)})
             self.assertEqual(g["depth_of_correction"]["status"], PASS)
 
 

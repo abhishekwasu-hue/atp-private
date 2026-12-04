@@ -6,14 +6,17 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fixtures"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ka_bars import bars as ka_bars
+from ka_bars import NEUTRAL_PIVOTS, bars as ka_bars
+from private_keys import REASON, load
 import ew_engine
 from ew_compose import CORR, Composer
 from ew_rules import evaluate
 from ew_track import ACTIVE, COMPLETED, INVALIDATED, STALE, post_anchor_state, track
 from ew_types import FAIL, HIGH, LOW, Pivot, Policy
 
+KA_KEY, KE_KEY = load("K-A"), load("K-E")
 PRICES = lambda c: [round(a[1], 2) for a in c["anchors"]]          # noqa: E731
 
 
@@ -31,53 +34,64 @@ def mirror(prices, sign):
     return list(prices) if sign == 1 else [300.0 - p for p in prices]
 
 
-class KA(unittest.TestCase):
-    """K-A: 25995, 25335, 25978, 25563, 26081, then a decline that gaps down to 25532."""
+def _shape_expected(piv):
+    """Expected values of the expanded-flat shape, by formula from its pivots (start, A, B-a, B-b, B-c, C)."""
+    _, a0, a1, ba, bb, bc, c = piv
+    la = abs(a0 - a1)
+    return {"primary_anchors": [a0, a1, bc, c], "b_zigzag_anchors": [a1, ba, bb, bc], "invalidation": bc,
+            "confirmation": a1, "levels": {"C = A": round(bc - la), "C = 1.618 x A": round(bc - 1.618 * la),
+                                           "C = 0.618 x A beyond A end": round(a1 - .618 * la)},
+            "stale_window": [a0, a1, ba, bb], "stale_level": ba, "rejected_anchors": [a1, ba, bb, bc, c],
+            "panel_words": [f"invalidation {bc:,.0f}", f"close beyond {a1:,.0f}"]}
+
+
+class _KAShape:
+    """Checks of the expanded flat with a composed zigzag B and a gapped C. KA runs them on the private K-A key,
+    KAShapeNeutral on made-up pivots (CI coverage of the same rules)."""
+    pivots = extra_after = exp = None
 
     @classmethod
     def setUpClass(cls):
-        cls.rows = ka_bars()
+        cls.rows = ka_bars(cls.pivots, cls.extra_after)
         cls.eng = ew_engine.run(cls.rows, {})
 
     def test_primary_is_the_expanded_flat_with_a_composed_zigzag_b(self):
         p = self.eng["primary"]
-        self.assertEqual((p["pattern"], PRICES(p)), ("flat", [25995.0, 25335.0, 26081.0, 25532.0]))
+        self.assertEqual((p["pattern"], PRICES(p)), ("flat", self.exp["primary_anchors"]))
         self.assertEqual(p["forming_reading"], "expanded_flat")
         self.assertFalse(p["complete"])                                  # C forming
         leg_b = next(c for c in p["composition"] if c["leg"] == 2)
-        self.assertEqual((leg_b["pattern"], [a[1] for a in leg_b["anchors"]]),
-                         ("zigzag", [25335.0, 25978.0, 25563.0, 26081.0]))
+        self.assertEqual((leg_b["pattern"], [a[1] for a in leg_b["anchors"]]), ("zigzag", self.exp["b_zigzag_anchors"]))
         self.assertEqual([lab for _, _, lab in leg_b["labels"]], ["a", "b"])
         self.assertEqual(self.eng["count_state"]["state"], ACTIVE)
 
     def test_invalidation_confirmation_and_c_levels(self):
         p = self.eng["primary"]
-        self.assertEqual(p["invalidation"]["price"], 26081.0)
-        self.assertEqual(p["confirmation"]["price"], 25335.0)
+        self.assertEqual(p["invalidation"]["price"], self.exp["invalidation"])
+        self.assertEqual(p["confirmation"]["price"], self.exp["confirmation"])
         levels = {lv["name"]: round(lv["price"]) for lv in self.eng["levels"] if not lv.get("alternate")}
-        self.assertEqual(levels.get("C = A"), 25421)
-        self.assertEqual(levels.get("C = 1.618 x A"), 25013)
-        self.assertEqual(levels.get("C = 0.618 x A beyond A end"), 24927)
+        for name, price in self.exp["levels"].items():
+            self.assertEqual(levels.get(name), price)
 
-    def test_the_consecutive_window_with_b_25978_is_stale_and_a_relabel_is_logged(self):
-        old = next(c for c in self.eng["ranked"] if c["pattern"] == "zigzag"
-                   and PRICES(c) == [25995.0, 25335.0, 25978.0, 25563.0])
+    def test_the_consecutive_window_is_stale_and_a_relabel_is_logged(self):
+        window, level = self.exp["stale_window"], self.exp["stale_level"]
+        old = next(c for c in self.eng["ranked"] if c["pattern"] == "zigzag" and PRICES(c) == window)
         self.assertEqual(old["count_state"]["state"], STALE)
-        self.assertEqual(old["count_state"]["trigger"]["level"], 25978.0)
+        self.assertEqual(old["count_state"]["trigger"]["level"], level)
         event = self.eng["relabels"][0]
-        self.assertEqual(event["old"]["anchors"], [25995.0, 25335.0, 25978.0, 25563.0])
-        self.assertEqual((event["trigger"]["kind"], event["trigger"]["level"]), (STALE, 25978.0))
-        self.assertGreater(event["trigger"]["price"], 25978.0)
+        self.assertEqual(event["old"]["anchors"], window)
+        self.assertEqual((event["trigger"]["kind"], event["trigger"]["level"]), (STALE, level))
+        self.assertGreater(event["trigger"]["price"], level)
         self.assertIsInstance(event["trigger"]["bar_index"], int)
-        self.assertEqual(self.eng["relabels"][-1]["new"]["anchors"], [25995.0, 25335.0, 26081.0, 25532.0])
+        self.assertEqual(self.eng["relabels"][-1]["new"]["anchors"], self.exp["primary_anchors"])
 
     def test_rejected_bull_impulse_and_leading_diagonal(self):
-        impulse = evaluate("impulse", [25335, 25978, 25563, 26081, 25532])
+        key = tuple(self.exp["rejected_anchors"])
+        impulse = evaluate("impulse", list(key))
         self.assertEqual(impulse["rules"]["wave_4_territory"], FAIL)
-        lead = evaluate("leading", [25335, 25978, 25563, 26081, 25532])
-        self.assertEqual(lead["rules"]["diagonal_lengths"], FAIL)          # 549 > 415 and 518 < 643
+        lead = evaluate("leading", list(key))
+        self.assertEqual(lead["rules"]["diagonal_lengths"], FAIL)
         rejected = {(r["pattern"], tuple(r["anchors"])): r["failed"] for r in self.eng["rejected_counts"]}
-        key = (25335.0, 25978.0, 25563.0, 26081.0, 25532.0)
         self.assertIn("wave_4_territory", rejected[("impulse", key)])
         self.assertIn("diagonal_lengths", rejected[("leading", key)])
 
@@ -91,9 +105,21 @@ class KA(unittest.TestCase):
         for s in self.eng["retired_setups"]:
             self.assertEqual(s["state"], "INVALIDATED")
         text = "\n".join(status_lines(self.eng, {"status": "WAIT", "pending": ["zone visit"]}))
-        for word in ("PRIMARY: expanded flat? (C forming)", "invalidation 26,081", "close beyond 25,335",
-                     "rejected: leading", "diagonal_lengths", "STALE:", "RELABEL:", "STATUS: WAIT", "RSI divergence"):
+        for word in ["PRIMARY: expanded flat? (C forming)", *self.exp["panel_words"], "rejected: leading",
+                     "diagonal_lengths", "STALE:", "RELABEL:", "STATUS: WAIT", "RSI divergence"]:
             self.assertIn(word, text)
+
+
+@unittest.skipUnless(KA_KEY, REASON)
+class KA(_KAShape, unittest.TestCase):
+    """K-A answer key (prompt 4): pivots and expected values from the private key file."""
+    if KA_KEY:
+        pivots, extra_after, exp = KA_KEY["inputs"]["pivots"], KA_KEY["inputs"]["extra_after"], KA_KEY["expected"]
+
+
+class KAShapeNeutral(_KAShape, unittest.TestCase):
+    """The same rules on made-up pivots (no key values): expected values by formula from the pivots."""
+    exp = _shape_expected(NEUTRAL_PIVOTS)
 
 
 class KB(unittest.TestCase):
@@ -297,36 +323,39 @@ class PartE(unittest.TestCase):
         self.assertEqual(degree_labels("impulse", 2)[4], "5")
 
 
+@unittest.skipUnless(KE_KEY, REASON)
 class KE(unittest.TestCase):
     """K-E (owner 2 Dec): the NIFTY 15m book annotation, read by the engine from real bars instead of the screenshot. The
-    bars live in the private trade-data repo (research/amw_a1/prompt4_KE/NIFTY_15m.csv); without them this test is
-    skipped. Set AMW_KE_CSV to that file to run it."""
+    bars and the expected values live in the private trade-data repo (key file K-E); without AMW_TRADE_DATA this test
+    is skipped. AMW_KE_CSV overrides the path of the bars."""
 
     def setUp(self):
         import os
-        self.path = os.environ.get("AMW_KE_CSV")
-        if not self.path or not Path(self.path).exists():
-            self.skipTest("AMW_KE_CSV not set (private trade-data bars)")
+        from private_keys import root
+        self.path = os.environ.get("AMW_KE_CSV") or str(root() / KE_KEY["inputs"]["csv"])
+        if not Path(self.path).exists():
+            self.skipTest("K-E bars not found in the trade-data checkout")
 
     def test_ke_expanded_flat_with_b_in_three_and_b_prime_expanded(self):
         import csv
         from datetime import datetime
+        x = KE_KEY["expected"]
         with open(self.path, encoding="utf-8") as fh:
             rows = [{"t": int(datetime.fromisoformat(r["t"]).timestamp()), **{k: float(r[k]) for k in ("open", "high", "low", "close")}}
                     for r in csv.DictReader(fh)]
         e = ew_engine.run(rows, {})
         p = e["primary"]
-        self.assertEqual(e["degree_width"], 12)                              # the largest width with >= 9 swings
+        self.assertEqual(e["degree_width"], x["degree_width"])              # the largest width with >= 9 swings
         self.assertEqual(p["pattern"], "flat")
         self.assertEqual(p["forming_reading"], "expanded_flat")
         got = [round(a[1]) for a in p["anchors"]]
-        for a, b in zip(got, [25992, 25344, 26077, 25537]):
-            self.assertLessEqual(abs(a - b), 2)
+        for a, b in zip(got, x["primary_anchors"]):
+            self.assertLessEqual(abs(a - b), x["anchor_tolerance"])
         leg_b = next(c for c in p["composition"] if c["leg"] == 2)
         self.assertEqual(leg_b["pattern"], "zigzag")
-        self.assertEqual([round(a[1]) for a in leg_b["anchors"]][1:3], [25952, 25566])
+        self.assertEqual([round(a[1]) for a in leg_b["anchors"]][1:3], x["b_inner"])
         b_small = leg_b["composition"][0]
-        self.assertEqual((b_small["pattern"], [round(a[1]) for a in b_small["anchors"]][1:3]), ("flat", [25634, 25975]))
-        self.assertEqual(round(p["invalidation"]["price"]), 26077)
+        self.assertEqual((b_small["pattern"], [round(a[1]) for a in b_small["anchors"]][1:3]), ("flat", x["b_small_flat"]))
+        self.assertEqual(round(p["invalidation"]["price"]), x["invalidation"])
         levels = {lv["name"]: round(lv["price"]) for lv in e["levels"] if not lv.get("alternate")}
-        self.assertEqual((levels["C = A"], levels["C = 1.618 x A"], levels["C = 0.618 x A beyond A end"]), (25429, 25029, 24944))
+        self.assertEqual({n: levels[n] for n in x["levels"]}, x["levels"])

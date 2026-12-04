@@ -11,6 +11,8 @@ broker execution is disabled and missing evidence means WAIT.
 - The markings correct themselves: on every new closed bar each count is ACTIVE, COMPLETED, STALE or INVALIDATED;
   a crossed count is relabelled, the change is logged and noted on the chart, and old projections turn grey.
 - A screenshot whose latest bars are off-screen keeps every plan at WAIT.
+- v0.15.1: the answer-key tests read their values from a private trade-data checkout (`AMW_TRADE_DATA`) and skip
+  without it; neutral twins on made-up numbers cover the same rules in CI.
 - v0.15.0 (prompt 4 gaps): screenshot mode also writes `<prefix>_Annotated.png` - the chart scaled up with the status
   panel under it, gap boxes with their tag, the forming leg's sub-count with its invalidation and a WATCH area (not an
   entry), grey retracements, cluster boxes listing their measurements, off-chart levels in one conditional note; the

@@ -64,7 +64,7 @@ def count_name(count: dict) -> str:
 
 
 def count_text(count: dict) -> str:
-    """'(0) 25,995 · A 25,335 · B 26,081 · C? 25,532' (a forming last wave carries '?')."""
+    """'(0) 1,400 · A 800 · B 1,450 · C? 930' (a forming last wave carries '?')."""
     names = _labels(count["pattern"])
     prices = [a[1] for a in count["anchors"]]
     forming = not count.get("complete")

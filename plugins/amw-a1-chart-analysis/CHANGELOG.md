@@ -1,5 +1,14 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.15.1: answer keys read from the private trade-data checkout
+
+- Privacy (owner order AMW prompt 10+11): every answer-key value (book K1-K20, K-A, K-E, K-F, K-G, K-T1), the
+  reference readings in OPEN_QUESTIONS and the book cluster cases of backtest/ew_cluster_calibration.py now live only in
+  the private trade-data checkout (fixtures/amw_keys). Tests read them through `tests/private_keys.py`
+  (`AMW_TRADE_DATA`, fallback `AMW_GOLDEN_DIR`) and skip without it; a neutral twin on made-up numbers covers each rule
+  in CI. `tests/fixtures/ka_bars.py` builds the same expanded-flat bars from passed-in pivots (neutral by default).
+  No engine change.
+
 ## 0.15.0: prompt 4 gap items (audit of order 4)
 
 - A1.4 / A1.5: flat A / B "rarely a flat" guides tested; new guide `X_usually_zigzag` (X legs of doubles / triples; guide only,
@@ -93,9 +102,9 @@
 
 - The chart is read at the LARGEST middle swing width (configured, or `Policy.degree_ladder` 5 / 8 / 12 / 16) that still
   shows at least `Policy.min_degree_swings` (9) swings - one five-wave move and its correction; lower = the next smaller
-  width. On NIFTY 15m (13 Nov - 2 Dec) it picks width 12 and reads the K-E answer key: expanded flat (0) 25,992,
-  A 25,344, B 26,077 (B = a-b-c with b = expanded flat a'-b'-c'), C forming; invalidation at B; C = A 25,429,
-  1.618 A 25,029, .618 A past A 24,944.
+  width. On the K-E chart (NIFTY 15m) it reads the K-E answer key: expanded flat, B = a-b-c with b = expanded flat
+  a'-b'-c', C forming; invalidation at B; C = A, 1.618 A and .618 A past A levels (window, width and prices: see the
+  private key file K-E).
 - A COMPLETED primary gives way once a count of the move after it exists (its last anchor is newer).
 - Ranking: equal score -> simpler form, then end recency, then the count that starts earlier (explains more of the chart).
   A composed run prefers the simpler form, then more of its own legs verified.

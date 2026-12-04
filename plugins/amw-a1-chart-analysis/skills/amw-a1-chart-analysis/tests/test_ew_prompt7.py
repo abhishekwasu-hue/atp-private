@@ -12,7 +12,11 @@ from ew_live import scenarios  # noqa: E402
 from ew_matrix import span_readings  # noqa: E402
 from ew_types import HIGH, LOW, PASS, WARN, Pivot, Policy, new_count  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(__file__))
+from private_keys import REASON, load  # noqa: E402
+
 P = Policy()
+KT1_KEY = load("K-T1")
 
 
 def _sw(prices, bars, first=HIGH):
@@ -21,20 +25,38 @@ def _sw(prices, bars, first=HIGH):
             for k, (p, b) in enumerate(zip(prices, bars))]
 
 
-class KT1(unittest.TestCase):
-    """Wave 1 bar 0 (53620) -> bar 23 (54971); wave 2 = double three ending bar 47 at 54580."""
+class _KT1Shape:
+    """Wave 2 = a sideways double three after wave 1: shallow in price, long in time (depth passes via time)."""
+    inp = exp = None
 
     def test_time_correction(self):
-        sw = _sw([54971, 54580, 55063, 54580, 55040, 54580], [23, 29, 33, 38, 42, 47])
-        m = span_readings(sw, 0, 5, "2", P, prior=(53620, 54971), prior_idx=(0, 23))
+        i, x = self.inp, self.exp
+        sw = _sw(i["prices"], i["bars"])
+        m = span_readings(sw, 0, 5, "2", P, prior=tuple(i["prior"]), prior_idx=tuple(i["prior_idx"]))
         p = m["primary"]
-        self.assertEqual((p["form"], p["parts"]), ("double_three", (3, 1, 1)))
-        self.assertEqual((p["time"]["pr"], p["time"]["tr"], p["time"]["character"]), (0.289, 1.043, T.TIME))
+        self.assertEqual((p["form"], p["parts"]), (x["form"], tuple(x["parts"])))
+        self.assertEqual((p["time"]["pr"], p["time"]["tr"], p["time"]["character"]), (x["pr"], x["tr"], T.TIME))
         self.assertEqual(p["guides"]["time_depth"]["status"], PASS)                   # depth passes via time
         self.assertEqual(p["guides"]["time_depth"]["via"], "time")
         self.assertEqual(p["guides"]["time_form"]["status"], PASS)                    # sideways form, TIME character
-        w = {x["ratio"]: x for x in p["time"]["windows"]}
-        self.assertEqual((round(w[.618]["bar"]), round(w[1.0]["bar"]), w[1.0]["half"]), (37, 46, 2.3))
+        w = {r["ratio"]: r for r in p["time"]["windows"]}
+        self.assertEqual((round(w[.618]["bar"]), round(w[1.0]["bar"]), w[1.0]["half"]),
+                         (x["window_618_bar"], x["window_1_bar"], x["window_1_half"]))
+
+
+@unittest.skipUnless(KT1_KEY, REASON)
+class KT1(_KT1Shape, unittest.TestCase):
+    """K-T1 answer key (private key file)."""
+    if KT1_KEY:
+        inp, exp = KT1_KEY["inputs"], KT1_KEY["expected"]
+
+
+class KT1Neutral(_KT1Shape, unittest.TestCase):
+    """Made-up numbers: wave 1 100 -> 200 in 20 bars; wave 2 double three 200-175-212-175-208-175 over 24 bars.
+    PR = 25 / 100, TR = 24 / 20; windows at bar 20 + r x 20, half = max(2 bars, 10% of 20)."""
+    inp = {"prices": [200, 175, 212, 175, 208, 175], "bars": [20, 26, 30, 35, 39, 44], "prior": [100, 200], "prior_idx": [0, 20]}
+    exp = {"form": "double_three", "parts": [3, 1, 1], "pr": 0.25, "tr": 1.2, "window_618_bar": 32, "window_1_bar": 40,
+           "window_1_half": 2.0}
 
 
 class KT2(unittest.TestCase):
