@@ -18,6 +18,8 @@ PASS, FAIL, PENDING, INSUFFICIENT = "PASS", "FAIL", "PENDING", "INSUFFICIENT_DAT
 WARN = "WARN"
 # Prompt 6 N2: a rule level met within Policy.rule_tolerance - kept, flagged, weight reduced (never a FAIL).
 EQUAL_AT_LIMIT = "EQUAL_AT_LIMIT"
+# Prompt 9 E3 (EWP-M4): wave 3 shortest in points but not in percent (or the reverse) - kept, flagged, weight reduced.
+SPLIT = "SPLIT"
 HIGH, LOW = "HIGH", "LOW"
 
 # Book ratio sets per use (App. A); no global list (review L2).
@@ -203,6 +205,18 @@ class Policy:
     control_mid: float = .50              # book: a close above 50% means bears were not in control
     # M10
     expiry_buffer_bars: int | None = None
+    # Prompt 9 (Frost & Prechter, OPEN_QUESTIONS Q51-Q57): E3 a SPLIT "wave 3 shortest" (points vs percent) multiplies the
+    # weight by `split_penalty`; F2 / F8 "about equal" = within `equal_band` of the larger; F4 the fifth subwave is "slower"
+    # than the third at a speed ratio <= `slowdown_ratio`; F12 a target exceeded by more than `target_overshoot` x its
+    # base reruns the cross-check; F14 `instrument_class` index | commodity; F9 "few overlaps" = at most `few_overlaps`;
+    # F7 Y "continues sideways" when its end is not beyond W's end by more than `combination_sideways` x W.
+    split_penalty: float = .5
+    equal_band: float = .10
+    slowdown_ratio: float = 1.0
+    target_overshoot: float = .25
+    instrument_class: str = "index"
+    few_overlaps: int = 1
+    combination_sideways: float = .382
 
     def __post_init__(self):
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
@@ -225,6 +239,10 @@ class Policy:
             raise ValueError("Invalid likelihood policy")
         if self.matrix_contexts < 1 or self.matrix_max_spans < 1 or not 0 < self.direction_disagree_factor <= 1:
             raise ValueError("Invalid matrix / comparison policy")
+        if self.instrument_class not in ("index", "commodity") or not 0 < self.split_penalty <= 1 \
+                or not 0 <= self.equal_band < 1 or self.slowdown_ratio <= 0 or self.target_overshoot < 0 \
+                or self.few_overlaps < 0 or self.combination_sideways < 0:
+            raise ValueError("Invalid prompt 9 (EWP) policy")
         lo, hi = self.price_label_height_px
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
                 or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
@@ -296,7 +314,7 @@ def project(anchor: float, d: int, ratio: float, base: float) -> float:
 
 
 def worst(statuses) -> str:
-    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS (EQUAL_AT_LIMIT counts as PASS;
+    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS (EQUAL_AT_LIMIT and SPLIT count as PASS;
     the count carries it in `at_limit` and its weight is reduced, prompt 6 N2)."""
     values = list(statuses)
     for s in (FAIL, PENDING, INSUFFICIENT):

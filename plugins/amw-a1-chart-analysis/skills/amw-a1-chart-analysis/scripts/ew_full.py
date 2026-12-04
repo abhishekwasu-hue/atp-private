@@ -451,6 +451,28 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
     lp = last_price(rows, data)
     rd = run_readings(rows, policy, cutoff=cutoff, last_price=float(rows[-1].close) if rows else None)
     leader = rd["primary"]
+    # Prompt 9 F12 (targets as a monitor): a target of the leader gapped through -> the next level; exceeded by more
+    # than Policy.target_overshoot x its base -> the cross-check is rerun with the leader falsified once and re-ranked.
+    monitor = None
+    if leader:
+        from ew_engine import count_levels
+        from ew_ewp import target_monitor
+        t_end = leader["anchors"][-1][0]
+        monitor = target_monitor(count_levels(leader, policy, ewp=True), float(leader["anchors"][-1][1]),
+                                 [vars(r) for r in rows if r.t > t_end], policy)
+        if monitor["state"] == "RECHECK" and rd["pooled"]:
+            lead = rd["pooled"][0]
+            lead["falsified"].append("EWP-F12 target exceeded")
+            lead["penalty"] *= policy.falsified_factor
+            lead["raw"] *= policy.falsified_factor
+            total = sum(e["raw"] for e in rd["pooled"]) or 1.0
+            for e in rd["pooled"]:
+                e["weight"] = round(100.0 * e["raw"] / total, 1)
+            rd["pooled"].sort(key=lambda e: (-round(e["raw"], 6), -max(e["widths"]), e["count"]["anchors"][0][0]))
+            rd["passes"].append({"pass": len(rd["passes"]) + 1, "leader": rd["pooled"][0]["count"]["pattern"],
+                                 "leader_weight": rd["pooled"][0]["weight"], "changed": ["EWP-F12 target exceeded"]})
+            rd["primary"] = leader = rd["pooled"][0]["count"]
+            rd["alternate"] = rd["pooled"][1]["count"] if len(rd["pooled"]) > 1 else None
     # K1 / K2 first: the count everything else is built on must pass every check, else the next one that does.
     table = verify(leader, rows, policy, rd["origin"])
     relabel = None
@@ -506,6 +528,7 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
     return {"readings": rd, "matrix": matrix, "matrices": spans, "forming_matrix": forming, "scenarios": scen,
             "scenario_events": events, "live": live, "verification": table, "relabel": relabel, "status": status,
             "primary": leader, "alternate": rd["alternate"], "last": lp["price"], "calibration": calibration,
+            "target_monitor": monitor, "five_position": rd.get("five_position") or {},
             "time_live": None if not live_t else {**live_t, "position": basis["position"],
                                                   "forming": bool(basis.get("forming")), "last_bar": len(rows) - 1}}
 
@@ -563,14 +586,23 @@ def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
     if rep.get("relabel"):
         r = rep["relabel"]
         out.append(f"\nRelabel: {r['from']} → {r['to']} (अपयशी तपासणी: {', '.join(r['failed_checks'])})")
+    for role, f in (rep.get("five_position") or {}).items():
+        out.append(f"\nEWP-C0 ({role}): five = {f['role']} · trend call {f['trend_call']} · correction complete "
+                   f"{f['correction_complete']}")
+    mon = rep.get("target_monitor") or {}
+    if mon.get("state") in ("GAPPED", "RECHECK"):
+        nxt = mon.get("next") or {}
+        out.append(f"\nF12 targets: {mon['state']}" + (f" · पुढचे {nxt.get('name')} {_px(nxt.get('price'))}" if nxt else ""))
     m = rep.get("matrix")
     if m:
         out += ["", f"## Reading matrix (correction, position {m['position']})",
-                "| Form | Legs | निकाल | वजन % | Character | PR | TR | वेळ-स्वभाव |", "|---|---|---|---|---|---|---|---|"]
+                "| Form | Legs | निकाल | वजन % | Character | PR | TR | वेळ-स्वभाव | कारण |",
+                "|---|---|---|---|---|---|---|---|---|"]
         for r in m["readings"][:6]:
             t = r.get("time") or {}
             out.append(f"| {r['form']} | {r['parts']} | {r['result']} | {r['weight']} | {r['character']} | "
-                       f"{t.get('pr', r['depth'])} | {t.get('tr', '-')} | {t.get('character', '-')} |")
+                       f"{t.get('pr', r['depth'])} | {t.get('tr', '-')} | {t.get('character', '-')} | "
+                       f"{r.get('why_text', '-')} |")
         rejected = [r for r in m["rows"] if r["result"] == "FAIL"]
         ids = sorted({i.split(' ')[0] for r in rejected for i in r["failed_ids"]})
         out.append(f"\nनाकारलेली रूपे: {len(rejected)} (नियम: {', '.join(ids) or '-'})")

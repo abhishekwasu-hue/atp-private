@@ -65,6 +65,25 @@ breaks with their relabel attempt (`degree_relabel`) and the book's bar-count pr
 forming correction (bars elapsed, TR, next window ahead, character). Charts: time boxes "PR | TR | character" and
 windows as light vertical bands labelled by ratio. Thresholds: OPEN_QUESTIONS Q28, Q48-Q50.
 
+### Frost & Prechter additions (v0.18.0, prompt 9)
+
+Source: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...); the Gorman & Kennedy spec stays the
+base (all-zigzag leading diagonal valid, D-R6; never a wave-2 triangle, T-R1; never an X triangle in a double three,
+C-R3). Code: `scripts/ew_ewp.py`, rules in `ew_rules.py`. RULES (FAIL with ID, EQUAL-AT-LIMIT band as prompt 6 N2):
+E1 EWP-M2 (`wave_4_vs_wave_3`, impulse and diagonal), E2 EWP-M3 (`wave_3_progress`), E3 EWP-M4 (`wave_3_not_shortest`
+in points + `wave_3_not_shortest_pct`; one PASS one FAIL = SPLIT: kept, `count.split`, weight x `split_penalty`),
+E4 EWP-C0 (`correction_not_a_five` for a five in a corrective position; `elliott.full.five_position` places a complete
+five in the next larger reading before any trend call), E5 EWP-K2 (`one_zigzag_at_most`), E6 orthodox ends (`count.pivots`
+with price, role and `non_orthodox_extreme`; drawn hollow). GUIDES (weight only, keys start with the F-item and EWP id,
+numbers in the why text): F1 relabel 1-2, i-ii (`ewp_relabel`), F2 extension expectations, F3 position / type
+frequencies (a running flat is never the primary while another count passes), F4 diagonal vs 1-2 series, F5 alternation
+inside corrections, F6 depth refinements, F7 double zigzag vs combination, F8 equality in bars and triangle apex window,
+F9 wave count, F10 ratio anchors (golden division, sharp retracements, Y = W, w4 vs w2; they join the clusters,
+`elliott.ewp_levels`), F11 a-leg thrust (`elliott.thrust_a_leg`) and prolonged fifth, F12 targets monitor
+(`elliott.full.target_monitor`; RECHECK re-ranks), F13 A decides the form, F14 `instrument_class` commodity. Not
+included (Q-EWP-D): the 1-3 / wave-2 channel, scale switching, volume, news / breadth personality, calendar time.
+Thresholds: OPEN_QUESTIONS Q51-Q58.
+
 ### Elliott engine (v0.9.0)
 
 Every OHLC analysis returns `elliott` from `scripts/ew_engine.py` on the wave timeframe: `primary`, `alternate`

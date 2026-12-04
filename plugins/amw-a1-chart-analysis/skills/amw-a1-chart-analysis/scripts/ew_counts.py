@@ -80,7 +80,11 @@ def _prior_fourth(pool: list[dict], bar_rows: list, policy: Policy) -> None:
         lower = {**lower_evidence(c), "prev_wave4": (float(m["anchors"][3][1]), float(m["anchors"][4][1])),
                  # prompt 7 T1: the corrected wave (the motive count) in price and bars
                  "prior_motive": ((float(m["anchors"][0][1]), float(m["anchors"][-1][1])),
-                                  (imap.get(m["anchors"][0][0]), imap.get(m["anchors"][-1][0])))}
+                                  (imap.get(m["anchors"][0][0]), imap.get(m["anchors"][-1][0]))),
+                 # prompt 9 F6: the corrected impulse and its extended wave (depth refinements)
+                 "prior_impulse": {"prices": [float(a[1]) for a in m["anchors"]],
+                                   "extended": ((m.get("guides") or {}).get("extension") or {}).get("extended")
+                                   if isinstance((m.get("guides") or {}).get("extension"), dict) else None}}
         book, _ = guide_scores(c, bar_rows, policy, lower)
         # Prompt 8 CH3: the corrected impulse's 2-4 line broken after its wave 5 = evidence it ended; this raises the
         # correction that treats it as complete (guide only, never a discard).
@@ -403,10 +407,26 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
     pool += compose_candidates(swings, policy, judge=judge_composed)
     pool += wave4_forming(swings, policy, judge_composed)
     pool += finer_counts(swings, finer_swings(bars, policy, cutoff), policy, judge_composed)
+    # Prompt 9 F1 (EWP-M9): an impulse that fails only on wave 4 overlapping wave 1 / wave 3 shortest gets the alternate
+    # "1-2, i-ii" (extended 3 in the making) in the candidate set.
+    from ew_ewp import relabel_candidates
+    held = {(c["pattern"], tuple(a[0] for a in c["anchors"])) for c in pool}
+    for c in relabel_candidates(pool, judge):
+        key = (c["pattern"], tuple(a[0] for a in c["anchors"]))
+        same = next((x for x in pool if (x["pattern"], tuple(a[0] for a in x["anchors"])) == key), None)
+        if same is not None:
+            same.setdefault("ewp_relabel", c["ewp_relabel"])
+        elif key not in held:
+            held.add(key)
+            pool.append(c)
     _prior_fourth(pool, bar_rows, policy)
     out = rank(pool, last_price=last_price, policy=policy)
     out["last_pivot_t"] = last_t
     return out
+
+
+def _running_flat(count: dict) -> bool:
+    return "running" in str(count.get("subtype") or "") and "flat" in str(count.get("subtype") or count.get("pattern"))
 
 
 def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | None = None,
@@ -426,6 +446,16 @@ def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | 
         live.append(c)
     assign(live, policy or Policy(), guide_weights)
     live.sort(key=_key)
+    # Prompt 9 F3 (EWP-F3): a running flat is never the primary while another count passes (a weight matter, never a
+    # discard: it stays ranked as an alternate).
+    if live and _running_flat(live[0]):
+        other = next((c for c in live[1:] if not _running_flat(c) and c["status"] == PASS), None)
+        if other is not None:
+            live.remove(other)
+            live.insert(0, other)
+    from ew_ewp import orthodox_pivots
+    for c in live:
+        c["pivots"] = orthodox_pivots(c)                     # E6: price extreme + orthodox role per anchor
     primary = live[0] if live else None
     alternate = next((c for c in live[1:] if not _same(c, primary)), None) if primary else None
     agreement = None

@@ -87,8 +87,12 @@ def judge_row(comp: Composer, i: int, parts: tuple, name: str, position: str, de
             except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
                 book = {}
             sub["book_guides"] = book
+    # Prompt 9 F3 / F5 / F13 (ew_ewp.row_guides): the form's frequency in this position, A vs B alternation, A's count.
+    from ew_ewp import row_guides
+    guides.update(row_guides(name, position, judged.get("subtype"), forms, subs))
     score, detail = score_guides(guides)
     return {**row, "status": status, "failed_ids": failed, "at_limit": judged.get("at_limit", []),
+            "split": judged.get("split", []),
             "rules": judged["rules"], "guides": guides, "subtype": judged.get("subtype"),
             "score": score, "score_detail": detail, "composition": [s for s in subs if s],
             "invalidation": judged.get("invalidation"), "pattern": name}
@@ -119,7 +123,8 @@ def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, po
     passing = [r for r in rows if r["status"] != FAIL]
     assign(passing, policy)
     for r in rows:
-        r["result"] = "FAIL" if r["status"] == FAIL else EQUAL_AT_LIMIT if r.get("at_limit") else r["status"]
+        r["result"] = "FAIL" if r["status"] == FAIL else EQUAL_AT_LIMIT if r.get("at_limit") else \
+            "SPLIT" if r.get("split") else r["status"]
         r["depth"] = _depth(r, prior)
         r["confirmation"] = row_confirmation(r["legs"])           # H5: per row
         if r["result"] == "FAIL":

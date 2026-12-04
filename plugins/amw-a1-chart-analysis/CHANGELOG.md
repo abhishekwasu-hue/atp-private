@@ -1,5 +1,27 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.18.0: prompt 9 - additions from "Elliott Wave Principle" (Frost & Prechter), order 8
+
+Source notes: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...). Gorman & Kennedy stays the base.
+- Rules (`ew_rules`, FAIL with ID): E1 EWP-M2 wave 4 never retraces all of wave 3 (impulse and diagonal); E2 EWP-M3 ID on
+  `wave_3_progress` (with the N2 band); E3 EWP-M4 wave 3 not the shortest in points AND percent of each start price
+  (SPLIT = kept, `count.split`, weight x `Policy.split_penalty`); E4 EWP-C0 a five in a corrective position fails, a
+  complete five is placed in the next larger reading before a trend call (`ew_readings.five_positions`,
+  `elliott.full.five_position`); E5 EWP-K2 at most one zigzag in a double / triple three; E6 orthodox pivots per count
+  (`count.pivots`).
+- Guides (`scripts/ew_ewp.py`, weight only): F1 relabel "1-2, i-ii" candidates (`ew_counts.build`), F2 extension
+  expectations (`Policy.equal_band`), F3 position / type frequencies (running flat never the primary while another count
+  passes), F4 diagonal vs 1-2 series (`slowdown_ratio`), F5 alternation inside corrections, F6 depth refinements, F7
+  double zigzag vs combination, F8 time equality + triangle apex window, F9 wave count, F10 ratio anchors joining the
+  clusters (`elliott.ewp_levels`), F11 a-leg thrust (`elliott.thrust_a_leg`) and prolonged fifth, F12 targets monitor
+  (`target_overshoot`; RECHECK re-ranks), F13 A decides the form, F14 `instrument_class` commodity targets / weight.
+- OUT: EWP IDs in the matrix FAIL column, F-item + EWP id with their numbers in the "why" text (also a "कारण" column
+  in the reading-matrix table, SPLIT result); a non-orthodox price extreme is drawn with a hollow marker.
+- Changed behaviour: an expanding ending diagonal whose wave 4 retraces more than all of wave 3 now FAILs EWP-M2 (the
+  synthetic review probe is an expected failure, Q52); a triple three with two zigzags now FAILs EWP-K2.
+- Tests: tests/test_ew_prompt9.py (made-up numbers, every item), tests/test_ew_prompt9_keys.py (private K-E1 .. K-E17,
+  trade-data fixtures/amw_keys/K-EWP.json). Open items Q51-Q58, Q-EWP-D.
+
 ## 0.17.0: prompt 7 (time analysis) and prompt 8 (book channels) gap items (audit of orders 6 and 7)
 
 - T0: a duration over a screenshot candle whose column had to be estimated (touching candles split by `digitize`,

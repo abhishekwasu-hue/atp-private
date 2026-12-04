@@ -29,6 +29,12 @@ broker execution is disabled and missing evidence means WAIT.
 - v0.17.0: time analysis complete (bar counts only, guide evidence only): PR / TR, character, ATP, dividers,
   degree breaks with a relabel attempt, live correction, windows as bands; one S3 definition; line tables in the report.
   Details: `usage.md` ("Time analysis"); defaults: Q28, Q47-Q50.
+- v0.18.0 (prompt 9): additions from "Elliott Wave Principle" (Frost & Prechter; source notes in trade-data
+  `research/books/notes/notes_EWP_FrostPrechter.md`, IDs EWP-...). New rules: wave 4 never retraces all of wave 3
+  (EWP-M2), wave 3 beyond wave 1 (EWP-M3), wave 3 not shortest in points AND percent (EWP-M4, SPLIT kept with less
+  weight), a five never a complete correction (EWP-C0), at most one zigzag in a double / triple three (EWP-K2); orthodox
+  pivots (hollow marker for a non-orthodox extreme). Guides F1-F14 weight only; their IDs and numbers show in the "why"
+  column. Gorman & Kennedy stays the base. Details: `usage.md` ("Frost & Prechter additions"); defaults: Q51-Q58.
 
 ## Claude Code (auto-update from this repository)
 

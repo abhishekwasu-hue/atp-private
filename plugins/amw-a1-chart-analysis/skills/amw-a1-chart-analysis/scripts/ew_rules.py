@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from math import isfinite
 
-from ew_types import EQUAL_AT_LIMIT, FAIL, INSUFFICIENT, PASS, PENDING, WARN, B_BANDS, Policy, worst
+from ew_types import EQUAL_AT_LIMIT, FAIL, INSUFFICIENT, PASS, PENDING, SPLIT, WARN, B_BANDS, Policy, worst
 
 MOTIVE = {"impulse", "extended_1", "extended_3", "extended_5", "truncated"}
 DIAGONAL = {"leading", "ending"}
@@ -29,15 +29,21 @@ CORRECTIVE_FAMILIES = {"zigzag", "flat", "regular_flat", "expanded_flat", "runni
 
 # Prompt 6 N1 / H3: the book rule IDs (trade-data notes_VisualGuideEW_IMPLEMENTATION.md, sections 2-3) per engine
 # rule key; a FAIL is reported with its ID. Keys without a book ID keep their own name.
-RULE_IDS_MOTIVE = {"wave_2_origin": "I-R1", "wave_3_not_shortest": "I-R2", "wave_4_territory": "I-R3", "subdivisions": "I-R4"}
+# Prompt 9 (Frost & Prechter, trade-data notes_EWP_FrostPrechter.md): EWP-M2 wave 4 never retraces all of wave 3,
+# EWP-M3 wave 3 beyond the end of wave 1, EWP-M4 wave 3 not the shortest in percent, EWP-C0 a five is never a complete
+# correction, EWP-K2 at most one zigzag in a double / triple three.
+_EWP_MOTIVE = {"wave_3_progress": "EWP-M3", "wave_4_vs_wave_3": "EWP-M2", "wave_3_not_shortest_pct": "EWP-M4",
+               "correction_not_a_five": "EWP-C0"}
+RULE_IDS_MOTIVE = {"wave_2_origin": "I-R1", "wave_3_not_shortest": "I-R2", "wave_4_territory": "I-R3", "subdivisions": "I-R4",
+                   **_EWP_MOTIVE}
 RULE_IDS_DIAGONAL = {"wave_2_origin": "D-R1", "wave_3_not_shortest": "D-R1", "diagonal_lengths": "D-R3",
-                     "diagonal_geometry": "D-R3", "wave_position": "D-R4/D-R6", "subdivisions": "D-R5/D-R6"}
+                     "diagonal_geometry": "D-R3", "wave_position": "D-R4/D-R6", "subdivisions": "D-R5/D-R6", **_EWP_MOTIVE}
 RULE_IDS = {"zigzag": {"subdivisions": "Z-R1", "B_retracement": "Z-R2"},
             "flat": {"subdivisions": "F-R1", "A_B_not_triangles": "F-R2"},
             "triangle": {"wave_position": "T-R1", "triangle_boundaries": "T-R2"},
             "double_zigzag": {"component_count": "ZZ-R1", "X_not_beyond_W_start": "ZZ-R2", "X_never_triangle": "C-R3"},
             "double_three": {"component_count": "C-R1", "triangle_placement": "C-R2", "one_triangle_at_most": "C-R2",
-                             "X_never_triangle": "C-R3"}}
+                             "X_never_triangle": "C-R3", "one_zigzag_at_most": "EWP-K2"}}
 RULE_IDS["triple_zigzag"], RULE_IDS["triple_three"] = RULE_IDS["double_zigzag"], RULE_IDS["double_three"]
 RULE_IDS["triangle_running"] = RULE_IDS["triangle"]
 
@@ -139,11 +145,12 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
     elif pattern in TRIANGLE:
         _triangle(p, L, n, times, position, subdivisions, policy, check, guide, out, level)
     else:
-        _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level)
+        _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, prices)
     if invalidation is not None:
         out["invalidation"] = {"price": float(invalidation), "scope": "USER", "reason": "supplied"}
     out["status"] = worst(rules.values())
     out["at_limit"] = [rule_id(pattern, k) for k, v in rules.items() if v == EQUAL_AT_LIMIT]
+    out["split"] = sorted({rule_id(pattern, k) for k, v in rules.items() if v == SPLIT})
     out["failed_ids"] = [rule_id(pattern, k) for k, v in rules.items() if v == FAIL]
     return out
 
@@ -166,6 +173,9 @@ def _composite(pattern, p, n, expected, children, check):
         # Book (double zigzags): when every component is a zigzag the structure is a double / triple zigzag,
         # where X may not go beyond the start of W; a combination label for it is rejected.
         check("not_all_zigzags", not all(_form(c) == "zigzag" for c in components))
+        # Prompt 9 E5 (EWP-K2): never more than one zigzag in a double / triple three (two zigzags joined by an X are
+        # a double zigzag and are tested as one).
+        check("one_zigzag_at_most", sum(_form(c) == "zigzag" for c in components) <= 1)
         check("triangle_placement", all(_form(c) not in TRIANGLE_FAMILIES for c in components[:-1]))
         check("one_triangle_at_most", sum(_form(c) in TRIANGLE_FAMILIES for c in components) <= 1)
     for i, child in enumerate(children):
@@ -277,8 +287,26 @@ def _triangle(p, L, n, times, position, subdivisions, policy, check, guide, out,
         out["live_limits"].append({"price": level(p[3]), "reason": "price beyond C's end: the E label is invalid"})
 
 
-def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level):
+def _shortest(L, n, complete):
+    """I-R2 logic on one set of leg lengths: PASS / FAIL, or None while it cannot be decided yet."""
+    w1, w3 = L[0], L[2]
+    if n == 6:
+        w5 = L[4]
+        if complete:
+            return PASS if w3 > min(w1, w5) else FAIL
+        if w3 > w1:
+            return PASS
+        if w5 >= w3:
+            return FAIL                                                # w3 <= w1 and w3 <= w5: already shortest
+    return None
+
+
+def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, raw=None):
     diagonal = pattern in DIAGONAL
+    # Prompt 9 E4 (EWP-C0): a five-wave structure is never a complete correction; in a corrective position it is the
+    # correction's A or wave 1 of a new trend, so that label is rejected.
+    if position is not None and str(position).upper() in _corrective_positions():
+        check("correction_not_a_five", False)
     if diagonal:
         allowed = {"1", "A", "ZIGZAG_A"} if pattern == "leading" else {"5", "C"}
         check("wave_position", None if position is None else str(position).upper() in allowed)
@@ -291,7 +319,7 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         out["invalidation"] = {"price": level(0.0), "scope": "WAVE_RULE",
                                "reason": "wave 2 never beyond the start of wave 1"}
     if n >= 4:
-        check("wave_3_progress", p[3] > p[1])                              # wave 3 passes the end of wave 1
+        check("wave_3_progress", p[3] > p[1], margin=p[3] - p[1])         # E2 EWP-M3: wave 3 beyond the end of wave 1
     if n >= 5:
         if diagonal:
             guide("wave_4_overlaps_wave_1", p[4] <= p[1])                  # D-R2: "almost always" (guide)
@@ -299,17 +327,24 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
             check("wave_4_territory", p[4] > p[1], margin=p[4] - p[1])     # I-R3
             out["invalidation"] = {"price": level(p[1]), "scope": "WAVE_RULE",
                                    "reason": "wave 4 never enters wave-1 territory"}
+        # E1 EWP-M2 (impulse and diagonal): wave 4 never retraces more than all of wave 3 (beyond wave 3's start).
+        check("wave_4_vs_wave_3", p[4] > p[2], margin=p[4] - p[2])
     # I-R2 wave 3 never the shortest (strict), evaluated whenever P5 exists (review H2, L4).
+    # E3 EWP-M4: also in percent of each wave's start price; both PASS = PASS, both FAIL = FAIL, one of each = SPLIT
+    # (kept, flagged, weight x Policy.split_penalty). Percent is not computable with a non-positive start price.
     if n >= 5:
         w1, w3 = L[0], L[2]
-        if n == 6:
-            w5 = L[4]
-            if complete:
-                check("wave_3_not_shortest", w3 > min(w1, w5))
-            elif w3 > w1:
-                check("wave_3_not_shortest", True)
-            elif w5 > w3 or w5 == w3:
-                check("wave_3_not_shortest", False)                        # w3 <= w1 and w3 <= w5: already shortest
+        pts = _shortest(L, n, complete)
+        pct_l = None
+        if raw is not None and n == 6 and all(float(v) > 0 for v in raw[:5]):
+            pct_l = [abs(b - a) / a for a, b in zip(raw, raw[1:])]
+        pct = _shortest(pct_l, n, complete) if pct_l else None
+        if pts is not None:
+            out["rules"]["wave_3_not_shortest"] = SPLIT if pts == FAIL and pct == PASS else pts
+        if pct is not None:
+            out["rules"]["wave_3_not_shortest_pct"] = SPLIT if pct == FAIL and pts == PASS else pct
+        if pct_l:
+            out["wave_3_percent"] = {"w1": pct_l[0], "w3": pct_l[2], "w5": pct_l[4], "points": pts, "percent": pct}
         if w3 <= w1 and not (n == 6 and complete):
             out["live_limits"].append({"price": level(p[4] + w3),
                                        "reason": "wave 3 < wave 1: wave 5 may not exceed wave 3 (VG p.32)"})
@@ -353,6 +388,11 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
                 out["guides"]["extension_basis"] = "FALLBACK"
 
 
+def _corrective_positions():
+    from ew_ewp import CORRECTIVE_POSITIONS
+    return CORRECTIVE_POSITIONS
+
+
 def _subdivision_tuple(evidence):
     """Per-leg M2 evidence -> (5,3,5,...) when every leg resolved, else None (INSUFFICIENT_DATA, never PASS)."""
     if not isinstance(evidence, (list, tuple)) or not evidence:
@@ -382,4 +422,7 @@ def validate_count(count: dict, policy: Policy | None = None, *, complete: bool 
     count["live_limits"] = out["live_limits"]
     count["at_limit"] = out.get("at_limit", [])
     count["failed_ids"] = out.get("failed_ids", [])
+    count["split"] = out.get("split", [])
+    if "wave_3_percent" in out:
+        count["wave_3_percent"] = out["wave_3_percent"]
     return count

@@ -165,7 +165,10 @@ class ReviewProbes(unittest.TestCase):
         out = evaluate("ending", [0, 10, 6, 14, 9, 15], times=[0, 10, 14, 22, 26, 32], position="5")
         self.assertEqual(out["rules"]["diagonal_geometry"], FAIL)
 
+    @unittest.expectedFailure
     def test_expanding_diagonal_not_failed_on_wave4_territory(self):
+        """Prompt 9 E1 (EWP-M2, ordered for impulses AND diagonals): here wave 4 (9 -> 1) retraces more than all of wave
+        3 (2 -> 9), so the count now FAILs EWP-M2. Expected values left unchanged (OPEN_QUESTIONS Q58)."""
         out = evaluate("ending", [0, 4, 2, 9, 1, 13], times=[0, 4, 6, 12, 18, 26], position="5")
         self.assertNotIn("wave_4_territory", out["rules"])
         self.assertEqual(out["subtype"], "ending_expanding")

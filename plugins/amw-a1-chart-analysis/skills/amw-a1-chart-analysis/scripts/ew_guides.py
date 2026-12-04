@@ -458,6 +458,14 @@ def score(count: dict, bars: Sequence[dict] | None, policy: Policy, lower: dict 
     if fam not in ("impulse", "diagonal"):
         g["depth_of_correction"] = depth_fit(p[-1], lower.get("prev_wave4"))
     g.update(time_guides(count, fam, p, x, policy, lower))
+    # Prompt 9 (Frost & Prechter) guides F2-F14 (ew_ewp): weight only, never a discard.
+    import ew_ewp
+    ewp = ew_ewp.count_guides(count, fam, p, x, d, extended, lower, policy)
+    if count.get("complete") is False:
+        for name in ("F2 EWP-M8", "F8 time equality", "F11 EWP-T5", "F14 commodity", "F4 EWP-D8"):
+            if name in ewp and ewp[name]["status"] in (PASS, WARN):
+                ewp[name] = {**ewp[name], "status": "NOT_YET", "was": ewp[name]["status"]}
+    g.update(ewp)
     return g, float(sum(1 for v in g.values() if v["status"] == PASS))
 
 

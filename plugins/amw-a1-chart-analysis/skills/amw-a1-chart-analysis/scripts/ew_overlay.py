@@ -300,11 +300,15 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
             add(layer, anchors[-2:], shape="line", style=style, projected=True)
         names = _labels(count["pattern"])
         tag = "alt " if alt else ""
+        # Prompt 9 OUT-2 / E6: a price extreme that is not an orthodox end (e.g. wave 3 above a truncated 5, an expanded
+        # flat's B) is drawn with a hollow marker and tagged; orthodox ends keep the filled marker.
+        extreme = {pv["t"] for pv in count.get("pivots") or [] if pv.get("non_orthodox_extreme")}
         for k, (label, anchor) in enumerate(zip(names, anchors[1:]), start=1):
             mark = "?" if forming and k == len(anchors) - 1 else ""
             check = " (unverified)" if anchor[0] in unverified else ""
-            add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}{check}",
-                provisional=bool(mark or check), style=style, boxed=not alt)
+            ext = " (extreme, not orthodox)" if anchor[0] in extreme else ""
+            add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}{ext}{check}",
+                provisional=bool(mark or check), hollow=anchor[0] in extreme, style=style, boxed=not alt)
         add(layer, [anchors[0]], label=f"{tag}(0) {_px(anchors[0][1])} {count_name(count)}", style=style, boxed=not alt)
         if not alt:
             for leg in count.get("composition") or []:

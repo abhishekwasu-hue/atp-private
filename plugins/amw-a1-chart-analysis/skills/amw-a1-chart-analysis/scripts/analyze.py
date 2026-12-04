@@ -77,12 +77,18 @@ def legacy_count(c, internal, policy):
     anchors = [list(a) for a in c["anchors"]]
     known = max(a[2] for a in anchors)
     return {"internal_waves":wave_evidence(anchors,[p for p in internal if p.known<=known],c["pattern"],policy),
-            "pattern":pattern,"rules":{k:Result(v) for k,v in c["rules"].items()},
+            "pattern":pattern,"rules":{k:_legacy_result(v) for k,v in c["rules"].items()},
             "b_retracement":c.get("b_retracement"),"guidelines":guides,"status":Result(c["status"]),
             "anchors":anchors,"detected_at":known,"degree":None,"pivot_degree":c.get("degree"),"next_bias":None,"invalidation":None,
             "current_wave":None,"wave_invalidation":c.get("invalidation"),"live_limits":c.get("live_limits",[]),
             "score":c.get("score",0),"score_detail":c.get("score_detail"),"direction":c["direction"],
             "warnings":c.get("warnings",[])}
+
+
+def _legacy_result(value):
+    """The engine's kept statuses EQUAL_AT_LIMIT (prompt 6 N2) and SPLIT (prompt 9 E3) count as PASS (ew_types.worst);
+    the legacy Result has no word for them."""
+    return Result(value) if value in Result._value2member_map_ else Result.PASS
 
 
 def wave_counts(bars, cutoff, data, elliott):

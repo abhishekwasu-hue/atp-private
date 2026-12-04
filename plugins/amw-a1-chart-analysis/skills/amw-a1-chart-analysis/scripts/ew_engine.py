@@ -39,10 +39,13 @@ def base_pattern(name: str) -> str:
     return name
 
 
-def count_levels(count: dict | None) -> list[dict]:
-    """M5 levels for the next leg of one count (projections are dashed on the chart; observed anchors solid)."""
+def count_levels(count: dict | None, policy: Policy | None = None, *, ewp: bool = False) -> list[dict]:
+    """M5 levels for the next leg of one count (projections are dashed on the chart; observed anchors solid), plus the
+    prompt 9 EWP anchors when `ewp` (ew_ewp.extra_levels: F10 golden division / sharp retracements / Y = W, F11 a-leg
+    thrust, F14 commodity wave-5 targets) - independent anchors for the clusters; the drawn levels stay without them."""
     if not count:
         return []
+    from ew_ewp import extra_levels
     p = [a[1] for a in count["anchors"]]
     d, n, pattern = count["direction"], len(p), count["pattern"]
     out: list[dict] = []
@@ -81,6 +84,8 @@ def count_levels(count: dict | None) -> list[dict]:
     elif pattern.startswith("triangle") and 3 <= n < 6:
         kind = "expanding" if "expanding" in str(count.get("subtype")) else "contracting"
         out = fib.triangle_leg_levels(p, kind)
+    if ewp:
+        out = out + extra_levels(count, policy)
     for lv in out:
         lv["count"] = pattern
     return out
@@ -168,6 +173,18 @@ def thrust(count: dict | None, bars: list[dict]) -> dict | None:
     return lv
 
 
+def thrust_a_leg(count: dict | None) -> dict | None:
+    """Prompt 9 F11 (EWP-T5): the thrust after a complete triangle = the a-leg's width from the end of e (next to the
+    book's line-gap thrust above, which is kept)."""
+    if not count or not str(count["pattern"]).startswith("triangle") or len(count["anchors"]) != 6:
+        return None
+    from ew_ewp import thrust_a_leg as a_leg
+    p = [a[1] for a in count["anchors"]]
+    lv = a_leg(p[0], p[1], p[5])
+    lv["t"] = count["anchors"][-1][0]
+    return lv
+
+
 CLUSTER_MIN_LEVELS, CLUSTER_MIN_SOURCES = 3, 2           # notes_FibDecks C2
 
 
@@ -219,7 +236,11 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
            "dual_plan": counts["dual_plan"], "demoted": counts["demoted"], "rejected": counts["rejected"],
            "ranked": counts["ranked"],
-           "levels": levels, "clusters": price_clusters(levels, primary, policy),
+           "levels": levels,
+           # Prompt 9 F10 / F11 / F14: the EWP anchors join the clusters as independent anchors (not drawn as levels).
+           "ewp_levels": [lv for lv in count_levels(primary, policy, ewp=True) if lv.get("item")],
+           "clusters": price_clusters(levels + [lv for lv in count_levels(primary, policy, ewp=True) if lv.get("item")],
+                                      primary, policy),
            "channels": channels(primary, rows, policy, lines["primary"])
                        + [dict(c, name="Alt " + c["name"], alternate=True)
                           for c in channels(alternate, rows, policy, lines["alternate"])]
@@ -227,6 +248,7 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
                           for c in channels(None, rows, policy, (lines["prior"] or {}).get("report"))],
            "lines": lines, "lines_log": lines_log(counts.get("relabels", []), rows, policy),
            "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "thrust_a_leg": thrust_a_leg(primary) or thrust_a_leg(alternate),
            "relabels": [{k: v for k, v in e.items() if k not in ("old_count", "new_count")} for e in counts.get("relabels", [])],
            "stale": [stale_view(c) for c in counts.get("stale", [])],
            "rejected_counts": counts.get("rejected_counts", []),
@@ -265,7 +287,8 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
             "matrix": None if not rep["matrix"] else {
                 "position": rep["matrix"]["position"], "levels": rep["matrix"]["levels"],
                 "rows": [{"form": r["form"], "parts": r["parts"], "result": r["result"], "weight": r.get("weight"),
-                          "character": r["character"], "depth": r["depth"], "failed_ids": r.get("failed_ids", [])}
+                          "character": r["character"], "depth": r["depth"], "failed_ids": r.get("failed_ids", []),
+                          "why": r.get("why_text")}
                          for r in rep["matrix"]["rows"]]},
             "matrices": [{"context": m["context"], "position": m["position"], "position_label": m["position_label"],
                           "forming": m["forming"], "span_prices": m["span_prices"], "levels": m["levels"],
@@ -274,6 +297,7 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
                           "rejected": sum(1 for r in m["rows"] if r["result"] == "FAIL")} for m in rep["matrices"]],
             "scenarios": rep["scenarios"], "scenario_events": rep["scenario_events"], "live": rep["live"],
             "time_live": rep.get("time_live"),
+            "target_monitor": rep.get("target_monitor"), "five_position": rep.get("five_position") or {},
             "relabel": rep["relabel"], "calibration": rep["calibration"], "not_nested": rd.get("not_nested", []),
             "verification": rep["verification"], "status": rep["status"],
             "marathi": marathi_tables(rep)}

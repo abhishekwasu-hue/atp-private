@@ -97,7 +97,28 @@ def run(bars, policy: Policy | None = None, *, cutoff: int | None = None, last_p
     nesting(readings, policy)
     out = combine(readings, policy, bars=rows)
     out["origin"] = origin_check(out["primary"], [vars(r) for r in rows], policy)
+    out["five_position"] = five_positions(out, readings)
     return out
+
+
+def five_positions(out: dict, readings: list[dict]) -> dict:
+    """Prompt 9 E4 (EWP-C0): a complete five (primary / alternate) is placed in the next larger reading (same merge
+    setting) before it may state the larger trend; a five that does not fit there is "A or 1", never a complete
+    correction (ew_ewp.five_position)."""
+    from ew_ewp import five_position
+    widths = {_key(e["count"]): e["widths"] for e in out.get("pooled") or []}
+    res = {}
+    for role in ("primary", "alternate"):
+        c = out.get(role)
+        if not c:
+            continue
+        w = max(widths.get(_key(c)) or [0])
+        up = sorted({r["width"] for r in readings if r["width"] > w})
+        larger = [x for r in readings if up and r["width"] == up[0] for x in (r.get("ranked") or [])]
+        got = five_position(c, larger)
+        if got is not None:
+            res[role] = got
+    return res
 
 
 def fits_as_leg(count: dict, larger: list[dict]) -> bool:
