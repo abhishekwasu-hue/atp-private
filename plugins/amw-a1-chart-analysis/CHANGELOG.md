@@ -1,5 +1,26 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.20.0: remaining gap items of orders 5-8 (prompts 6-9), reached from ew_engine.run
+
+- O5 S1 / S2 / L1: `ew_engine.run_group` (+ `analyze.py --group`) runs related instruments together; every
+  Policy.instrument_groups group gets the Comparison section (`ew_full.comparison_section`) in each member's Marathi
+  tables; the engine's full report carries `compare_row` (ew_full.group_rows). `analyze_group` is kept.
+- O5 K-J: input `wider_bars` -> the engine reads the series with the earlier bars and logs `wider_view` (both origins,
+  origin moved, relabel log; Marathi "Wider view" table).
+- O5 L2: a test drives `ew_engine.run` itself (no hand-set live state) to a drawn target zone, both directions, replay.
+- O8 E6 / K-E6: `ew_ewp.measure_point` / `signed_depth` (orthodox_end / depth_from_orthodox): matrix depth, PR,
+  velocity, overbalance and the count's whole-correction measure end at the orthodox end; the extreme so far while
+  forming (`forming` passed from ew_full.matrices through span_readings / correction_matrix) (Q68).
+- O8 F6: `ew_ewp.lesser_second_wave` on wave-2 matrix rows, wave 1's wave (ii) from `ew_full._prior_lower_second` (Q69).
+- O8 F8: triangle counts' `time.apex` (`triangle_apex`) and a Marathi time-table line (Q71).
+- O8 F10: `ew_ewp.wave4_extreme` -> `golden_division(..., p4_extreme)` in `extra_levels` (Q71).
+- O8 F14: commodity wave-4 triangle -> F11 expects an extended fifth; `five_position` reports `phase` (new extreme or
+  overlapping phases, context only) (Q70).
+- O8 K-E4: `ew_ewp.after_motive` via `ew_readings.after_motive_labels` -> `full.after_motive` and a Marathi EWP-C0 line:
+  the five after a complete impulse is "A or 1", the following three "B" (Policy.after_motive_newest, Q67).
+- test_ew_m3_m6: the expanding-diagonal expectedFailure is now an explicit assertion that EWP-M2 FAILs.
+- Tests: tests/test_ew_p58_final.py (synthetic, both directions), tests/test_ew_p58_final_keys.py (K-E4 / K-E6 keys).
+
 ## 0.19.0: remaining PARTIAL rows of orders 1-3 (build prompt, follow-ups 1 and 2)
 
 - M3-d: I-R4 on the legs' read forms (`ew_rules.subdivision_forms`): waves 1 / 5 motive (a leading diagonal only as 1,

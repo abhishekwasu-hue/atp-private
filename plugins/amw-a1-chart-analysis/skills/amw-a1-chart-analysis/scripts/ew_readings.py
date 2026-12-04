@@ -97,11 +97,27 @@ def run(bars, policy: Policy | None = None, *, cutoff: int | None = None, last_p
     nesting(readings, policy)
     out = combine(readings, policy, bars=rows)
     out["origin"] = origin_check(out["primary"], [vars(r) for r in rows], policy)
-    out["five_position"] = five_positions(out, readings)
+    out["five_position"] = five_positions(out, readings, policy)
+    out["after_motive"] = after_motive_labels(rows, policy, cutoff=cutoff)
     return out
 
 
-def five_positions(out: dict, readings: list[dict]) -> dict:
+def after_motive_labels(rows: list, policy: Policy, *, cutoff: int | None = None) -> dict | None:
+    """Prompt 9 E4 / K-E4 (EWP-C0) in the engine: after a complete motive move, a five against it is "A or 1" (never a
+    complete correction) and the three that follows is "B" (ew_ewp.after_motive), read on each reading's swings from
+    the smallest width up; the first reading where the sequence reads is reported with its width."""
+    from ew_ewp import after_motive
+    from ew_pivots import multi_degree
+    for width, merge, pol in reading_policies(policy):
+        if not merge:
+            continue
+        got = after_motive(multi_degree(rows, pol, cutoff=cutoff)["middle"], pol)
+        if got:
+            return {**got, "reading": f"w{width}"}
+    return None
+
+
+def five_positions(out: dict, readings: list[dict], policy: Policy | None = None) -> dict:
     """Prompt 9 E4 (EWP-C0): a complete five (primary / alternate) is placed in the next larger reading (same merge
     setting) before it may state the larger trend; a five that does not fit there is "A or 1", never a complete
     correction (ew_ewp.five_position)."""
@@ -115,7 +131,7 @@ def five_positions(out: dict, readings: list[dict]) -> dict:
         w = max(widths.get(_key(c)) or [0])
         up = sorted({r["width"] for r in readings if r["width"] > w})
         larger = [x for r in readings if up and r["width"] == up[0] for x in (r.get("ranked") or [])]
-        got = five_position(c, larger)
+        got = five_position(c, larger, policy)
         if got is not None:
             res[role] = got
     return res

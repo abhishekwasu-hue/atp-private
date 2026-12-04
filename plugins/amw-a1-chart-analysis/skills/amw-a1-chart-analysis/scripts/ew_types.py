@@ -217,6 +217,10 @@ class Policy:
     instrument_class: str = "index"
     few_overlaps: int = 1
     combination_sideways: float = .382
+    # Prompt 9 K-E4 in the engine (ew_ewp.after_motive, OPEN_QUESTIONS Q67): the three that follows the five must end
+    # at one of the `after_motive_newest` newest swings of the reading (the moves after a motive are read at the end of
+    # the chart, where the labels are used).
+    after_motive_newest: int = 2
 
     def __post_init__(self):
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
@@ -241,7 +245,7 @@ class Policy:
             raise ValueError("Invalid matrix / comparison policy")
         if self.instrument_class not in ("index", "commodity") or not 0 < self.split_penalty <= 1 \
                 or not 0 <= self.equal_band < 1 or self.slowdown_ratio <= 0 or self.target_overshoot < 0 \
-                or self.few_overlaps < 0 or self.combination_sideways < 0:
+                or self.few_overlaps < 0 or self.combination_sideways < 0 or self.after_motive_newest < 1:
             raise ValueError("Invalid prompt 9 (EWP) policy")
         lo, hi = self.price_label_height_px
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \

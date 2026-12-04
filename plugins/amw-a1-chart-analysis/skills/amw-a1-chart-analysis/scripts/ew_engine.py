@@ -2,7 +2,10 @@
 overlay.py and auto_chart.py.
 
 run(bars, data, cutoff) -> {"primary", "alternate", "agreement", "dual_plan", "levels", "clusters", "channels",
-"thrust", "setups", "confirmations", "management", "policy", "warnings"}.
+"thrust", "setups", "confirmations", "management", "policy", "warnings"}; with data["wider_bars"] (earlier closed bars)
+the chart is read with them added and "wider_view" logs the relabel (prompt 6 K-J).
+run_group({name: (bars, data)}, data) -> the same per instrument plus the Policy.instrument_groups comparisons
+(prompt 6 S1 / S2), printed as the Comparison section of each member's Marathi tables (L1).
 
 Context for the A1 lifecycle only: it never changes the A1 status, never sizes, never places orders
 (execution_eligible is always False, C3). Closed bars up to `cutoff` only (C1). No clock logic (C2).
@@ -242,6 +245,16 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     data = data or {}
     policy = Policy.from_data(data)
     rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
+    # Prompt 6 N5 / K-J: `wider_bars` = closed bars BEFORE the visible ones (the "wider view" the origin check asks for).
+    # The chart is then read with them added (the origin may move to an earlier confirmed swing) and the visible-bars
+    # reading's labels are logged against the wider count (ew_readings.wider_view / relabel_log).
+    narrow = None
+    if data.get("wider_bars") and rows:
+        first = rows[0]["t"]
+        earlier = sorted({r["t"]: r for r in (_row(b) for b in data["wider_bars"]) if r["t"] < first}.values(),
+                         key=lambda r: r["t"])
+        if earlier:
+            narrow, rows = rows, earlier + rows
     if len(rows) < 3:
         return {"primary": None, "alternate": None, "agreement": None, "dual_plan": False, "levels": [],
                 "clusters": [], "channels": [], "thrust": None, "setups": [], "confirmations": [],
@@ -299,15 +312,50 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
         out["live"] = out["full"].get("live")
         # Prompt 8 CH-OUT: the line table (line, anchors, value at the last bar, distance, events) in the report.
         out["full"]["marathi"] += "\n".join(bl.marathi_section(lines))
+        if narrow is not None:
+            from ew_full import wider_section
+            from ew_readings import wider_view
+            view = wider_view(narrow, rows, policy, cutoff=cutoff)
+            out["wider_view"] = {"narrow_origin": view["narrow"]["origin"], "wide_origin": view["wide"]["origin"],
+                                 "origin_moved": view["origin_moved"], "relabel": view["relabel"],
+                                 "narrow_primary": view["narrow"]["primary"] and view["narrow"]["primary"]["pattern"],
+                                 "wide_primary": view["wide"]["primary"] and view["wide"]["primary"]["pattern"]}
+            out["full"]["marathi"] += "\n" + "\n".join(wider_section(view))
     return out
+
+
+def run_group(instruments: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
+    """Prompt 6 S1 / S2 / L1: related instruments in ONE engine run. `instruments` = {name: (bars, data)}; each is read
+    by run() (the full engine included, its own input settings); every Policy.instrument_groups group (the group input
+    `data`'s Policy) with at least two names present gets the side-by-side comparison (ew_live.compare over
+    ew_full.group_rows: position, pattern, depth, character, weight, invalidation). A different character is normal and
+    never a reject; direction agreement is context only unless Policy.compare_direction_scored. The Comparison section
+    is appended to the Marathi tables of every member of the group."""
+    from ew_full import comparison_section
+    from ew_live import compare
+    policy = Policy.from_data(data)
+    reports = {name: run(bars, d or {}, cutoff) for name, (bars, d) in instruments.items()}
+    comparisons = {}
+    for group, names in (policy.instrument_groups or {}).items():
+        present = [n for n in names if n in reports and reports[n].get("full")]
+        if len(present) < 2:
+            continue
+        comp = compare([{**reports[n]["full"]["compare_row"], "instrument": n} for n in present], policy=policy)
+        comparisons[group] = comp
+        text = "\n".join(comparison_section(comp, group))
+        for n in present:
+            reports[n]["full"]["marathi"] += "\n" + text
+            reports[n]["full"].setdefault("comparisons", {})[group] = comp
+    return {"reports": reports, "comparisons": comparisons}
 
 
 def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
     """Prompt 6: the readings, the cross-check, the matrix of the latest correction, the verification (ew_full)."""
-    from ew_full import analyze, marathi_tables
+    from ew_full import analyze, group_rows, marathi_tables
     rep = analyze(rows, data, cutoff=cutoff)
     rd = rep["readings"]
-    return {"agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
+    return {"compare_row": {k: v for k, v in group_rows({None: rep})[0].items() if k != "instrument"},
+            "agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
             "pooled": [{"pattern": e["count"]["pattern"], "anchors": [a[1] for a in e["count"]["anchors"]],
                         "weight": e["weight"], "readings": e["readings"], "why": e["count"].get("why_text")}
                        for e in rd["pooled"][:4]],
@@ -325,6 +373,7 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
             "scenarios": rep["scenarios"], "scenario_events": rep["scenario_events"], "live": rep["live"],
             "time_live": rep.get("time_live"),
             "target_monitor": rep.get("target_monitor"), "five_position": rep.get("five_position") or {},
+            "after_motive": rep.get("after_motive"),
             "relabel": rep["relabel"], "calibration": rep["calibration"], "not_nested": rd.get("not_nested", []),
             "verification": rep["verification"], "status": rep["status"],
             "marathi": marathi_tables(rep)}
