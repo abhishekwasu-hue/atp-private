@@ -159,16 +159,34 @@ def lines_log(relabels: list, bars: list[dict], policy: Policy) -> list[dict]:
     return out
 
 
-def thrust(count: dict | None, bars: list[dict]) -> dict | None:
-    """Minimum thrust after a complete 5-leg triangle (start of A + ends of A..E)."""
+def thrust(count: dict | None, bars: list[dict], pool: list[dict] | None = None) -> dict | None:
+    """Minimum thrust after a complete 5-leg triangle (start of A + ends of A..E). Order 1 M5 (spec 3.3): when this
+    triangle is the E leg of a larger complete triangle in `pool`, the larger triangle is measured."""
     if not count or not count["pattern"].startswith("triangle") or len(count["anchors"]) != 6:
         return None
     imap = {b["t"]: i for i, b in enumerate(bars)}
-    pts = [(imap.get(a[0]), a[1]) for a in count["anchors"]]
-    if any(x is None for x, _ in pts):
+
+    def points(c):
+        pts = [(imap.get(a[0]), a[1]) for a in c["anchors"]]
+        return None if any(x is None for x, _ in pts) else pts
+
+    def kind_of(c):
+        return "expanding" if "expanding" in str(c.get("subtype")) else "contracting"
+
+    pts = points(count)
+    if pts is None:
         return None
-    kind = "expanding" if "expanding" in str(count.get("subtype")) else "contracting"
-    lv = fib.triangle_thrust(pts, -count["direction"], kind)
+    larger, larger_kind = None, None
+    for other in pool or []:
+        if other is count or not str(other.get("pattern", "")).startswith("triangle") or len(other["anchors"]) != 6:
+            continue
+        if other.get("status") == "FAIL":
+            continue
+        op = points(other)
+        if op is not None and fib.contains_as_e(op, pts):
+            larger, larger_kind = op, kind_of(other)
+            break
+    lv = fib.triangle_thrust_for(pts, -count["direction"], kind_of(count), larger, larger_kind)
     lv["t"] = count["anchors"][-1][0]
     return lv
 
@@ -197,6 +215,15 @@ def cluster_band(count: dict | None, policy: Policy) -> float | None:
     return policy.cluster_tolerance * (max(prices) - min(prices))
 
 
+def source_swing(level: dict) -> frozenset:
+    """Order 2 item 8 (notes_FibDecks C2 "levels from at least 2 different source swings"): the swing a level is
+    measured from = its first two anchors (every M5 formula's base: retracement of P0-P1, w3 from P2 on w1, C from B on
+    A, w5 from P4 on net(P0..P3), the B-D / 2-4 base of a channel line). A retracement of a swing and a projection of
+    the same swing from a later pivot share one source swing. Prices only (the labels differ between modules)."""
+    anchors = list(level.get("anchors") or ())
+    return frozenset(round(float(p), 10) for _, p in anchors[:2])
+
+
 def price_clusters(levels: list[dict], count: dict | None, policy: Policy) -> list[dict]:
     """M5 clusters inside the band, kept only with >= 3 levels from >= 2 different source swings (anchor sets)."""
     band = cluster_band(count, policy)
@@ -204,7 +231,7 @@ def price_clusters(levels: list[dict], count: dict | None, policy: Policy) -> li
         return []
     out = []
     for c in fib.clusters(levels, band):
-        sources = {lv["anchors"] for lv in c["levels"]}
+        sources = {source_swing(lv) for lv in c["levels"]}
         if c["count"] >= CLUSTER_MIN_LEVELS and len(sources) >= CLUSTER_MIN_SOURCES:
             out.append(dict(c, band=band))
     return out
@@ -247,7 +274,7 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
                        + [dict(c, name="Prior " + c["name"], prior=True)
                           for c in channels(None, rows, policy, (lines["prior"] or {}).get("report"))],
            "lines": lines, "lines_log": lines_log(counts.get("relabels", []), rows, policy),
-           "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "thrust": thrust(primary, rows, counts.get("ranked")) or thrust(alternate, rows, counts.get("ranked")),
            "thrust_a_leg": thrust_a_leg(primary) or thrust_a_leg(alternate),
            "relabels": [{k: v for k, v in e.items() if k not in ("old_count", "new_count")} for e in counts.get("relabels", [])],
            "stale": [stale_view(c) for c in counts.get("stale", [])],
@@ -395,7 +422,9 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
         found = []
         out["warnings"] = out["warnings"] + [f"setups not computed: {error}"]
     out["setups"] = found
-    out["management"] = [{"setup": x["id"], "phase": "ARMED", "stop_level": x["invalidation_level"]}
+    # Order 1 M9: each row's tighten triggers come from its own setup (ids can repeat across a dual plan).
+    out["management"] = [{"setup": x["id"], "phase": "ARMED", "stop_level": x["invalidation_level"],
+                          "tighten_triggers": tighten_triggers(x, out, rows, policy)}
                          for x in found if x.get("invalidation_level") is not None]
     values = cf.rsi(bars, policy.rsi_period)
     for name, count in (("primary", primary), ("alternate", alternate)):
@@ -405,9 +434,39 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
         tag = cf.wave_pair_divergence(probe, values, bars)
         side = st.implied_side(count)
         tag["count"] = name
+        tag["rsi_period"], tag["rsi_period_source"] = policy.rsi_period, Policy.rsi_period_source(data)
         if side is not None:
             tag["agreement"] = cf.conflict(side, [tag.get("type")])["tag"]
         out["confirmations"].append(tag)
+
+
+def tighten_triggers(setup: dict, out: dict, rows: list[dict], policy: Policy) -> list[dict]:
+    """Order 1 M9: the tighten triggers (ew_manage.detect_triggers) of a TRIGGERED setup, on the closed bars after its
+    trigger bar. Inputs come only from the engine output: the count's M5 multiples in the setup direction, the book's
+    minimum target where the book states one (diagonal origin for S2-S4, triangle thrust for S9-S11), the count's wave-4
+    form and the last leg's lower-degree count. An ARMED / INVALIDATED setup has none."""
+    import ew_manage as mg
+    from ew_counts import composition_forms
+    if setup.get("state") != "TRIGGERED" or setup.get("triggered_t") is None:
+        return []
+    side = 1 if setup["side"] == "LONG" else -1
+    count = out["alternate"] if setup.get("plan") == "ALTERNATE" else out["primary"]
+    if not count:
+        return []
+    minimum = None
+    if setup["id"] in ("S2", "S3", "S4"):
+        minimum = count["anchors"][0][1]                                  # book: minimum target = the diagonal origin
+    elif setup["id"] in ("S9", "S10", "S11") and out.get("thrust"):
+        minimum = out["thrust"]["price"]                                   # book: thrust_min after the triangle
+    wave4, leg = None, None
+    if count["pattern"] in MOTIVE and count["direction"] == side:
+        forms, _ = composition_forms(count)
+        wave4 = forms[3] if forms and len(forms) > 3 else None
+        leg = next((c for c in out.get("_lower_primary") or [] if c.get("direction") == side), None) \
+            if setup.get("plan") != "ALTERNATE" else None
+    targets = [lv for lv in out["levels"] if bool(lv.get("alternate")) == (setup.get("plan") == "ALTERNATE")]
+    return mg.detect_triggers(side, rows, after_t=setup["triggered_t"], targets=targets, minimum_target=minimum,
+                              wave4_form=wave4, target_leg=leg, break_semantics=policy.break_semantics)
 
 
 def pivot_coverage(rows: list[dict], primary: dict | None, policy: Policy) -> dict:

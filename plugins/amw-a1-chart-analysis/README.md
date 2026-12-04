@@ -35,6 +35,9 @@ broker execution is disabled and missing evidence means WAIT.
   weight), a five never a complete correction (EWP-C0), at most one zigzag in a double / triple three (EWP-K2); orthodox
   pivots (hollow marker for a non-orthodox extreme). Guides F1-F14 weight only; their IDs and numbers show in the "why"
   column. Gorman & Kennedy stays the base. Details: `usage.md` ("Frost & Prechter additions"); defaults: Q51-Q58.
+- v0.19.0: remaining gap items of orders 1-3: I-R4 on leg forms, net retracement of every complete correction, book
+  ratio sets only in the plans, nested-E triangle thrust, source-swing clusters, tighten-trigger detection, the
+  screenshot bundle's engine section, RSI period source. Details: `usage.md` ("Orders 1-3 gap items"); defaults: Q60-Q66.
 
 ## Claude Code (auto-update from this repository)
 

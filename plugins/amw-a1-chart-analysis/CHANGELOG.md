@@ -1,5 +1,29 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.19.0: remaining PARTIAL rows of orders 1-3 (build prompt, follow-ups 1 and 2)
+
+- M3-d: I-R4 on the legs' read forms (`ew_rules.subdivision_forms`): waves 1 / 5 motive (a leading diagonal only as 1,
+  an ending diagonal only as 5), wave 3 an impulse, waves 2 / 4 corrective; unread legs are not evidence (Q66).
+- M3-l: `correction_net_retracement` (M3-NET): a complete zigzag / flat / triangle / combination must end beyond its
+  start in its own direction (Q62).
+- M5-c / INT-b: `advance_plans.projections` takes every role from the book set (`book_ratios`: waves 2 / 3 / 4, zigzag
+  C, flat C by subtype, zigzag B as the band edges by B's form, flat B = A); the global ratio list is no longer read (Q63).
+- M5-f: `ew_fib.triangle_thrust_for` / `contains_as_e`; `ew_engine.thrust` measures the larger triangle when the
+  triangle is the E of a larger one in the ranked pool (`nested_e`).
+- M6-e: `extension.degree_basis` and `ew_counts.extension_degree_check` expose the subwave vs next-higher-degree basis
+  of the extension post-mortem (logic unchanged, Q64).
+- M9-b: `ew_manage.detect_triggers` (a, b, c, d, f from closed bars / counts; e FAST_MOVE undefined, Q60);
+  `ew_engine.tighten_triggers` fills `management[].tighten_triggers` for TRIGGERED setups (`setup.triggered_t`).
+- INT-c: `screenshot_bundle.engine_context` -> report key `elliott_engine` (M4 score, M6 rank / agreement / flags,
+  M5 levels, M7 setups on the recorded counts).
+- INT-e: the "no cluster" line names the set tolerance (it said "not set" even with the owner's 8%); RSI lines show
+  the period and whether it came from the input (Q3 / Q65).
+- Order 2 item 8: clusters need >= 2 source swings, a level's source swing being its measured base (Q61).
+- Order 3 item 6: OPEN_QUESTIONS Q5 / Q12 corrected to the owner's tolerances (fib_fit .05, cluster .08).
+- Tests: tests/test_ew_orders_1_3_gaps.py (made-up numbers, bull and bear) for every row incl. the test-only rows
+  M3-e/g/i/j, M4-d/f, M5-b, M8-b/c, M10-b, INT-d, T3, Q3 and the calibration script (book cases private, AMW_TRADE_DATA).
+  No existing test or key changed; the 5 reference charts keep their primary / alternate, setups and clusters.
+
 ## 0.18.0: prompt 9 - additions from "Elliott Wave Principle" (Frost & Prechter), order 8
 
 Source notes: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...). Gorman & Kennedy stays the base.

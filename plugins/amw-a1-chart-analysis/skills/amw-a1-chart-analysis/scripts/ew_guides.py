@@ -145,13 +145,16 @@ def extension(p: Sequence[float], subwaves: dict, policy: Policy) -> dict:
         return _g(INSUFFICIENT, reason="needs a complete five-wave count")
     lens = _lens(p)
     motive = {1: lens[0], 3: lens[2], 5: lens[4]}
-    found, methods = [], {}
+    found, methods, basis = [], {}, {}
     for k, lk in motive.items():
         others = max(v for j, v in motive.items() if j != k)
         sub = [a[1] for a in subwaves.get(k, [])] if subwaves else []
         smax = _sub_motive_max(sub)
         if smax is not None:
             methods[k] = "BOOK"
+            # Order 1 M6 (spec 5): the comparison is between wave k's own motive subwaves (one degree lower) and the
+            # other motive waves of this impulse, which are the next-higher degree relative to those subwaves.
+            basis[k] = {"subwave_max": smax, "next_higher_degree_max": others}
             if smax >= others:
                 found.append(k)
         else:
@@ -159,7 +162,7 @@ def extension(p: Sequence[float], subwaves: dict, policy: Policy) -> dict:
             if lk >= policy.extension_ratio_fallback * others:
                 found.append(k)
     return _g(PASS if len(found) == 1 else WARN, extended=found[0] if len(found) == 1 else None, candidates=found,
-              method=methods, source=SOURCE)
+              method=methods, degree_basis=basis, source=SOURCE)
 
 
 def _about(a: float, b: float, tol: float) -> bool:

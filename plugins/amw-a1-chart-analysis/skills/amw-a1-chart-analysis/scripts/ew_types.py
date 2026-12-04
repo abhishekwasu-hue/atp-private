@@ -271,6 +271,13 @@ class Policy:
             values.setdefault("approximate_bars", tuple(shot["approximate_bars"]))
         return cls(**values)
 
+    @staticmethod
+    def rsi_period_source(data: dict | None) -> str:
+        """Order 1 Q3: INPUT when the analysis input carries the user's `rsi_period` (top level or `ew_policy`), else
+        DEFAULT (the plugin's code default, which is not the dashboard value; owner rule A.2)."""
+        data = data or {}
+        return "INPUT" if "rsi_period" in data or "rsi_period" in (data.get("ew_policy") or {}) else "DEFAULT"
+
     def as_dict(self) -> dict:
         return asdict(self)
 

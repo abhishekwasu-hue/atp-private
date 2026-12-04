@@ -259,6 +259,28 @@ def triangle_thrust(points: Sequence[tuple[int, float]], d_next: int, kind: str 
     return lv
 
 
+def contains_as_e(outer: Sequence[tuple[int, float]], inner: Sequence[tuple[int, float]]) -> bool:
+    """True when `inner` (a triangle's 6 points) is the E leg of `outer`: it starts at outer's D end and ends at
+    outer's E end (same bar and price)."""
+    return (len(outer) == 6 and len(inner) == 6 and tuple(inner[0]) == tuple(outer[4])
+            and tuple(inner[-1]) == tuple(outer[5]))
+
+
+def triangle_thrust_for(points: Sequence[tuple[int, float]], d_next: int, kind: str = "contracting",
+                        larger: Sequence[tuple[int, float]] | None = None, larger_kind: str | None = None) -> Level:
+    """Book (spec 3.3): "if wave E is itself a triangle, still measure the larger triangle". When `points` is the E leg
+    of `larger` (contains_as_e), the thrust is measured on the larger triangle (its own kind); otherwise on `points`."""
+    if larger is not None and contains_as_e(larger, points):
+        lv = triangle_thrust(larger, d_next, larger_kind or kind)
+        lv["nested_e"] = True
+        lv["measured_on"] = "larger triangle (E is itself a triangle)"
+        return lv
+    lv = triangle_thrust(points, d_next, kind)
+    lv["nested_e"] = False
+    lv["measured_on"] = "this triangle"
+    return lv
+
+
 def zone_midpoint(a: float, b: float) -> float:
     """Midpoint of a two-level target zone (book K2: see the private key file K2)."""
     return (a + b) / 2.0

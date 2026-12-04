@@ -35,7 +35,7 @@ CORRECTIVE_FAMILIES = {"zigzag", "flat", "regular_flat", "expanded_flat", "runni
 _EWP_MOTIVE = {"wave_3_progress": "EWP-M3", "wave_4_vs_wave_3": "EWP-M2", "wave_3_not_shortest_pct": "EWP-M4",
                "correction_not_a_five": "EWP-C0"}
 RULE_IDS_MOTIVE = {"wave_2_origin": "I-R1", "wave_3_not_shortest": "I-R2", "wave_4_territory": "I-R3", "subdivisions": "I-R4",
-                   **_EWP_MOTIVE}
+                   "subdivision_forms": "I-R4", **_EWP_MOTIVE}
 RULE_IDS_DIAGONAL = {"wave_2_origin": "D-R1", "wave_3_not_shortest": "D-R1", "diagonal_lengths": "D-R3",
                      "diagonal_geometry": "D-R3", "wave_position": "D-R4/D-R6", "subdivisions": "D-R5/D-R6", **_EWP_MOTIVE}
 RULE_IDS = {"zigzag": {"subdivisions": "Z-R1", "B_retracement": "Z-R2"},
@@ -45,6 +45,9 @@ RULE_IDS = {"zigzag": {"subdivisions": "Z-R1", "B_retracement": "Z-R2"},
             "double_three": {"component_count": "C-R1", "triangle_placement": "C-R2", "one_triangle_at_most": "C-R2",
                              "X_never_triangle": "C-R3", "one_zigzag_at_most": "EWP-K2"}}
 RULE_IDS["triple_zigzag"], RULE_IDS["triple_three"] = RULE_IDS["double_zigzag"], RULE_IDS["double_three"]
+# Order 1 M3 (last line): every correction achieves some net retracement of the wave it corrects.
+for _pattern in ("zigzag", "flat", "triangle", "double_zigzag", "double_three"):
+    RULE_IDS[_pattern]["correction_net_retracement"] = "M3-NET"
 RULE_IDS["triangle_running"] = RULE_IDS["triangle"]
 
 
@@ -145,7 +148,13 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
     elif pattern in TRIANGLE:
         _triangle(p, L, n, times, position, subdivisions, policy, check, guide, out, level)
     else:
-        _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, prices)
+        _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, prices,
+                forms=forms)
+    if pattern not in MOTIVE and pattern not in DIAGONAL and complete and n == expected:
+        # Order 1 M3: "every correction must achieve some net retracement of the wave it corrects". The correction runs
+        # in the direction of its first leg (d), against the wave it corrects, so its end must lie beyond its start in
+        # that direction (net of the whole correction, not B vs A). Checked once the correction is complete.
+        check("correction_net_retracement", p[-1] > 0, margin=p[-1])
     if invalidation is not None:
         out["invalidation"] = {"price": float(invalidation), "scope": "USER", "reason": "supplied"}
     out["status"] = worst(rules.values())
@@ -301,7 +310,39 @@ def _shortest(L, n, complete):
     return None
 
 
-def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, raw=None):
+_LEG_FORMS_ALLOWED = {0: {"impulse", "leading", "diagonal"}, 1: {"corrective"}, 2: {"impulse"}, 3: {"corrective"},
+                      4: {"impulse", "ending", "diagonal"}}
+
+
+def _leg_family(form) -> str | None:
+    """A leg's read form -> impulse | leading | ending | diagonal | corrective (None = unread / unknown name)."""
+    if form is None:
+        return None
+    name = str(form)
+    if name in MOTIVE:
+        return "impulse"
+    if name.startswith("leading"):
+        return "leading"
+    if name.startswith("ending"):
+        return "ending"
+    if "diagonal" in name:
+        return "diagonal"
+    if name in CORRECTIVE_FAMILIES or name in TRIANGLE or name.endswith(("zigzag", "flat", "three", "triangle")):
+        return "corrective"
+    return None
+
+
+def subdivision_forms(forms) -> bool | None:
+    """I-R4 on the legs' read forms (order 1 M3): waves 1 and 5 motive (impulse or diagonal; a leading diagonal only as
+    wave 1, an ending diagonal only as wave 5), wave 3 an impulse (never a diagonal), waves 2 and 4 corrective.
+    None when no leg form was read (an unread leg is not evidence either way)."""
+    read = [(i, _leg_family(f)) for i, f in enumerate(list(forms or [])[:5])]
+    read = [(i, k) for i, k in read if k is not None]
+    return None if not read else all(k in _LEG_FORMS_ALLOWED[i] for i, k in read)
+
+
+def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, raw=None,
+            forms=None):
     diagonal = pattern in DIAGONAL
     # Prompt 9 E4 (EWP-C0): a five-wave structure is never a complete correction; in a corrective position it is the
     # correction's A or wave 1 of a new trend, so that label is rejected.
@@ -314,6 +355,9 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
     else:
         wanted = {(5, 3, 5, 3, 5)}
     check("subdivisions", None if subdivisions is None else tuple(subdivisions) in wanted)
+    leg_forms = None if diagonal else subdivision_forms(forms)
+    if leg_forms is not None:
+        check("subdivision_forms", leg_forms)                              # I-R4 by family, not only 5/3 counts
     if n >= 3:
         check("wave_2_origin", p[2] > 0, margin=p[2])                      # I-R1
         out["invalidation"] = {"price": level(0.0), "scope": "WAVE_RULE",

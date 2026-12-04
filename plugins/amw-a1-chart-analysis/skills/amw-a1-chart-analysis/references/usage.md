@@ -65,6 +65,16 @@ breaks with their relabel attempt (`degree_relabel`) and the book's bar-count pr
 forming correction (bars elapsed, TR, next window ahead, character). Charts: time boxes "PR | TR | character" and
 windows as light vertical bands labelled by ratio. Thresholds: OPEN_QUESTIONS Q28, Q48-Q50.
 
+### Orders 1-3 gap items (v0.19.0)
+
+Rules: I-R4 on read leg forms (`subdivision_forms`), every complete correction nets a retracement (`correction_net_retracement`,
+M3-NET). Plans (`advance_plans.projections`) use the book set per wave role only (Q63). Triangle thrust: an E that is itself
+a triangle is measured on the larger triangle (`ew_fib.triangle_thrust_for`, `nested_e`). Clusters count source swings
+(Q61). `elliott.management[].tighten_triggers`: tighten triggers (a)(b)(c)(d)(f) detected from closed bars / counts after
+a TRIGGERED setup's trigger bar (Q60). RSI tags carry `rsi_period` / `rsi_period_source` (Q65). Screenshot bundles add
+`elliott_engine` (M4 score, M6 rank, M5 levels, M7 setups on the recorded counts; approximate, provisional).
+Defaults: OPEN_QUESTIONS Q60-Q66.
+
 ### Frost & Prechter additions (v0.18.0, prompt 9)
 
 Source: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...); the Gorman & Kennedy spec stays the
