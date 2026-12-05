@@ -263,6 +263,41 @@ class Policy:
     whole_series: bool = False
     topdown: bool = True
     nest_rejected_max: int = 20
+    # Prompt 12, PART X1 (screenshot candle extraction, digitize.extract_candles). The book and the owner give no numbers
+    # for these; they are measurement settings, not trading rules.
+    # X1.1 the bar pitch is read from the image (periodogram of the column edge signal) between `extract_min_pitch_px`
+    # and `extract_max_pitch_px`; a multiple k x peak (k = 2..4) is the pitch when its power is >= `extract_harmonic_share`
+    # of the peak's (the peak was a harmonic; a true pitch has almost no power at 2 x itself). Any blob wider than
+    # `max_candle_width_pitch` x pitch is split into single candles (never merged).
+    max_candle_width_pitch: float = 1.25
+    extract_min_pitch_px: float = 2.0
+    extract_max_pitch_px: float = 80.0
+    extract_harmonic_share: float = .2
+    # X1.2 object rejection: anything wholly above the candle series' highest high by more than `header_gap` px (or
+    # below its lowest low) is header / legend; a component is a glyph when >= `extract_glyph_share` of its columns hold
+    # two separate strokes; a filled box (fill >= `extract_tag_fill`) touching the pane's side is a tag; specks under
+    # `extract_speck_px` pixels are noise. Candidates join the series when the next one lies within `extract_link_bars`
+    # pitches in time and within `extract_link_gap_ranges` x the median candle height in price; a separate run joins only
+    # with at least `extract_min_chain` candles. Pieces of one candle cut by a drawn line (stacked in one time column, at
+    # most `extract_join_gap_px` apart) are joined again.
+    # Colour consistency: candle ink needs >= `extract_chroma_share` of its candle colour's chroma and a hue within
+    # `extract_hue_diff` degrees (grey text / icons near a dark candle colour are not ink).
+    header_gap: int = 6
+    extract_join_gap_px: int = 3
+    extract_chroma_share: float = .25
+    extract_hue_diff: float = 45.0
+    extract_glyph_share: float = .3
+    extract_tag_fill: float = .6
+    extract_speck_px: int = 3
+    extract_link_bars: float = 2.5
+    extract_link_gap_ranges: float = 1.5
+    extract_min_chain: int = 3
+    # X1.3 sanity checks: prices within `extract_price_tolerance_px` x the price resolution of the chart's High / Low tags
+    # and last-price label; bar count within `extract_bar_count_tolerance` of span / pitch; at least
+    # `extract_min_candles` candles.
+    extract_price_tolerance_px: float = 2.0
+    extract_bar_count_tolerance: float = .05
+    extract_min_candles: int = 10
 
     def __post_init__(self):
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
@@ -305,6 +340,15 @@ class Policy:
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
                 or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
             raise ValueError("Invalid prompt 4 layout / screenshot policy")
+        if self.max_candle_width_pitch < 1 or not 2 <= self.extract_min_pitch_px < self.extract_max_pitch_px \
+                or not 0 < self.extract_harmonic_share <= 1 or self.header_gap < 0 \
+                or not 0 < self.extract_glyph_share <= 1 or not 0 < self.extract_tag_fill <= 1 \
+                or self.extract_speck_px < 0 or self.extract_link_bars < 1 or self.extract_link_gap_ranges <= 0 \
+                or self.extract_min_chain < 1 or self.extract_join_gap_px < 0 \
+                or not 0 <= self.extract_chroma_share <= 1 or not 0 < self.extract_hue_diff <= 180 \
+                or self.extract_price_tolerance_px <= 0 or not 0 < self.extract_bar_count_tolerance < 1 \
+                or self.extract_min_candles < 2:
+            raise ValueError("Invalid prompt 12 (X1 extraction) policy")
 
     @classmethod
     def from_data(cls, data: dict | None) -> "Policy":
