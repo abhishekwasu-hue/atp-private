@@ -167,11 +167,13 @@ def _level_setup(sid: str, s: int, structural: float, inval: float, style: str, 
                  policy: Policy, bars, after_t: int, targets, extra_targets: list[float] | None = None) -> dict:
     """A setup whose trigger is a fixed structural level (+ buffer)."""
     trig = structural + s * policy.trigger_buffer
-    state = ARMED
+    state, idx = ARMED, None
     if bars:
-        state, _, _ = _scan(bars, after_t, lambda i: trig, s, inval, policy.break_semantics)
+        state, _, idx = _scan(bars, after_t, lambda i: trig, s, inval, policy.break_semantics)
     tg = list(extra_targets or []) + [p for p in _target_prices(targets, s, trig) if p not in (extra_targets or [])]
-    return _setup(sid, s, trig, inval, tg, style, state, reason, count.get("pattern"))
+    out = _setup(sid, s, trig, inval, tg, style, state, reason, count.get("pattern"))
+    out["triggered_t"] = bars[idx].t if idx is not None else None          # M9: tighten triggers scan after it
+    return out
 
 
 def _line_setup(sid: str, s: int, p_a: tuple[int, float], p_b: tuple[int, float], inval: float, style: str,
@@ -188,11 +190,13 @@ def _line_setup(sid: str, s: int, p_a: tuple[int, float], p_b: tuple[int, float]
     line = _line(ia, p_a[1], ib, p_b[1])
     off = policy.trigger_buffer if offset is None else offset           # S3: ew_lines.s3_offset (one definition)
     level_at = lambda i: line(i) + s * off
-    state, hit, _ = _scan(bars, after_t, level_at, s, inval, policy.break_semantics,
-                          "CLOSED_BAR" if closed_only else None)
+    state, hit, idx = _scan(bars, after_t, level_at, s, inval, policy.break_semantics,
+                            "CLOSED_BAR" if closed_only else None)
     trig = hit if hit is not None else level_at(len(bars) - 1)
     tg = list(extra_targets or []) + [p for p in _target_prices(targets, s, trig) if p not in (extra_targets or [])]
-    return _setup(sid, s, trig, inval, tg, style, state, reason, count.get("pattern"))
+    out = _setup(sid, s, trig, inval, tg, style, state, reason, count.get("pattern"))
+    out["triggered_t"] = bars[idx].t if idx is not None else None
+    return out
 
 
 def _lowers(lower) -> list[dict]:

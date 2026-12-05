@@ -2,7 +2,10 @@
 overlay.py and auto_chart.py.
 
 run(bars, data, cutoff) -> {"primary", "alternate", "agreement", "dual_plan", "levels", "clusters", "channels",
-"thrust", "setups", "confirmations", "management", "policy", "warnings"}.
+"thrust", "setups", "confirmations", "management", "policy", "warnings"}; with data["wider_bars"] (earlier closed bars)
+the chart is read with them added and "wider_view" logs the relabel (prompt 6 K-J).
+run_group({name: (bars, data)}, data) -> the same per instrument plus the Policy.instrument_groups comparisons
+(prompt 6 S1 / S2), printed as the Comparison section of each member's Marathi tables (L1).
 
 Context for the A1 lifecycle only: it never changes the A1 status, never sizes, never places orders
 (execution_eligible is always False, C3). Closed bars up to `cutoff` only (C1). No clock logic (C2).
@@ -39,10 +42,13 @@ def base_pattern(name: str) -> str:
     return name
 
 
-def count_levels(count: dict | None) -> list[dict]:
-    """M5 levels for the next leg of one count (projections are dashed on the chart; observed anchors solid)."""
+def count_levels(count: dict | None, policy: Policy | None = None, *, ewp: bool = False) -> list[dict]:
+    """M5 levels for the next leg of one count (projections are dashed on the chart; observed anchors solid), plus the
+    prompt 9 EWP anchors when `ewp` (ew_ewp.extra_levels: F10 golden division / sharp retracements / Y = W, F11 a-leg
+    thrust, F14 commodity wave-5 targets) - independent anchors for the clusters; the drawn levels stay without them."""
     if not count:
         return []
+    from ew_ewp import extra_levels
     p = [a[1] for a in count["anchors"]]
     d, n, pattern = count["direction"], len(p), count["pattern"]
     out: list[dict] = []
@@ -81,6 +87,8 @@ def count_levels(count: dict | None) -> list[dict]:
     elif pattern.startswith("triangle") and 3 <= n < 6:
         kind = "expanding" if "expanding" in str(count.get("subtype")) else "contracting"
         out = fib.triangle_leg_levels(p, kind)
+    if ewp:
+        out = out + extra_levels(count, policy)
     for lv in out:
         lv["count"] = pattern
     return out
@@ -154,16 +162,46 @@ def lines_log(relabels: list, bars: list[dict], policy: Policy) -> list[dict]:
     return out
 
 
-def thrust(count: dict | None, bars: list[dict]) -> dict | None:
-    """Minimum thrust after a complete 5-leg triangle (start of A + ends of A..E)."""
+def thrust(count: dict | None, bars: list[dict], pool: list[dict] | None = None) -> dict | None:
+    """Minimum thrust after a complete 5-leg triangle (start of A + ends of A..E). Order 1 M5 (spec 3.3): when this
+    triangle is the E leg of a larger complete triangle in `pool`, the larger triangle is measured."""
     if not count or not count["pattern"].startswith("triangle") or len(count["anchors"]) != 6:
         return None
     imap = {b["t"]: i for i, b in enumerate(bars)}
-    pts = [(imap.get(a[0]), a[1]) for a in count["anchors"]]
-    if any(x is None for x, _ in pts):
+
+    def points(c):
+        pts = [(imap.get(a[0]), a[1]) for a in c["anchors"]]
+        return None if any(x is None for x, _ in pts) else pts
+
+    def kind_of(c):
+        return "expanding" if "expanding" in str(c.get("subtype")) else "contracting"
+
+    pts = points(count)
+    if pts is None:
         return None
-    kind = "expanding" if "expanding" in str(count.get("subtype")) else "contracting"
-    lv = fib.triangle_thrust(pts, -count["direction"], kind)
+    larger, larger_kind = None, None
+    for other in pool or []:
+        if other is count or not str(other.get("pattern", "")).startswith("triangle") or len(other["anchors"]) != 6:
+            continue
+        if other.get("status") == "FAIL":
+            continue
+        op = points(other)
+        if op is not None and fib.contains_as_e(op, pts):
+            larger, larger_kind = op, kind_of(other)
+            break
+    lv = fib.triangle_thrust_for(pts, -count["direction"], kind_of(count), larger, larger_kind)
+    lv["t"] = count["anchors"][-1][0]
+    return lv
+
+
+def thrust_a_leg(count: dict | None) -> dict | None:
+    """Prompt 9 F11 (EWP-T5): the thrust after a complete triangle = the a-leg's width from the end of e (next to the
+    book's line-gap thrust above, which is kept)."""
+    if not count or not str(count["pattern"]).startswith("triangle") or len(count["anchors"]) != 6:
+        return None
+    from ew_ewp import thrust_a_leg as a_leg
+    p = [a[1] for a in count["anchors"]]
+    lv = a_leg(p[0], p[1], p[5])
     lv["t"] = count["anchors"][-1][0]
     return lv
 
@@ -180,6 +218,15 @@ def cluster_band(count: dict | None, policy: Policy) -> float | None:
     return policy.cluster_tolerance * (max(prices) - min(prices))
 
 
+def source_swing(level: dict) -> frozenset:
+    """Order 2 item 8 (notes_FibDecks C2 "levels from at least 2 different source swings"): the swing a level is
+    measured from = its first two anchors (every M5 formula's base: retracement of P0-P1, w3 from P2 on w1, C from B on
+    A, w5 from P4 on net(P0..P3), the B-D / 2-4 base of a channel line). A retracement of a swing and a projection of
+    the same swing from a later pivot share one source swing. Prices only (the labels differ between modules)."""
+    anchors = list(level.get("anchors") or ())
+    return frozenset(round(float(p), 10) for _, p in anchors[:2])
+
+
 def price_clusters(levels: list[dict], count: dict | None, policy: Policy) -> list[dict]:
     """M5 clusters inside the band, kept only with >= 3 levels from >= 2 different source swings (anchor sets)."""
     band = cluster_band(count, policy)
@@ -187,7 +234,7 @@ def price_clusters(levels: list[dict], count: dict | None, policy: Policy) -> li
         return []
     out = []
     for c in fib.clusters(levels, band):
-        sources = {lv["anchors"] for lv in c["levels"]}
+        sources = {source_swing(lv) for lv in c["levels"]}
         if c["count"] >= CLUSTER_MIN_LEVELS and len(sources) >= CLUSTER_MIN_SOURCES:
             out.append(dict(c, band=band))
     return out
@@ -198,6 +245,16 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     data = data or {}
     policy = Policy.from_data(data)
     rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
+    # Prompt 6 N5 / K-J: `wider_bars` = closed bars BEFORE the visible ones (the "wider view" the origin check asks for).
+    # The chart is then read with them added (the origin may move to an earlier confirmed swing) and the visible-bars
+    # reading's labels are logged against the wider count (ew_readings.wider_view / relabel_log).
+    narrow = None
+    if data.get("wider_bars") and rows:
+        first = rows[0]["t"]
+        earlier = sorted({r["t"]: r for r in (_row(b) for b in data["wider_bars"]) if r["t"] < first}.values(),
+                         key=lambda r: r["t"])
+        if earlier:
+            narrow, rows = rows, earlier + rows
     if len(rows) < 3:
         return {"primary": None, "alternate": None, "agreement": None, "dual_plan": False, "levels": [],
                 "clusters": [], "channels": [], "thrust": None, "setups": [], "confirmations": [],
@@ -219,14 +276,19 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     out = {"primary": primary, "alternate": alternate, "agreement": counts["agreement"],
            "dual_plan": counts["dual_plan"], "demoted": counts["demoted"], "rejected": counts["rejected"],
            "ranked": counts["ranked"],
-           "levels": levels, "clusters": price_clusters(levels, primary, policy),
+           "levels": levels,
+           # Prompt 9 F10 / F11 / F14: the EWP anchors join the clusters as independent anchors (not drawn as levels).
+           "ewp_levels": [lv for lv in count_levels(primary, policy, ewp=True) if lv.get("item")],
+           "clusters": price_clusters(levels + [lv for lv in count_levels(primary, policy, ewp=True) if lv.get("item")],
+                                      primary, policy),
            "channels": channels(primary, rows, policy, lines["primary"])
                        + [dict(c, name="Alt " + c["name"], alternate=True)
                           for c in channels(alternate, rows, policy, lines["alternate"])]
                        + [dict(c, name="Prior " + c["name"], prior=True)
                           for c in channels(None, rows, policy, (lines["prior"] or {}).get("report"))],
            "lines": lines, "lines_log": lines_log(counts.get("relabels", []), rows, policy),
-           "thrust": thrust(primary, rows) or thrust(alternate, rows),
+           "thrust": thrust(primary, rows, counts.get("ranked")) or thrust(alternate, rows, counts.get("ranked")),
+           "thrust_a_leg": thrust_a_leg(primary) or thrust_a_leg(alternate),
            "relabels": [{k: v for k, v in e.items() if k not in ("old_count", "new_count")} for e in counts.get("relabels", [])],
            "stale": [stale_view(c) for c in counts.get("stale", [])],
            "rejected_counts": counts.get("rejected_counts", []),
@@ -243,6 +305,9 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     out["sub_count"] = forming_sub_count(primary, lower, last)
     out["retracements"] = prior_retracements(lines["prior"], policy)
     out["gaps"] = drawable_gaps(primary, rows)
+    # Prompt 10/11 CP2 / NX (report only): the confusion pair with its deciding level, and the nearest book examples.
+    out["deciding"] = decide_view(primary, alternate, last, policy)
+    out["nearest_examples"] = nearest_view(primary, data, policy)
     if ranked is None and data.get("full_engine", True):
         out["full"] = _full(rows, data, cutoff)
         # Prompt 6 I1-I3 / J2: the live state of the full engine's verified primary (target zone, STALE projections,
@@ -250,22 +315,111 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
         out["live"] = out["full"].get("live")
         # Prompt 8 CH-OUT: the line table (line, anchors, value at the last bar, distance, events) in the report.
         out["full"]["marathi"] += "\n".join(bl.marathi_section(lines))
+        from ew_decide import marathi_lines as decide_lines
+        from golden_nearest import marathi_lines as nearest_lines
+        extra = decide_lines(out["deciding"]) + nearest_lines(out["nearest_examples"])
+        if extra:
+            out["full"]["marathi"] += "\n" + "\n".join(extra)
+        if narrow is not None:
+            from ew_full import wider_section
+            from ew_readings import wider_view
+            view = wider_view(narrow, rows, policy, cutoff=cutoff)
+            out["wider_view"] = {"narrow_origin": view["narrow"]["origin"], "wide_origin": view["wide"]["origin"],
+                                 "origin_moved": view["origin_moved"], "relabel": view["relabel"],
+                                 "narrow_primary": view["narrow"]["primary"] and view["narrow"]["primary"]["pattern"],
+                                 "wide_primary": view["wide"]["primary"] and view["wide"]["primary"]["pattern"]}
+            out["full"]["marathi"] += "\n" + "\n".join(wider_section(view))
     return out
+
+
+def decide_view(primary: dict | None, alternate: dict | None, last: float | None, policy: Policy) -> dict | None:
+    """CP2: the pair view (ew_decide.deciding) with the CP1 library's book prior when the library is available."""
+    from ew_decide import book_prior, deciding
+
+    prior = None
+    if primary and alternate:
+        prior = book_prior(primary.get("pattern"), alternate.get("pattern"), _cp_library())
+    return deciding(primary, alternate, last, policy, prior)
+
+
+_CP_LIBRARY: dict = {}
+
+
+def _cp_library() -> list[dict] | None:
+    """The CP1 confusion-pair library from the local trade-data checkout (never bundled), or None."""
+    import golden_cases as GC
+
+    base = GC.golden_dir()
+    path = base / "confusion_pairs.yaml" if base else None
+    if not path or not path.is_file():
+        return None
+    if str(path) not in _CP_LIBRARY:
+        try:
+            import yaml
+
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if isinstance(raw, dict):                         # every list of pair entries in the file
+                raw = [e for v in raw.values() if isinstance(v, list) for e in v if isinstance(e, dict)]
+            _CP_LIBRARY[str(path)] = raw
+        except Exception:                                    # unreadable library: no prior, nothing guessed
+            _CP_LIBRARY[str(path)] = None
+    return _CP_LIBRARY[str(path)]
+
+
+def nearest_view(primary: dict | None, data: dict, policy: Policy) -> list[dict]:
+    """NX: up to two golden cases with the primary's pattern and position (instrument class when known); empty
+    without the local golden folder or when the input sets `nearest_examples: false`."""
+    if not primary or data.get("nearest_examples") is False:
+        return []
+    import golden_cases as GC
+    from golden_nearest import nearest
+
+    if GC.golden_dir() is None:
+        return []
+    klass = GC.instrument_class(data.get("instrument")) if data.get("instrument") else policy.instrument_class
+    return nearest(primary.get("pattern"), primary.get("position"), klass, exclude=data.get("golden_exclude"))
+
+
+def run_group(instruments: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
+    """Prompt 6 S1 / S2 / L1: related instruments in ONE engine run. `instruments` = {name: (bars, data)}; each is read
+    by run() (the full engine included, its own input settings); every Policy.instrument_groups group (the group input
+    `data`'s Policy) with at least two names present gets the side-by-side comparison (ew_live.compare over
+    ew_full.group_rows: position, pattern, depth, character, weight, invalidation). A different character is normal and
+    never a reject; direction agreement is context only unless Policy.compare_direction_scored. The Comparison section
+    is appended to the Marathi tables of every member of the group."""
+    from ew_full import comparison_section
+    from ew_live import compare
+    policy = Policy.from_data(data)
+    reports = {name: run(bars, d or {}, cutoff) for name, (bars, d) in instruments.items()}
+    comparisons = {}
+    for group, names in (policy.instrument_groups or {}).items():
+        present = [n for n in names if n in reports and reports[n].get("full")]
+        if len(present) < 2:
+            continue
+        comp = compare([{**reports[n]["full"]["compare_row"], "instrument": n} for n in present], policy=policy)
+        comparisons[group] = comp
+        text = "\n".join(comparison_section(comp, group))
+        for n in present:
+            reports[n]["full"]["marathi"] += "\n" + text
+            reports[n]["full"].setdefault("comparisons", {})[group] = comp
+    return {"reports": reports, "comparisons": comparisons}
 
 
 def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
     """Prompt 6: the readings, the cross-check, the matrix of the latest correction, the verification (ew_full)."""
-    from ew_full import analyze, marathi_tables
+    from ew_full import analyze, group_rows, marathi_tables
     rep = analyze(rows, data, cutoff=cutoff)
     rd = rep["readings"]
-    return {"agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
+    return {"compare_row": {k: v for k, v in group_rows({None: rep})[0].items() if k != "instrument"},
+            "agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
             "pooled": [{"pattern": e["count"]["pattern"], "anchors": [a[1] for a in e["count"]["anchors"]],
                         "weight": e["weight"], "readings": e["readings"], "why": e["count"].get("why_text")}
                        for e in rd["pooled"][:4]],
             "matrix": None if not rep["matrix"] else {
                 "position": rep["matrix"]["position"], "levels": rep["matrix"]["levels"],
                 "rows": [{"form": r["form"], "parts": r["parts"], "result": r["result"], "weight": r.get("weight"),
-                          "character": r["character"], "depth": r["depth"], "failed_ids": r.get("failed_ids", [])}
+                          "character": r["character"], "depth": r["depth"], "failed_ids": r.get("failed_ids", []),
+                          "why": r.get("why_text")}
                          for r in rep["matrix"]["rows"]]},
             "matrices": [{"context": m["context"], "position": m["position"], "position_label": m["position_label"],
                           "forming": m["forming"], "span_prices": m["span_prices"], "levels": m["levels"],
@@ -274,6 +428,8 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
                           "rejected": sum(1 for r in m["rows"] if r["result"] == "FAIL")} for m in rep["matrices"]],
             "scenarios": rep["scenarios"], "scenario_events": rep["scenario_events"], "live": rep["live"],
             "time_live": rep.get("time_live"),
+            "target_monitor": rep.get("target_monitor"), "five_position": rep.get("five_position") or {},
+            "after_motive": rep.get("after_motive"),
             "relabel": rep["relabel"], "calibration": rep["calibration"], "not_nested": rd.get("not_nested", []),
             "verification": rep["verification"], "status": rep["status"],
             "marathi": marathi_tables(rep)}
@@ -371,7 +527,9 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
         found = []
         out["warnings"] = out["warnings"] + [f"setups not computed: {error}"]
     out["setups"] = found
-    out["management"] = [{"setup": x["id"], "phase": "ARMED", "stop_level": x["invalidation_level"]}
+    # Order 1 M9: each row's tighten triggers come from its own setup (ids can repeat across a dual plan).
+    out["management"] = [{"setup": x["id"], "phase": "ARMED", "stop_level": x["invalidation_level"],
+                          "tighten_triggers": tighten_triggers(x, out, rows, policy)}
                          for x in found if x.get("invalidation_level") is not None]
     values = cf.rsi(bars, policy.rsi_period)
     for name, count in (("primary", primary), ("alternate", alternate)):
@@ -381,9 +539,39 @@ def _attach_m7_m9(out: dict, rows: list[dict], data: dict, policy: Policy) -> No
         tag = cf.wave_pair_divergence(probe, values, bars)
         side = st.implied_side(count)
         tag["count"] = name
+        tag["rsi_period"], tag["rsi_period_source"] = policy.rsi_period, Policy.rsi_period_source(data)
         if side is not None:
             tag["agreement"] = cf.conflict(side, [tag.get("type")])["tag"]
         out["confirmations"].append(tag)
+
+
+def tighten_triggers(setup: dict, out: dict, rows: list[dict], policy: Policy) -> list[dict]:
+    """Order 1 M9: the tighten triggers (ew_manage.detect_triggers) of a TRIGGERED setup, on the closed bars after its
+    trigger bar. Inputs come only from the engine output: the count's M5 multiples in the setup direction, the book's
+    minimum target where the book states one (diagonal origin for S2-S4, triangle thrust for S9-S11), the count's wave-4
+    form and the last leg's lower-degree count. An ARMED / INVALIDATED setup has none."""
+    import ew_manage as mg
+    from ew_counts import composition_forms
+    if setup.get("state") != "TRIGGERED" or setup.get("triggered_t") is None:
+        return []
+    side = 1 if setup["side"] == "LONG" else -1
+    count = out["alternate"] if setup.get("plan") == "ALTERNATE" else out["primary"]
+    if not count:
+        return []
+    minimum = None
+    if setup["id"] in ("S2", "S3", "S4"):
+        minimum = count["anchors"][0][1]                                  # book: minimum target = the diagonal origin
+    elif setup["id"] in ("S9", "S10", "S11") and out.get("thrust"):
+        minimum = out["thrust"]["price"]                                   # book: thrust_min after the triangle
+    wave4, leg = None, None
+    if count["pattern"] in MOTIVE and count["direction"] == side:
+        forms, _ = composition_forms(count)
+        wave4 = forms[3] if forms and len(forms) > 3 else None
+        leg = next((c for c in out.get("_lower_primary") or [] if c.get("direction") == side), None) \
+            if setup.get("plan") != "ALTERNATE" else None
+    targets = [lv for lv in out["levels"] if bool(lv.get("alternate")) == (setup.get("plan") == "ALTERNATE")]
+    return mg.detect_triggers(side, rows, after_t=setup["triggered_t"], targets=targets, minimum_target=minimum,
+                              wave4_form=wave4, target_leg=leg, break_semantics=policy.break_semantics)
 
 
 def pivot_coverage(rows: list[dict], primary: dict | None, policy: Policy) -> dict:

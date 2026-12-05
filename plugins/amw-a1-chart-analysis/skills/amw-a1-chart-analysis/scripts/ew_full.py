@@ -223,6 +223,14 @@ def _prior_lower_fourth(count: dict, k: int) -> float | None:
     return float(subs[4][1]) if subs and len(subs) >= 5 else None
 
 
+def _prior_lower_second(count: dict, k: int) -> float | None:
+    """Prompt 9 F6: the end of wave (ii) inside the motive leg the correction at anchor k retraces (the second-wave area
+    of lesser degree), when that leg's own five subwaves were read; else None (never assumed)."""
+    from ew_counts import lower_evidence
+    subs = (lower_evidence(count).get("subwaves") or {}).get(k)
+    return float(subs[2][1]) if subs and len(subs) >= 3 else None
+
+
 def time_context(count: dict, k: int, rows, policy: Policy) -> dict | None:
     """Prompt 7 H4: what a matrix row needs for T4-T6 - the previous same-direction correction of the context motive
     count (wave 2 when the span is wave 4) and the complete impulse's first and last bar index."""
@@ -243,14 +251,15 @@ def time_context(count: dict, k: int, rows, policy: Policy) -> dict | None:
 
 
 def _span(swings: list, t0, t1, position: str, policy: Policy, rows, prior, prior_t,
-          context: dict | None = None) -> dict | None:
+          context: dict | None = None, forming: bool = False) -> dict | None:
     idx = {p.t: n for n, p in enumerate(swings)}
     if t0 not in idx or t1 not in idx or idx[t1] - idx[t0] < 3:
         return None
     bar_of = {r.t: n for n, r in enumerate(rows)}
     prior_idx = tuple(bar_of.get(t) for t in prior_t) if prior_t else None
     prior_idx = prior_idx if prior_idx and None not in prior_idx else None
-    m = span_readings(swings, idx[t0], idx[t1], position, policy, prior=prior, prior_idx=prior_idx, context=context)
+    m = span_readings(swings, idx[t0], idx[t1], position, policy, prior=prior, prior_idx=prior_idx, context=context,
+                      forming=forming)
     m["position"], m["span_prices"] = position, (swings[idx[t0]].price, swings[idx[t1]].price)
     m["position_label"] = POSITION_LABEL.get(position, position)
     m["span_t"] = (t0, t1)
@@ -312,9 +321,12 @@ def matrices(pooled: list[dict], rows, policy: Policy, cutoff) -> list[dict]:
             prior = (a[k - 1][1], a[k][1]) if k >= 1 else None
             prior_t = (a[k - 1][0], a[k][0]) if k >= 1 else None
             tc = time_context(c, k, rows, policy)
+            ii = _prior_lower_second(c, k) if position == "2" and k >= 1 else None
+            if ii is not None:                                   # F6: wave 1's own wave (ii), for wave-2 zigzag rows
+                tc = {**(tc or {}), "lesser_second": ii}
             if forming:
                 sw = _forming_swings(c, swings, rows, pol, cutoff)
-                m = _span(sw, a[k][0], sw[-1].t, position, policy, rows, prior, prior_t, tc) if sw else None
+                m = _span(sw, a[k][0], sw[-1].t, position, policy, rows, prior, prior_t, tc, forming=True) if sw else None
             else:
                 m = _span(swings, a[k][0], a[k + 1][0], position, policy, rows, prior, prior_t, tc)
             if m is None:
@@ -451,6 +463,28 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
     lp = last_price(rows, data)
     rd = run_readings(rows, policy, cutoff=cutoff, last_price=float(rows[-1].close) if rows else None)
     leader = rd["primary"]
+    # Prompt 9 F12 (targets as a monitor): a target of the leader gapped through -> the next level; exceeded by more
+    # than Policy.target_overshoot x its base -> the cross-check is rerun with the leader falsified once and re-ranked.
+    monitor = None
+    if leader:
+        from ew_engine import count_levels
+        from ew_ewp import target_monitor
+        t_end = leader["anchors"][-1][0]
+        monitor = target_monitor(count_levels(leader, policy, ewp=True), float(leader["anchors"][-1][1]),
+                                 [vars(r) for r in rows if r.t > t_end], policy)
+        if monitor["state"] == "RECHECK" and rd["pooled"]:
+            lead = rd["pooled"][0]
+            lead["falsified"].append("EWP-F12 target exceeded")
+            lead["penalty"] *= policy.falsified_factor
+            lead["raw"] *= policy.falsified_factor
+            total = sum(e["raw"] for e in rd["pooled"]) or 1.0
+            for e in rd["pooled"]:
+                e["weight"] = round(100.0 * e["raw"] / total, 1)
+            rd["pooled"].sort(key=lambda e: (-round(e["raw"], 6), -max(e["widths"]), e["count"]["anchors"][0][0]))
+            rd["passes"].append({"pass": len(rd["passes"]) + 1, "leader": rd["pooled"][0]["count"]["pattern"],
+                                 "leader_weight": rd["pooled"][0]["weight"], "changed": ["EWP-F12 target exceeded"]})
+            rd["primary"] = leader = rd["pooled"][0]["count"]
+            rd["alternate"] = rd["pooled"][1]["count"] if len(rd["pooled"]) > 1 else None
     # K1 / K2 first: the count everything else is built on must pass every check, else the next one that does.
     table = verify(leader, rows, policy, rd["origin"])
     relabel = None
@@ -506,6 +540,8 @@ def analyze(bars, data: dict | None = None, *, cutoff: int | None = None) -> dic
     return {"readings": rd, "matrix": matrix, "matrices": spans, "forming_matrix": forming, "scenarios": scen,
             "scenario_events": events, "live": live, "verification": table, "relabel": relabel, "status": status,
             "primary": leader, "alternate": rd["alternate"], "last": lp["price"], "calibration": calibration,
+            "target_monitor": monitor, "five_position": rd.get("five_position") or {},
+            "after_motive": rd.get("after_motive"),
             "time_live": None if not live_t else {**live_t, "position": basis["position"],
                                                   "forming": bool(basis.get("forming")), "last_bar": len(rows) - 1}}
 
@@ -544,6 +580,33 @@ def _px(x) -> str:
     return "-" if x is None else f"{float(x):,.0f}"
 
 
+def comparison_section(comparison: dict, group: str | None = None) -> list[str]:
+    """S1 / L1: the side-by-side Comparison section of related instruments (ew_live.compare)."""
+    out = ["", f"## Comparison (संबंधित instruments{': ' + group if group else ''})",
+           "| Instrument | Position | Pattern | Depth | स्वभाव | वजन % | रद्द पातळी |", "|---|---|---|---|---|---|---|"]
+    for r in comparison["table"]:
+        out.append(f"| {r['instrument']} | {r['position'] or '-'} | {r['pattern'] or '-'} | {r['depth'] or '-'} | "
+                   f"{r['character'] or '-'} | {r['weight'] or '-'} | {_px(r['invalidation'])} |")
+    out.append(f"\nस्वभाव: {comparison['characters']} · दिशा: {comparison['direction'] or '-'} (फक्त संदर्भ"
+               f"{'' if not comparison['direction_scored'] else ', score वर परिणाम चालू'})")
+    return out
+
+
+def wider_section(view: dict) -> list[str]:
+    """K-J / L1: the wider view (earlier bars added): both origins and the relabel log of the narrow view's count."""
+    n, w = view["narrow"], view["wide"]
+    out = ["", "## Wider view (आधीचे bars जोडून)", "| दृश्य | Origin | Primary |", "|---|---|---|"]
+    for name, v in (("दिसणारे bars", n), ("आधीच्या bars सह", w)):
+        p = v["primary"]
+        out.append(f"| {name} | {v['origin'].get('status')} | "
+                   f"{p['pattern'] + ' ' + ' · '.join(_px(a[1]) for a in p['anchors']) if p else '-'} |")
+    out.append(f"\nOrigin बदलला: {'हो' if view['origin_moved'] else 'नाही'}")
+    if view["relabel"]:
+        out += ["", "| भाव | आधी | आता |", "|---|---|---|"]
+        out += [f"| {_px(r['price'])} | {r['was']} | {r['now']} |" for r in view["relabel"]]
+    return out
+
+
 def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
     """L1: Marathi tables only."""
     rd = rep["readings"]
@@ -563,14 +626,32 @@ def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
     if rep.get("relabel"):
         r = rep["relabel"]
         out.append(f"\nRelabel: {r['from']} → {r['to']} (अपयशी तपासणी: {', '.join(r['failed_checks'])})")
+    for role, f in (rep.get("five_position") or {}).items():
+        out.append(f"\nEWP-C0 ({role}): five = {f['role']} · trend call {f['trend_call']} · correction complete "
+                   f"{f['correction_complete']}")
+        if (f.get("phase") or {}).get("note"):
+            out.append(f"- {f['phase']['note']}")
+    am = rep.get("after_motive")
+    if am:
+        out.append(f"\nEWP-C0 (motive नंतर): {am['motive']['pattern']} {_px(am['motive']['prices'][0])} → "
+                   f"{_px(am['motive']['prices'][-1])}; five {_px(am['five']['prices'][0])} → "
+                   f"{_px(am['five']['prices'][-1])} = **{am['five']['label']}**; three "
+                   f"{_px(am['three']['prices'][0])} → {_px(am['three']['prices'][-1])} = **{am['three']['label']}** · "
+                   f"correction complete {am['correction_complete']}")
+    mon = rep.get("target_monitor") or {}
+    if mon.get("state") in ("GAPPED", "RECHECK"):
+        nxt = mon.get("next") or {}
+        out.append(f"\nF12 targets: {mon['state']}" + (f" · पुढचे {nxt.get('name')} {_px(nxt.get('price'))}" if nxt else ""))
     m = rep.get("matrix")
     if m:
         out += ["", f"## Reading matrix (correction, position {m['position']})",
-                "| Form | Legs | निकाल | वजन % | Character | PR | TR | वेळ-स्वभाव |", "|---|---|---|---|---|---|---|---|"]
+                "| Form | Legs | निकाल | वजन % | Character | PR | TR | वेळ-स्वभाव | कारण |",
+                "|---|---|---|---|---|---|---|---|---|"]
         for r in m["readings"][:6]:
             t = r.get("time") or {}
             out.append(f"| {r['form']} | {r['parts']} | {r['result']} | {r['weight']} | {r['character']} | "
-                       f"{t.get('pr', r['depth'])} | {t.get('tr', '-')} | {t.get('character', '-')} |")
+                       f"{t.get('pr', r['depth'])} | {t.get('tr', '-')} | {t.get('character', '-')} | "
+                       f"{r.get('why_text', '-')} |")
         rejected = [r for r in m["rows"] if r["result"] == "FAIL"]
         ids = sorted({i.split(' ')[0] for r in rejected for i in r["failed_ids"]})
         out.append(f"\nनाकारलेली रूपे: {len(rejected)} (नियम: {', '.join(ids) or '-'})")
@@ -595,13 +676,7 @@ def marathi_tables(rep: dict, comparison: dict | None = None) -> str:
         for e in rep.get("scenario_events") or []:
             out.append(f"- घटना: {e['scenario']} {e['event']} ({_px(e['level'])}, close {_px(e['close'])})")
     if comparison:
-        out += ["", "## Comparison (संबंधित instruments)", "| Instrument | Position | Pattern | Depth | स्वभाव | वजन % | रद्द पातळी |",
-                "|---|---|---|---|---|---|---|"]
-        for r in comparison["table"]:
-            out.append(f"| {r['instrument']} | {r['position'] or '-'} | {r['pattern'] or '-'} | {r['depth'] or '-'} | "
-                       f"{r['character'] or '-'} | {r['weight'] or '-'} | {_px(r['invalidation'])} |")
-        out.append(f"\nस्वभाव: {comparison['characters']} · दिशा: {comparison['direction'] or '-'} (फक्त संदर्भ"
-                   f"{'' if not comparison['direction_scored'] else ', score वर परिणाम चालू'})")
+        out += comparison_section(comparison)
     lv = rep.get("live")
     if lv:
         out += ["", "## Live state (सद्य स्थिती)", "| बाब | मूल्य |", "|---|---|",
@@ -688,6 +763,9 @@ def time_table(rep: dict) -> list[str]:
     if t.get("wave5_projection"):
         out.append("\nWave 5 bar-count (पुस्तक 4.8, माहितीसाठी): " + ", ".join(
             f"{w['ratio']:g} → bar {w['bar']:g}" for w in t["wave5_projection"]))
+    if t.get("apex"):
+        ap = t["apex"]
+        out.append(f"\nTriangle apex (F8, time window): bar {ap['bar']:g} ±{ap['half']:g}")
     if t.get("diagonal_reversal"):
         dr = t["diagonal_reversal"]
         out.append(f"\nEnding diagonal नंतर reversal (पुस्तक): bar {dr['bar_low']:g}-{dr['bar_high']:g}")

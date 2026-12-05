@@ -45,6 +45,9 @@ def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tupl
     raw = FLOOR + (1 - FLOOR) * (1 + balance) / 2 if total else FLOOR
     at_limit = list(count.get("at_limit") or [])
     raw *= policy.at_limit_factor ** len(at_limit)
+    # Prompt 9 E3 (EWP-M4): "wave 3 shortest" SPLIT between points and percent - kept, flagged, weight reduced.
+    split = list(count.get("split") or [])
+    raw *= policy.split_penalty ** len(split)
     # Prompt 7 T5: an OVERBALANCED correction inside the count (wave 4 beyond wave 2 in bars AND points) argues that the
     # larger trend the count assumes may be changing: its weight is cut (the alternates' shares rise); never a discard.
     overbalanced = bool((count.get("time") or {}).get("overbalanced"))
@@ -52,7 +55,10 @@ def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tupl
         raw *= policy.overbalance_factor
     why = {"raised": sorted((n, _w(weights, n)) for n, s in statuses.items() if s == PASS),
            "lowered": sorted((n, _w(weights, n)) for n, s in statuses.items() if s == WARN),
-           "at_limit": at_limit, "overbalanced": overbalanced}
+           "at_limit": at_limit, "overbalanced": overbalanced, "split": split,
+           # OUT-1: the numbers of the prompt-9 guides (F-item + EWP id in the guide name), shown in the why text.
+           "nums": {n: v["num"] for n, v in (count.get("guides") or {}).items()
+                    if isinstance(v, dict) and v.get("num") and n in statuses}}
     return raw, why
 
 
@@ -63,10 +69,14 @@ def span(count: dict) -> tuple:
 
 def why_text(why: dict) -> str:
     parts = []
+    nums = why.get("nums") or {}
+    name = lambda n: f"{n} ({nums[n]})" if n in nums else n
     if why["raised"]:
-        parts.append("+ " + ", ".join(n for n, _ in why["raised"]))
+        parts.append("+ " + ", ".join(name(n) for n, _ in why["raised"]))
     if why["lowered"]:
-        parts.append("- " + ", ".join(n for n, _ in why["lowered"]))
+        parts.append("- " + ", ".join(name(n) for n, _ in why["lowered"]))
+    if why.get("split"):
+        parts.append("split: " + ", ".join(why["split"]))
     if why["at_limit"]:
         parts.append("at limit: " + ", ".join(why["at_limit"]))
     if why.get("overbalanced"):

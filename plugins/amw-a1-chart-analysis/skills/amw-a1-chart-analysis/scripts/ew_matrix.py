@@ -87,8 +87,12 @@ def judge_row(comp: Composer, i: int, parts: tuple, name: str, position: str, de
             except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
                 book = {}
             sub["book_guides"] = book
+    # Prompt 9 F3 / F5 / F13 (ew_ewp.row_guides): the form's frequency in this position, A vs B alternation, A's count.
+    from ew_ewp import row_guides
+    guides.update(row_guides(name, position, judged.get("subtype"), forms, subs))
     score, detail = score_guides(guides)
     return {**row, "status": status, "failed_ids": failed, "at_limit": judged.get("at_limit", []),
+            "split": judged.get("split", []),
             "rules": judged["rules"], "guides": guides, "subtype": judged.get("subtype"),
             "score": score, "score_detail": detail, "composition": [s for s in subs if s],
             "invalidation": judged.get("invalidation"), "pattern": name}
@@ -96,8 +100,10 @@ def judge_row(comp: Composer, i: int, parts: tuple, name: str, position: str, de
 
 def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, policy: Policy | None = None, *,
                       prior: tuple[float, float] | None = None, forms: Sequence[str] | None = None,
-                      prior_idx: tuple[int, int] | None = None, context: dict | None = None) -> dict:
-    """Every form x partition of swings[i..j] as one correction in `position`.
+                      prior_idx: tuple[int, int] | None = None, context: dict | None = None,
+                      forming: bool = False) -> dict:
+    """Every form x partition of swings[i..j] as one correction in `position` (forming: swings[j] is the provisional
+    newest extreme - the correction is still forming, so it has no orthodox end yet, prompt 9 E6).
 
     prior: (start, end) prices of the motive wave this correction retraces (depth); forms: restrict the forms tried.
     Returns {"rows": [...], "passing": [...] (weight-ranked), "rejected": n, "primary", "alternate"}."""
@@ -115,12 +121,14 @@ def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, po
             rows.append(judge_row(comp, i, parts, name, position, policy.max_compose_depth))
     idx_of = {sw.t: sw.idx for sw in swings}
     for r in rows:
-        _time_row(r, prior, prior_idx, idx_of, policy, context)
+        _time_row(r, prior, prior_idx, idx_of, policy, context, forming)
+        _lesser_second_row(r, position, prior, context, policy)
     passing = [r for r in rows if r["status"] != FAIL]
     assign(passing, policy)
     for r in rows:
-        r["result"] = "FAIL" if r["status"] == FAIL else EQUAL_AT_LIMIT if r.get("at_limit") else r["status"]
-        r["depth"] = _depth(r, prior)
+        r["result"] = "FAIL" if r["status"] == FAIL else EQUAL_AT_LIMIT if r.get("at_limit") else \
+            "SPLIT" if r.get("split") else r["status"]
+        r["depth"] = _depth(r, prior, forming)
         r["confirmation"] = row_confirmation(r["legs"])           # H5: per row
         if r["result"] == "FAIL":
             r["weight"], r["why_text"] = 0.0, "FAIL: " + ", ".join(r.get("failed_ids") or [])
@@ -129,7 +137,8 @@ def correction_matrix(swings: Sequence[Pivot], i: int, j: int, position: str, po
             "primary": passing[0] if passing else None, "alternate": passing[1] if len(passing) > 1 else None}
 
 
-def _time_row(row: dict, prior, prior_idx, idx_of: dict, policy: Policy, context: dict | None = None) -> None:
+def _time_row(row: dict, prior, prior_idx, idx_of: dict, policy: Policy, context: dict | None = None,
+              forming: bool = False) -> None:
     """Prompt 7 T1-T7 on one matrix row: PR and TR of the correction against the wave it corrects, its character, the
     form-vs-character guide (T3), and - H4 - the numbers of T4 (alternation with the previous same-direction
     correction), T5 (overbalance against it), T6 (time divider inside a complete context impulse), T7 (degree breaks
@@ -138,8 +147,10 @@ def _time_row(row: dict, prior, prior_idx, idx_of: dict, policy: Policy, context
     import ew_time as T
     if not prior or not prior_idx or row.get("status") == FAIL:
         return
+    from ew_ewp import measure_point
     d = 1 if prior[1] > prior[0] else -1
-    extreme = min(row["legs"]) if d > 0 else max(row["legs"])
+    # Prompt 9 E6: measured to the correction's orthodox end (its extreme so far while it is still forming).
+    _, extreme = measure_point({"anchors": row["anchors"]}, -d, complete=not forming)
     end_idx = idx_of.get(row["anchors"][-1][0])
     rt = T.retracements(prior[0], prior[1], extreme, prior_idx[0], prior_idx[1], end_idx)
     ch = T.character(rt["pr"], rt["tr"], policy)
@@ -172,6 +183,23 @@ def _time_row(row: dict, prior, prior_idx, idx_of: dict, policy: Policy, context
     row["score"], row["score_detail"] = score_guides(guides)
 
 
+def _lesser_second_row(row: dict, position: str, prior, context: dict | None, policy: Policy) -> None:
+    """Prompt 9 F6 (third refinement): a zigzag that is a second wave may reach the second-wave area of lesser degree -
+    the end of wave (ii) inside the wave it corrects (context["lesser_second"], read from that wave's own five
+    subwaves, never assumed). Guide only (ew_ewp.lesser_second_wave), re-scored before the weights are assigned."""
+    ii = (context or {}).get("lesser_second")
+    if ii is None or str(position) != "2" or row.get("status") == FAIL or not prior:
+        return
+    from ew_ewp import KEYS, lesser_second_wave
+    got = lesser_second_wave(row["form"], float(row["anchors"][-1][1]), prior, ii, policy)
+    if got["status"] == INSUFFICIENT:
+        return
+    guides = dict(row.get("guides") or {})
+    guides[KEYS["F6"]] = got
+    row["guides"] = guides
+    row["score"], row["score_detail"] = score_guides(guides)
+
+
 def row_confirmation(legs: list[float]) -> dict | None:
     """H5: one row's confirmation that the correction is complete: a close beyond its last counter-leg end (B, D or the
     last X / Y end) and beyond its farthest counter-leg end - the same levels as the span's primary (_levels)."""
@@ -184,13 +212,16 @@ def row_confirmation(legs: list[float]) -> dict | None:
             "reason": "a close beyond the last counter-leg end confirms the correction is complete"}
 
 
-def _depth(row: dict, prior: tuple[float, float] | None) -> float | None:
-    """How deep the correction retraced the prior motive wave (its extreme against the wave's length)."""
+def _depth(row: dict, prior: tuple[float, float] | None, forming: bool = False) -> float | None:
+    """How deep the correction retraced the prior motive wave, measured from the wave's orthodox end to the
+    correction's orthodox end (prompt 9 E6, ew_ewp.measure_point / depth_from_orthodox; the extreme so far while the
+    correction is still forming)."""
     if not prior or prior[1] == prior[0]:
         return None
+    from ew_ewp import measure_point, signed_depth
     d = 1 if prior[1] > prior[0] else -1
-    extreme = min(row["legs"]) if d > 0 else max(row["legs"])
-    return round(d * (prior[1] - extreme) / abs(prior[1] - prior[0]), 3)
+    _, end = measure_point({"anchors": row["anchors"]}, -d, complete=not forming)
+    return round(signed_depth(prior, end), 3)
 
 
 def label_test(swings: Sequence[Pivot], i: int, j: int, form: str, position: str, policy: Policy | None = None,
@@ -214,8 +245,9 @@ __all__ = ["correction_matrix", "label_test", "judge_row", "CHARACTER", "FORM_LE
 
 def span_readings(swings: Sequence[Pivot], i: int, j: int, position: str, policy: Policy | None = None, *,
                   prior: tuple[float, float] | None = None, prior_idx: tuple[int, int] | None = None,
-                  context: dict | None = None) -> dict:
-    """context (prompt 7 H4, optional): {"prev": the previous same-direction correction of the context count (wave 2
+                  context: dict | None = None, forming: bool = False) -> dict:
+    """forming: swings[j] is the provisional newest extreme (the span's correction is still forming; prompt 9 E6).
+    context (prompt 7 H4, optional): {"prev": the previous same-direction correction of the context count (wave 2
     when this span is wave 4) as {"character", "bars", "points"}, "impulse_idx": (bar index of wave 1's start, of
     wave 5's end) when the context impulse is complete} - adds T4-T6 to every row.
     The correction starting at swings[i] may end at any later pivot of its own direction; the pivots after its end
@@ -226,7 +258,8 @@ def span_readings(swings: Sequence[Pivot], i: int, j: int, position: str, policy
     policy = policy or Policy()
     readings, rows = [], []
     for end in range(i + 3, j + 1, 2):
-        m = correction_matrix(swings, i, end, position, policy, prior=prior, prior_idx=prior_idx, context=context)
+        m = correction_matrix(swings, i, end, position, policy, prior=prior, prior_idx=prior_idx, context=context,
+                              forming=forming and end == j)
         rows.extend(m["rows"])
         tail = [s.price for s in swings[end:j + 1]]
         forming = evaluate("impulse", tail, complete=False, policy=policy) if len(tail) >= 2 else None

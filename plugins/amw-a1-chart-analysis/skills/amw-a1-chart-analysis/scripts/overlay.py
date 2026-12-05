@@ -265,7 +265,7 @@ def render(source, destination, spec):
         else:
             x,y = pts[-1]
             draw.ellipse((x-4,y-4,x+4,y+4),outline=color,width=2,
-                         fill=None if item.get("provisional") else color)
+                         fill=None if item.get("provisional") or item.get("hollow") else color)
         if item.get("label"):
             at = pts[0] if item.get("label_at")=="start" else pts[-1]
             pending_labels.append((n,item["label"],*at,color,small if item.get("small") else None,bool(item.get("boxed"))))
