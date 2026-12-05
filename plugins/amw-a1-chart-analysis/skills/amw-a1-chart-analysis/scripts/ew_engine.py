@@ -2,7 +2,10 @@
 overlay.py and auto_chart.py.
 
 run(bars, data, cutoff) -> {"primary", "alternate", "agreement", "dual_plan", "levels", "clusters", "channels",
-"thrust", "setups", "confirmations", "management", "policy", "warnings"}.
+"thrust", "setups", "confirmations", "management", "policy", "warnings"}; with data["wider_bars"] (earlier closed bars)
+the chart is read with them added and "wider_view" logs the relabel (prompt 6 K-J).
+run_group({name: (bars, data)}, data) -> the same per instrument plus the Policy.instrument_groups comparisons
+(prompt 6 S1 / S2), printed as the Comparison section of each member's Marathi tables (L1).
 
 Context for the A1 lifecycle only: it never changes the A1 status, never sizes, never places orders
 (execution_eligible is always False, C3). Closed bars up to `cutoff` only (C1). No clock logic (C2).
@@ -242,6 +245,16 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     data = data or {}
     policy = Policy.from_data(data)
     rows = [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff]
+    # Prompt 6 N5 / K-J: `wider_bars` = closed bars BEFORE the visible ones (the "wider view" the origin check asks for).
+    # The chart is then read with them added (the origin may move to an earlier confirmed swing) and the visible-bars
+    # reading's labels are logged against the wider count (ew_readings.wider_view / relabel_log).
+    narrow = None
+    if data.get("wider_bars") and rows:
+        first = rows[0]["t"]
+        earlier = sorted({r["t"]: r for r in (_row(b) for b in data["wider_bars"]) if r["t"] < first}.values(),
+                         key=lambda r: r["t"])
+        if earlier:
+            narrow, rows = rows, earlier + rows
     if len(rows) < 3:
         return {"primary": None, "alternate": None, "agreement": None, "dual_plan": False, "levels": [],
                 "clusters": [], "channels": [], "thrust": None, "setups": [], "confirmations": [],
@@ -292,6 +305,9 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     out["sub_count"] = forming_sub_count(primary, lower, last)
     out["retracements"] = prior_retracements(lines["prior"], policy)
     out["gaps"] = drawable_gaps(primary, rows)
+    # Prompt 10/11 CP2 / NX (report only): the confusion pair with its deciding level, and the nearest book examples.
+    out["deciding"] = decide_view(primary, alternate, last, policy)
+    out["nearest_examples"] = nearest_view(primary, data, policy)
     if ranked is None and data.get("full_engine", True):
         out["full"] = _full(rows, data, cutoff)
         # Prompt 6 I1-I3 / J2: the live state of the full engine's verified primary (target zone, STALE projections,
@@ -299,15 +315,103 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
         out["live"] = out["full"].get("live")
         # Prompt 8 CH-OUT: the line table (line, anchors, value at the last bar, distance, events) in the report.
         out["full"]["marathi"] += "\n".join(bl.marathi_section(lines))
+        from ew_decide import marathi_lines as decide_lines
+        from golden_nearest import marathi_lines as nearest_lines
+        extra = decide_lines(out["deciding"]) + nearest_lines(out["nearest_examples"])
+        if extra:
+            out["full"]["marathi"] += "\n" + "\n".join(extra)
+        if narrow is not None:
+            from ew_full import wider_section
+            from ew_readings import wider_view
+            view = wider_view(narrow, rows, policy, cutoff=cutoff)
+            out["wider_view"] = {"narrow_origin": view["narrow"]["origin"], "wide_origin": view["wide"]["origin"],
+                                 "origin_moved": view["origin_moved"], "relabel": view["relabel"],
+                                 "narrow_primary": view["narrow"]["primary"] and view["narrow"]["primary"]["pattern"],
+                                 "wide_primary": view["wide"]["primary"] and view["wide"]["primary"]["pattern"]}
+            out["full"]["marathi"] += "\n" + "\n".join(wider_section(view))
     return out
+
+
+def decide_view(primary: dict | None, alternate: dict | None, last: float | None, policy: Policy) -> dict | None:
+    """CP2: the pair view (ew_decide.deciding) with the CP1 library's book prior when the library is available."""
+    from ew_decide import book_prior, deciding
+
+    prior = None
+    if primary and alternate:
+        prior = book_prior(primary.get("pattern"), alternate.get("pattern"), _cp_library())
+    return deciding(primary, alternate, last, policy, prior)
+
+
+_CP_LIBRARY: dict = {}
+
+
+def _cp_library() -> list[dict] | None:
+    """The CP1 confusion-pair library from the local trade-data checkout (never bundled), or None."""
+    import golden_cases as GC
+
+    base = GC.golden_dir()
+    path = base / "confusion_pairs.yaml" if base else None
+    if not path or not path.is_file():
+        return None
+    if str(path) not in _CP_LIBRARY:
+        try:
+            import yaml
+
+            raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            if isinstance(raw, dict):                         # every list of pair entries in the file
+                raw = [e for v in raw.values() if isinstance(v, list) for e in v if isinstance(e, dict)]
+            _CP_LIBRARY[str(path)] = raw
+        except Exception:                                    # unreadable library: no prior, nothing guessed
+            _CP_LIBRARY[str(path)] = None
+    return _CP_LIBRARY[str(path)]
+
+
+def nearest_view(primary: dict | None, data: dict, policy: Policy) -> list[dict]:
+    """NX: up to two golden cases with the primary's pattern and position (instrument class when known); empty
+    without the local golden folder or when the input sets `nearest_examples: false`."""
+    if not primary or data.get("nearest_examples") is False:
+        return []
+    import golden_cases as GC
+    from golden_nearest import nearest
+
+    if GC.golden_dir() is None:
+        return []
+    klass = GC.instrument_class(data.get("instrument")) if data.get("instrument") else policy.instrument_class
+    return nearest(primary.get("pattern"), primary.get("position"), klass, exclude=data.get("golden_exclude"))
+
+
+def run_group(instruments: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
+    """Prompt 6 S1 / S2 / L1: related instruments in ONE engine run. `instruments` = {name: (bars, data)}; each is read
+    by run() (the full engine included, its own input settings); every Policy.instrument_groups group (the group input
+    `data`'s Policy) with at least two names present gets the side-by-side comparison (ew_live.compare over
+    ew_full.group_rows: position, pattern, depth, character, weight, invalidation). A different character is normal and
+    never a reject; direction agreement is context only unless Policy.compare_direction_scored. The Comparison section
+    is appended to the Marathi tables of every member of the group."""
+    from ew_full import comparison_section
+    from ew_live import compare
+    policy = Policy.from_data(data)
+    reports = {name: run(bars, d or {}, cutoff) for name, (bars, d) in instruments.items()}
+    comparisons = {}
+    for group, names in (policy.instrument_groups or {}).items():
+        present = [n for n in names if n in reports and reports[n].get("full")]
+        if len(present) < 2:
+            continue
+        comp = compare([{**reports[n]["full"]["compare_row"], "instrument": n} for n in present], policy=policy)
+        comparisons[group] = comp
+        text = "\n".join(comparison_section(comp, group))
+        for n in present:
+            reports[n]["full"]["marathi"] += "\n" + text
+            reports[n]["full"].setdefault("comparisons", {})[group] = comp
+    return {"reports": reports, "comparisons": comparisons}
 
 
 def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
     """Prompt 6: the readings, the cross-check, the matrix of the latest correction, the verification (ew_full)."""
-    from ew_full import analyze, marathi_tables
+    from ew_full import analyze, group_rows, marathi_tables
     rep = analyze(rows, data, cutoff=cutoff)
     rd = rep["readings"]
-    return {"agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
+    return {"compare_row": {k: v for k, v in group_rows({None: rep})[0].items() if k != "instrument"},
+            "agreement": rd["agreement"], "primaries": rd["primaries"], "passes": rd["passes"], "origin": rd["origin"],
             "pooled": [{"pattern": e["count"]["pattern"], "anchors": [a[1] for a in e["count"]["anchors"]],
                         "weight": e["weight"], "readings": e["readings"], "why": e["count"].get("why_text")}
                        for e in rd["pooled"][:4]],
@@ -325,6 +429,7 @@ def _full(rows: list[dict], data: dict, cutoff: int | None) -> dict:
             "scenarios": rep["scenarios"], "scenario_events": rep["scenario_events"], "live": rep["live"],
             "time_live": rep.get("time_live"),
             "target_monitor": rep.get("target_monitor"), "five_position": rep.get("five_position") or {},
+            "after_motive": rep.get("after_motive"),
             "relabel": rep["relabel"], "calibration": rep["calibration"], "not_nested": rd.get("not_nested", []),
             "verification": rep["verification"], "status": rep["status"],
             "marathi": marathi_tables(rep)}
