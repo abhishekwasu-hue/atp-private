@@ -984,6 +984,9 @@ def marathi_report(engine: dict, extras: dict | None = None) -> str:
     L += ["", "## 3. सर्वात मोठी रचना (largest structure)"] + _table(
         ["Pattern", "दिशा", "Degree", "Labels", "स्थिती"], _struct_rows(td.get("largest")))
     L += _table(["Origin तपासला?"], [["होय" if td.get("origin_verified") else ("नाही (UNVERIFIED)" if td else "—")]])
+    if td and td.get("largest") and not td.get("origin_verified"):
+        # K-X3 / prompt 6 N5: the start of the largest move may lie off the chart's left edge - ask for the wider view.
+        L += _table(["पुढे काय"], [["रचनेची सुरुवात चार्टच्या डाव्या कडेला कापली गेली असू शकते: कृपया मोठा (wider) चार्ट पाठवा"]])
     L += ["", "## 4. सध्याची रचना (current structure)"] + _table(
         ["Pattern", "दिशा", "Degree", "Labels", "स्थिती"], _struct_rows(td.get("following")))
     m = full.get("matrix") or {}

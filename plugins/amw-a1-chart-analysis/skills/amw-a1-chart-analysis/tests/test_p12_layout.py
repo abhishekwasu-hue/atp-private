@@ -316,6 +316,16 @@ class MarathiReport(unittest.TestCase):
         for word in ("stop-loss", "stop loss", "target 1", "t1 "):
             self.assertNotIn(word, low)
 
+    def test_unverified_origin_asks_for_the_wider_view(self):
+        bars = synthetic_bars(PIVOTS, N)
+        eng = synthetic_engine(bars)
+        td = dict(eng.get("top_down") or {})
+        if not td.get("largest"):
+            self.skipTest("no largest structure in the synthetic engine")
+        for verified, want in ((False, True), (True, False)):
+            text = OC.marathi_report(dict(eng, top_down=dict(td, origin_verified=verified)), EXTRAS)
+            self.assertEqual("wider" in text, want)
+
     def test_plans_wait_unless_confirmed(self):
         text = OC.marathi_report({}, {"status": {"status": "SETUP_CONFIRMED", "sides": {"Buy": [], "Sell": ["zone visit"]}}})
         sec = text.split("## 11.")[1].split("## 12.")[0]
