@@ -287,82 +287,93 @@ def _h1():
 
 @unittest.skipUnless(KEY, private_keys.REASON)
 class PrivateKX(unittest.TestCase):
+    """The order's K-X1 (count part), K-X2 and K-X5 on the 1H / 1D bars (extraction part of K-X1: test_p12_extraction;
+    K-X3 / K-X4 screenshots and K-X6 layout: test_p12_screens / test_p12_layout)."""
+
     def test_kx1_count_inside_the_chart_tags_from_the_highest_high(self):
         rows, td = _h1()
         k = KEY["K-X1"]
-        self.assertTrue(_near(td["largest"]["labels"][0]["price"], k["origin"], rows))
+        self.assertTrue(_near(td["largest"]["labels"][0]["price"], k["largest"]["anchors"][0], rows))
+        tol = KEY["price_tol_share"] * (k["high_tag"] - k["low_tag"])
         for s in (td["largest"], td["following"], td["forming"]):
             for lb in (s or {}).get("labels", []):
-                self.assertTrue(k["low_tag"] - KEY["price_tol_share"] * 100 <= lb["price"]
-                                <= k["high_tag"] + KEY["price_tol_share"] * 100)
+                self.assertTrue(k["low_tag"] - tol <= lb["price"] <= k["high_tag"] + tol)
 
     @unittest.expectedFailure
-    def test_kx2_largest_is_the_five_wave_fall(self):
-        """Not reproduced: on these approximate bars no five-wave count from the highest high to the lowest low passes
-        the rules at any reading (the fall from the high is read as a three-leg W-X-Y whose legs each subdivide in
-        threes on the smaller readings). The largest span and both end points are found (K-X1)."""
+    def test_kx1_largest_is_the_five_wave_fall(self):
+        """Not reproduced (OPEN_QUESTIONS Q93): waves 1-2 of the fall show only on a fine reading where wave 3 splits
+        into more legs than a composed leg may span; the largest span and both end points are found."""
         rows, td = _h1()
-        k = KEY["K-X2"]
+        k = KEY["K-X1"]["largest"]
         lg = td["largest"]
         self.assertEqual(G.family(lg["pattern"]), k["family"])
         self.assertEqual(len(lg["labels"]), len(k["anchors"]))
         for lb, want in zip(lg["labels"], k["anchors"]):
             self.assertTrue(_near(lb["price"], want, rows))
 
-    def test_kx3_flat_from_waves_4_and_5_is_rejected_nest1(self):
+    def test_kx1_flat_from_waves_4_and_5_is_rejected_nest1(self):
         rows, td = _h1()
-        flat = KEY["K-X3"]["flat"]
+        k = KEY["K-X1"]
+        flat = k["nest1_rejected_flat"]
 
         def same(anchors):
             return len(anchors) == len(flat) and all(_near(a, b, rows) for a, b in zip(anchors, flat))
         for s in (td["largest"], td["following"], td["forming"]):
             if s:
                 self.assertFalse(same([lb["price"] for lb in s["labels"]]))
-        self.assertTrue(any(same(r["anchors"]) and r["rule_id"] == KEY["K-X3"]["rule_id"] for r in td["rejected"]))
+        self.assertTrue(any(same(r["anchors"]) and r["rule_id"] == k["rule_id"] for r in td["rejected"]))
 
     @unittest.expectedFailure
-    def test_kx4_following_zigzag_a_b_and_forming_c(self):
-        """Not reproduced exactly: the rise from the low is read as a double three (same family of three-leg corrective
-        counts) with its first leg ending at an earlier, lower pivot than the key's A; the C leg is correctly still
-        forming and the discrimination is AMBIGUOUS (test_kx4_no_fifty_fifty_primary)."""
+    def test_kx1_following_a_b_and_forming_third(self):
+        """Not reproduced exactly: the rise from the low is read as a three-leg corrective count whose first leg ends
+        at an earlier, lower pivot than the key's A; the third leg is correctly still forming."""
         rows, td = _h1()
-        k = KEY["K-X4"]
+        k = KEY["K-X1"]["following"]
         fo = td["following"]
-        self.assertEqual(G.family(fo["pattern"]), k["family"])
         p = [lb["price"] for lb in fo["labels"]]
-        self.assertTrue(_near(p[0], k["start"], rows) and _near(p[1], k["A"], rows) and _near(p[2], k["B"], rows))
-        self.assertEqual(not fo["complete"], k["forming"])
+        self.assertTrue(_near(p[0], k["start"], rows) and _near(p[1], k["A_or_1"], rows)
+                        and _near(p[2], k["B_or_2"], rows))
+        self.assertEqual(not fo["complete"], k["third_forming"])
 
-    def test_kx4_no_fifty_fifty_primary(self):
+    def test_kx1_no_fifty_fifty_primary(self):
         rows, td = _h1()
         disc = TD.discrimination(td["_pool"], rows[-1]["close"], P)
         self.assertIsNotNone(disc)
         if disc["alternate"] and abs(disc["primary"]["weight"] - disc["alternate"]["weight"]) <= P.alternate_margin:
             self.assertEqual(disc["status"], "AMBIGUOUS")
         self.assertFalse(td["following"]["complete"])
-        self.assertTrue(_near(td["following"]["labels"][0]["price"], KEY["K-X4"]["start"], rows))
+        self.assertTrue(_near(td["following"]["labels"][0]["price"], KEY["K-X1"]["following"]["start"], rows))
 
-    def test_kx4_same_result_every_run(self):
+    def test_kx5_same_result_every_run(self):
         rows, td = _h1()
-        again = TD.analyze(rows, P)
-        for key in ("largest", "following", "forming", "rejected"):
-            self.assertEqual(json.dumps(td[key], sort_keys=True), json.dumps(again[key], sort_keys=True))
+        for _ in range(KEY["K-X5"]["runs"] - 1):
+            again = TD.analyze(rows, P)
+            for key in ("largest", "following", "forming", "rejected"):
+                self.assertEqual(json.dumps(td[key], sort_keys=True), json.dumps(again[key], sort_keys=True))
+            self.assertEqual(json.dumps(TD.discrimination(td["_pool"], rows[-1]["close"], P), sort_keys=True, default=str),
+                             json.dumps(TD.discrimination(again["_pool"], rows[-1]["close"], P), sort_keys=True,
+                                        default=str))
 
-    @unittest.expectedFailure
-    def test_kx5_daily_context_places_the_hourly_five(self):
-        """Not reproduced: the 1H largest is not read as a five (K-X2), so its position is not stated; the 1D bars from
-        the approximate pixel reading also read the move from the all-time high as part of a different structure."""
+    def test_kx2_both_timeframes_run_together_larger_first(self):
         from ew_engine import run_timeframes
         d = {"full_engine": False, "nearest_examples": False}
         out = run_timeframes({"1H": (_bars("1H"), d), "1D": (_bars("1D"), d)})
         self.assertEqual(out["order"], ["1D", "1H"])
-        k = KEY["K-X5"]
-        h1 = out["reports"]["1H"]["top_down"]
-        ctx = h1["context"]["largest"]
+        self.assertIsNotNone(out["reports"]["1H"]["top_down"]["context"])
+
+    @unittest.expectedFailure
+    def test_kx2_daily_w_x_y_sets_the_context(self):
+        """Not reproduced: the 1D bars from the pixel reading do not give the W-X-Y with Y ending at the 1H low, so the
+        1H fall is not placed as c of Y (its position stays NOT_UNTIL_NESTED, never a stated trend)."""
+        from ew_engine import run_timeframes
+        d = {"full_engine": False, "nearest_examples": False}
+        out = run_timeframes({"1H": (_bars("1H"), d), "1D": (_bars("1D"), d)})
+        k = KEY["K-X2"]["d1"]
+        ctx = out["reports"]["1H"]["top_down"]["context"]["largest"]
         rows_d = _bars("1D")
-        self.assertTrue(_near(ctx["labels"][0]["price"], k["context_start"], rows_d))
-        self.assertTrue(_near(ctx["labels"][-1]["price"], k["context_end"], rows_d))
-        self.assertEqual(h1["five_position"]["trend_call"], k["five_trend_call"])
+        prices = [lb["price"] for lb in ctx["labels"]]
+        for want in (k["W"], k["X"], k["Y"]):
+            self.assertTrue(any(_near(p, want, rows_d) for p in prices))
 
 
 if __name__ == "__main__":
