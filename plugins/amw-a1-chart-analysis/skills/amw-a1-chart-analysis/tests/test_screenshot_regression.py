@@ -18,6 +18,7 @@ from screenshot_bundle import bundle, clearance, plan_timeframes
 def run(mutate=None):
     tmp = tempfile.TemporaryDirectory()
     config = screenshot_15m.build(Path(tmp.name)/"in")
+    config["debug_layers"] = True                       # prompt 12 X4.0: the old layer PNGs only behind the flag
     if mutate:
         mutate(config)
     out = Path(tmp.name)/"out"

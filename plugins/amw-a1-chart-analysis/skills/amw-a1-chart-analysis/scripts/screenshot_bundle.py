@@ -260,6 +260,31 @@ def clearance(direction, area, last_price, zones):
     return visual,{"status":"PENDING","value":None,"reason":reason}
 
 
+def one_chart_view(config, destination, primary, zones, last_price, plot, xs, last, scale):
+    """Prompt 12 X4: the one chart of a screenshot bundle, drawn from the recorded primary count (pixel x is the time
+    axis), the verified visual zones and the screenshot's last price (one_chart.render_one_chart)."""
+    from one_chart import render_one_chart
+    spec = config["screenshot"]
+    engine = {}
+    if primary:
+        inv = primary.get("invalidation_price")
+        engine["primary"] = {"pattern":primary["pattern"],"complete":True,
+                             "anchors":[(a["pixel"][0],a["price"]) for a in primary["anchor_set"]],
+                             **({"invalidation":{"price":inv}} if inv is not None else {})}
+    extras = {"instrument":config.get("instrument"),"timeframe":config["timeframes"][0],"last_price":last_price,
+              "zones":[{"side":z["side"],"low":z["price_range"][0],"high":z["price_range"][1],
+                        "state":"FRESH" if z["state"]=="ACTIVE_POTENTIAL" else "BROKEN_DEAD",
+                        "formed":z["base_pixels"][0]} for z in zones],
+              "status":{"status":"WAIT"}}
+    last_x = (spec.get("last_price_pixel") or [last])[0]
+    chart = {"plot":plot,"time_axis":[(x,x) for x in xs],"price_axis":spec["price_axis"],"scale":scale,
+             "last_t":max(last,last_x) if last_x is not None else last}
+    path = Path(destination)/f'{config["file_prefix"]}_Chart.png'
+    record = render_one_chart(config["source"],path,engine,chart,extras)
+    record["file"] = path.name
+    return record
+
+
 def bundle(config, destination):
     from PIL import Image
 
@@ -461,7 +486,10 @@ def bundle(config, destination):
                  *(t for _,items,_ in layers.values() for item in items for t,_ in item["points"])})
     plot = [x0,y0,max(x1,x_right),y1]
     files,drawn = {},{}
-    for name,(layer,items,description) in layers.items():
+    debug = bool(config.get("debug_layers",False))
+    # Prompt 12 X4.0: ONE chart for the user; the old layer PNGs only behind config "debug_layers".
+    one = one_chart_view(config,destination,primary,zones,last_price,plot,xs,last,scale)
+    for name,(layer,items,description) in (layers.items() if debug else ()):
         heading = {"layer":layer,"points":[(x0,price(y0+14))],"label":description}
         path = destination / f'{config["file_prefix"]}_{name}.png'
         labels = render(source,path,{"plot":plot,"time_axis":[(x,x) for x in xs],
@@ -483,7 +511,7 @@ def bundle(config, destination):
                          and l["wave_role"]=="C" and l["measurement"]=="COMPLETION")
             chart_levels.append({"count_id":count_id,"ratio":ratio,"price":level["price"],
                                  "chart_position":level["chart_position"],"label":item["label"],
-                                 "drawn":item["label"] in drawn["Fibonacci"]})
+                                 "drawn":item["label"] in drawn.get("Fibonacci",[])})
 
     # --- validated signals ----------------------------------------------------
     signals = []
@@ -517,7 +545,10 @@ def bundle(config, destination):
               "primary_count":primary,"alternate_counts":alternates,"rejected_alternates":rejected_alternates,
               "wave_projections":wave_projections,"chart_levels":chart_levels,"advance_plans":advance,
               "elliott_engine":engine_context(selected),
-              "chart_references":references,"views":files,"drawn_labels":drawn,"execution_enabled":False,
+              "chart_references":references,"views":files if debug else {"Chart":one["file"]},"drawn_labels":drawn,
+              "one_chart":{"file":one["file"],"violations":one["violations"],
+                           "labels":[lab["text"] for lab in one["labels"]],"panel":one["panel"]["lines"]},
+              "execution_enabled":False,
               "signals":validate_signals(signals)}
     (destination / f'{config["file_prefix"]}_Report.json').write_text(
         json.dumps(output,default=asdict,indent=2,allow_nan=False,ensure_ascii=False),encoding="utf-8")

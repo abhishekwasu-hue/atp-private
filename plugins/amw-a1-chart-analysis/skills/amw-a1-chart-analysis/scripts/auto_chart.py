@@ -324,7 +324,12 @@ def run(config, destination):
             "reserve_last_bars":3,"right_t":right_t}
     prefix = config.get("file_prefix","Chart")
     files,drawn = {},{}
-    for name,layer in (("Waves","Elliott Wave"),("Fibonacci","Fibonacci"),("Structure","Market Structure"),
+    debug = bool(config.get("debug_layers",False))
+    # Prompt 12 X4.0: ONE chart for the user (one_chart); the old layer PNGs only behind config "debug_layers".
+    one = _one_chart(config,destination/f"{prefix}_Chart.png",engine,result,tf,
+                     plot=[plot[0],plot[1],max(plot[2],right_x),plot[3]],time_axis=time_axis[:-1],
+                     price_axis=spec["price_axis"],scale=scale,rows=rows,status=status,policy=policy)
+    for name,layer in () if not debug else (("Waves","Elliott Wave"),("Fibonacci","Fibonacci"),("Structure","Market Structure"),
                        ("Zones","Demand–Supply"),("Setup","Trade Setup"),("Combined","Combined Analysis")):
         path = destination/f"{prefix}_{name}.png"
         drawn[name] = render(config["source"],path,{**spec,"layer":layer,"items":items})
@@ -337,15 +342,23 @@ def run(config, destination):
     # the Elliott and Fibonacci layers and the status panel under the plot.
     from math import ceil
     factor = max(1,ceil(policy.annotation_min_width/width))
-    path = destination/f"{prefix}_Annotated.png"
-    annotated_labels = render(config["source"],path,{**spec,"items":items,"layer":"Elliott Wave","layers":["Elliott Wave","Fibonacci"],
-                                                      "zoom":factor,"panel_below":True,"reserve_last_bars":3})
+    if debug:
+        path = destination/f"{prefix}_Annotated.png"
+        annotated_labels = render(config["source"],path,{**spec,"items":items,"layer":"Elliott Wave",
+                                                          "layers":["Elliott Wave","Fibonacci"],
+                                                          "zoom":factor,"panel_below":True,"reserve_last_bars":3})
+    else:
+        path,factor = destination/one["file"],1
+        annotated_labels = [lab["text"] for lab in one["labels"]]+list(one["panel"]["lines"])
+        files = {"Chart":one["file"]}
     rows_z = result["evidence"].get(tf,{}).get("zones",[])
     report = {"instrument":data["instrument"],"timeframe":tf,"source_kind":"SCREENSHOT_DIGITIZED",
               "candles_read":len(digitized["candles"]),"last_candle_dropped":dropped is not None,
               "price_resolution":digitized["price_resolution"],"note":digitized["note"],
               "bias":result["bias"],"status":(setup_result or result)["status"],"integrity":integrity,
               "annotation":{"file":path.name,"scale":factor,"panel":"below the plot","drawn_labels":annotated_labels},
+              "one_chart":{"file":one["file"],"violations":one["violations"],"labels":[lab["text"] for lab in one["labels"]],
+                           "panel":one["panel"]["lines"],"theme":one["theme"]},
               "status_reason":"latest bars off-screen" if integrity["status"]!="OK" else None,
               "relabels":[{k:e[k] for k in ("old","new","trigger")} for e in (result.get("elliott") or {}).get("relabels",[])],
               "unverified_anchors":(result.get("elliott") or {}).get("unverified_anchors",[]),
@@ -360,8 +373,40 @@ def run(config, destination):
               "lines_table":_lines_table(result.get("elliott") or {}),
               "time_table":_time_table(result.get("elliott") or {})}
     (destination/f"{prefix}_Report.json").write_text(json.dumps(report,default=str,indent=1,ensure_ascii=False),encoding="utf-8")
-    (destination/f"{prefix}_MR.md").write_text(marathi_summary(report),encoding="utf-8")
+    if debug:
+        (destination/f"{prefix}_MR.md").write_text(marathi_summary(report),encoding="utf-8")
+    else:
+        from one_chart import marathi_report
+        (destination/f"{prefix}_MR.md").write_text(marathi_report(engine,one["extras"]),encoding="utf-8")
     return report
+
+
+def _one_chart(config, path, engine, result, tf, *, plot, time_axis, price_axis, scale, rows, status, policy):
+    """Prompt 12 X4: the one chart from the original screenshot and the engine report (one_chart.render_one_chart),
+    with the nearest zones, the last BOS / CHoCH, the A1 status and the pixel tolerance as extras."""
+    from one_chart import render_one_chart
+    frame = result["evidence"].get(tf,{})
+    zones = [{"side":r["zone"]["side"],"low":r["zone"]["low"],"high":r["zone"]["high"],"state":r["state"],
+              "formed":r["zone"].get("formed")} for r in frame.get("zones",[])]
+    events = [e for e in (frame.get("internal") or {}).get("events") or [] if str(e[0]) in ("BOS","CHoCH")]
+    event = None
+    if events:
+        label,t,p = events[-1]
+        point = asdict(p) if hasattr(p,"__dataclass_fields__") else p
+        event = {"label":str(label),"price":point["price"],"t0":point["t"],"t1":t}
+    last = config.get("last_price_label")
+    extras = {"instrument":config.get("instrument","Chart"),"timeframe":tf,
+              "last_price":float(last) if last is not None else rows[-1]["close"],
+              "last_price_source":"chart label" if last is not None else None,
+              "zones":zones,"structure_event":event,"status":status,
+              "pixel_tolerance":status.get("pixel_tolerance"),"rsi_pane":status.get("rsi_pane")}
+    times = {r["t"] for r in rows}
+    chart = {"plot":plot,"time_axis":[(t,x) for t,x in time_axis if t in times],"price_axis":price_axis,"scale":scale,
+             "bars":[{"t":r["t"],"high":r["high"],"low":r["low"]} for r in rows],"last_t":rows[-1]["t"]}
+    record = render_one_chart(config["source"],path,engine,chart,extras,policy)
+    record["file"] = Path(path).name
+    record["extras"] = extras
+    return record
 
 
 def _lines_table(engine):

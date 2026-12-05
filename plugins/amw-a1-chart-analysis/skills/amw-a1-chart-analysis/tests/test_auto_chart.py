@@ -41,7 +41,7 @@ class AutoChart(unittest.TestCase):
             cfg = screenshot_15m.build(Path(tmp)/"in")
             report = run({"source":cfg["source"],"instrument":"fixture","timeframe":"15m",
                           "plot":cfg["screenshot"]["plot"],"price_axis":cfg["screenshot"]["price_axis"],
-                          "file_prefix":"T"},Path(tmp)/"out")
+                          "file_prefix":"T","debug_layers":True},Path(tmp)/"out")   # prompt 12: old layers
             from PIL import Image
             with Image.open(cfg["source"]) as src:
                 size = src.size
