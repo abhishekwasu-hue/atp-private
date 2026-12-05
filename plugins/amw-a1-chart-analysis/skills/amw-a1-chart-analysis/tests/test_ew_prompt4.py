@@ -301,7 +301,8 @@ class PartE(unittest.TestCase):
         from auto_chart import run
         out = self.tmp / "out"
         cfg = {"source": str(self.src), "instrument": "K-A", "timeframe": "30m", "plot": self.spec["plot"],
-               "price_axis": sorted(self.spec["price_axis"]), "last_candle_closed": True}
+               "price_axis": sorted(self.spec["price_axis"]), "last_candle_closed": True,
+               "debug_layers": True}                                    # prompt 12 X4.0: the old layer PNGs
         report = run(cfg, out)
         tol = 3 * report["price_resolution"]
         got = report["engine_primary"]
