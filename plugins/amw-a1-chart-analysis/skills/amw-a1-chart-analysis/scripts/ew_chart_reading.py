@@ -20,6 +20,9 @@ R4 Flat guide (prompt 6 H4): a flat's B % of A is reported (the weight cut is in
 R5 Complete or extending: when the LAST wave of the current count (C, 5, Y, Z, E) has gone beyond the end of the previous
    wave in its direction, it can be complete or still extending - both readings are kept: AMBIGUOUS with reason
    complete_or_extending and the deciding level = the wave's extreme so far (beyond it: extending).
+R6 Combination legs (owner G0 round 2, "Default yes"): in a W-X-Y(-X-Z) count, a Y that has not gone beyond W's end (or a
+   Z beyond Y's) in the count's direction is not a clear combination - AMBIGUOUS with reason y_not_beyond_w (weight and
+   count unchanged; nothing is discarded).
 Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
 on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
 the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
@@ -105,6 +108,17 @@ def checks(trend: int | None, inval: float | None, nxt: list[float], last: float
     if trend is not None and extreme is not None and any(trend * (x - extreme) <= 0 for x in nxt):
         out.append("target_passed")
     return out
+
+
+def _combination(names, p: list[float]) -> list[str]:
+    """R6: a Y (Z) that has not gone beyond W's (Y's) end in the count's direction."""
+    if len(p) < 4 or "W" not in names[:2]:
+        return []
+    d = 1 if p[1] > p[0] else -1
+    for i in range(3, len(p), 2):
+        if i < len(names) and names[i] in ("Y", "Z") and d * (p[i] - p[i - 2]) <= 0:
+            return ["y_not_beyond_w"]
+    return []
 
 
 def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
@@ -197,7 +211,7 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
             reasons.append("trend_mismatch")
     nxt = nxt[:2]
     wave.update(pattern=current["pattern"], b_pct=_b_pct(current))
-    reasons = list(dict.fromkeys(checks(trend, inval, nxt, last, extreme) + reasons))
+    reasons = list(dict.fromkeys(checks(trend, inval, nxt, last, extreme) + reasons + _combination(names, p)))
     alternate = None
     if disc and disc.get("status") == "AMBIGUOUS":
         reasons.insert(0, "margin")

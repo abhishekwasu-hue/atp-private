@@ -135,6 +135,24 @@ class Readings(unittest.TestCase):
         self.assertLessEqual(len(r["labels"]), CR.MAX_LABELS)
 
 
+class Combination(unittest.TestCase):
+    def test_a_y_short_of_w_is_ambiguous(self):
+        self.assertEqual(CR._combination(["0", "W", "X", "Y"], [100.0, 130.0, 110.0, 125.0]), ["y_not_beyond_w"])
+        self.assertEqual(CR._combination(["0", "W", "X", "Y"], [100.0, 130.0, 110.0, 140.0]), [])
+        self.assertEqual(CR._combination(["0", "W", "X", "Y", "X", "Z"], [200.0, 170.0, 190.0, 160.0, 175.0, 165.0]),
+                         ["y_not_beyond_w"])                     # Z short of Y (down)
+        self.assertEqual(CR._combination(["0", "A", "B", "C"], [100.0, 130.0, 110.0, 125.0]), [])
+
+    def test_the_reading_lists_the_reason(self):
+        cur = count("double_three", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1070)], complete=True)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1070, 1060, 1065),
+                     (8, 1062, 1055, 1058)])
+        r = CR.build(td(cur), rows, P)
+        self.assertIn("y_not_beyond_w", r["reasons"])
+        self.assertEqual(r["status"], "AMBIGUOUS")
+
+
 class Primary(unittest.TestCase):
     def test_the_highest_weight_reading_is_primary(self):
         light = count("zigzag", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=False, weight=30.0)

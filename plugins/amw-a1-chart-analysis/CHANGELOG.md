@@ -2,6 +2,8 @@
 
 ## 0.23.0: owner G0 round 1, the chart reading (top-down count, consistency check, highest-weight primary)
 
+- Owner G0 round 2 ("Default yes"): R6 - a W-X-Y(-X-Z) count whose Y (Z) has not gone beyond W's (Y's) end is AMBIGUOUS
+  (reason `y_not_beyond_w`); nothing discarded.
 - `ew_chart_reading` (new): one chart reading per timeframe from the prompt 12 X2 top-down reading - the largest
   structure labelled first (degree 0), the current count after it, the forming leg's sub-count (degree 1) only inside
   its labelled parent leg; trend word, invalidation, at most two next levels (the trend wave's own projections not yet
