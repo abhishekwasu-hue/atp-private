@@ -242,12 +242,12 @@ class Read(unittest.TestCase):
         self.assertIn("not in the vision list", r["note"])
         self.assertEqual(client.requests, [])
 
-    def test_defaults_nifty_only_on_sonnet(self):
+    def test_defaults_nifty_only_on_opus(self):
         s = run.Settings()
         self.assertEqual(s.instruments, ("NIFTY",))
-        self.assertEqual(s.model, "claude-sonnet-5-5")
+        self.assertEqual(s.model, "claude-opus-5-5")
         self.assertEqual(run.cost_usd(s.model, {"input_tokens": 10**6, "output_tokens": 0, "cache_read": 0,
-                                                "cache_write": 0}), 2.0)
+                                                "cache_write": 0}), 4.0)
 
 
 if __name__ == "__main__":

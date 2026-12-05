@@ -8,8 +8,8 @@ from datetime import datetime
 
 from . import draw, files, frames, output, request
 
-# owner: Sonnet for the vision read (lower cost); was chart_reader's model (order 14 V2)
-MODEL = "claude-sonnet-5-5"
+# owner: Opus for the vision read, after reviewing both models (Sonnet tried for cost)
+MODEL = "claude-opus-5-5"
 PRICES = {"opus": (4.0, 20.0, 0.20), "sonnet": (2.0, 10.0, 0.10), "haiku": (0.10, 0.50, 0.01), "fable": (8.0, 40.0, 0.20)}
 
 
@@ -22,7 +22,7 @@ class Settings:
     instruments: tuple[str, ...] = ("NIFTY",)                # owner: read NIFTY only (lower cost)
     model: str = MODEL
     effort: str = "high"
-    max_tokens: int = 128000                                 # Sonnet output limit; 64000 cut one NIFTY read (V6)
+    max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
 
 
