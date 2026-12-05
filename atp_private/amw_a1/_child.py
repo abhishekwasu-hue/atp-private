@@ -54,7 +54,7 @@ def run(req):
         result = analyze({**data, "setup": setup})
     zones = []
     try:                                                          # the drawing is optional: a failure there never costs the signals
-        items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars)
+        items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars, timeframes=timeframes, data=data)
     except Exception:  # noqa: BLE001
         items = []
     for tf, ev in (result.get("evidence") or {}).items():
@@ -75,6 +75,7 @@ def run(req):
 ITEM_KEYS = ("layer", "shape", "style", "label", "projected", "provisional", "light_from")
 WAVE_LAYERS = {"Fibonacci"}                                  # build_items on the wave timeframe: the book projections
 EXEC_LAYERS = {"Demand–Supply", "Market Structure", "Trade Setup"}  # build_items on the execution timeframe
+MIDDLE_LAYERS = {"Demand–Supply", "Market Structure"}       # build_items on a profile timeframe between the two (its own zones)
 
 
 def _item(tf, item):
@@ -84,8 +85,14 @@ def _item(tf, item):
     return out
 
 
-def chart_items(result, ohlc, cutoff, exec_tf, closed_bars):
-    """The plugin's own chart items for this read (see the module text). Only closed bars up to `cutoff` are used."""
+def chart_items(result, ohlc, cutoff, exec_tf, closed_bars, *, timeframes=(), data=None):
+    """The plugin's own chart items for this read (see the module text). Only closed bars up to `cutoff` are used.
+
+    Owner 5 Dec ("15 minute var pan chartavar drawing vhayla pahije"): a profile timeframe between the wave and the
+    execution timeframe (15 min in INTRADAY) is drawn too, each from its OWN bars - never another timeframe's drawing
+    moved onto it (areas / timeframes never merged): its own zones and market structure (build_items on that timeframe's
+    evidence) and its own Elliott reading (ew_engine.run_timeframes, prompt 12 X2.5: the larger wave timeframe is read
+    first and the smaller one nests in its structure). The A1 read and its signals do not change."""
     from advance_plans import projections
     from auto_chart import build_items, fit_items
     from ew_overlay import a1_status
@@ -112,6 +119,40 @@ def chart_items(result, ohlc, cutoff, exec_tf, closed_bars):
     if engine.get("primary") and bars:
         spec = {"time_axis": [(b.t, n) for n, b in enumerate(bars)], "price_axis": [(lo, 0), (hi, 1)]}
         out += [_item(wave_tf, i) for i in ew_items(engine, spec, status=a1_status(result)) if i.get("points")]
+    for tf in [t for t in timeframes if t not in (wave_tf, exec_tf)]:
+        out += middle_items(result, ohlc, cutoff, tf, wave_tf, closed_bars, data or {})
+    return out
+
+
+def middle_items(result, ohlc, cutoff, tf, wave_tf, closed_bars, data):
+    """One middle timeframe's own drawing (see chart_items). A failure here leaves only that timeframe undrawn."""
+    from auto_chart import build_items, fit_items
+    from ew_engine import run_timeframes
+    from ew_overlay import a1_status
+    from ew_overlay import items as ew_items
+
+    bars = closed_bars(ohlc.get(tf) or [], cutoff)
+    if not bars:
+        return []
+    lo, hi = float("-inf"), float("inf")
+    times = [b.t for b in bars]
+    out = []
+    try:
+        built = build_items(result, None, tf, times=times, price_lo=lo, price_hi=hi, right_t=times[-1], wave_levels=[],
+                            bars=bars)
+        out += [_item(tf, i) for i in fit_items(built, set(times), times[0]) if i.get("layer") in MIDDLE_LAYERS]
+    except Exception:  # noqa: BLE001, S110 - that part of this timeframe stays undrawn; the read is untouched
+        pass
+    try:
+        frames = {tf: (bars, {})}
+        larger = closed_bars(ohlc.get(wave_tf) or [], cutoff) if wave_tf else []
+        if larger:
+            frames[wave_tf] = (larger, {})
+        engine = run_timeframes(frames, data, cutoff)["reports"].get(tf) or {}
+        spec = {"time_axis": [(b.t, n) for n, b in enumerate(bars)], "price_axis": [(lo, 0), (hi, 1)]}
+        out += [_item(tf, i) for i in ew_items(engine, spec, status=a1_status(result)) if i.get("points")]
+    except Exception:  # noqa: BLE001, S110 - that part of this timeframe stays undrawn; the read is untouched
+        pass
     return out
 
 
