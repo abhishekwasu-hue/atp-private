@@ -530,6 +530,10 @@ class DecidingLevel(unittest.TestCase):
                  "market_confirmed": {"form": "not decided"}}]
         bp = CD.book_prior("flat", "zigzag", lib2)
         self.assertEqual((bp["cases"], bp["confirmed"], bp["ids"]), (1, {}, ["P1"]))
+        lib3 = [{"id": "B1", "form_a": "impulse", "form_b": "flat", "count": 22, "market_confirmed": {"form": "impulse"}},
+                {"id": "B2", "form_a": "flat", "form_b": "impulse", "count": "x"}]
+        bp = CD.book_prior("impulse", "flat", lib3)
+        self.assertEqual((bp["cases"], bp["confirmed"], bp["ids"]), (23, {"impulse": 22}, ["B1", "B2"]))
 
     def test_engine_report_carries_the_pair_view(self):
         from ew_engine import run
