@@ -6,6 +6,9 @@ run(bars, data, cutoff) -> {"primary", "alternate", "agreement", "dual_plan", "l
 the chart is read with them added and "wider_view" logs the relabel (prompt 6 K-J).
 run_group({name: (bars, data)}, data) -> the same per instrument plus the Policy.instrument_groups comparisons
 (prompt 6 S1 / S2), printed as the Comparison section of each member's Marathi tables (L1).
+Prompt 12 X2 / X3: every run() report also carries "top_down" (ew_topdown: readings by swing size, largest / following
+/ forming structures, NEST-1 rejects, origin, the five's position) and "discrimination" (PRIMARY / AMBIGUOUS with the
+deciding level); run_timeframes({tf: (bars, data)}) reads several timeframes of one instrument, larger first (X2.5).
 
 Context for the A1 lifecycle only: it never changes the A1 status, never sizes, never places orders
 (execution_eligible is always False, C3). Closed bars up to `cutoff` only (C1). No clock logic (C2).
@@ -260,7 +263,7 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
                 "clusters": [], "channels": [], "thrust": None, "setups": [], "confirmations": [],
                 "management": [], "ranked": [], "demoted": [], "rejected": 0,
                 "policy": policy.as_dict(), "warnings": ["not enough closed bars"],
-                "execution_eligible": False}
+                "execution_eligible": False, "top_down": None, "discrimination": None}
     last = rows[-1]["close"]
     # Prompt 4, Part B: automatic counts are tracked over the closed-bar cutoffs (states, hysteresis, relabel log).
     counts = ranked if ranked is not None else track(rows, policy, cutoff=cutoff)
@@ -329,7 +332,55 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
                                  "narrow_primary": view["narrow"]["primary"] and view["narrow"]["primary"]["pattern"],
                                  "wide_primary": view["wide"]["primary"] and view["wide"]["primary"]["pattern"]}
             out["full"]["marathi"] += "\n" + "\n".join(wider_section(view))
+    attach_top_down(out, rows, data, policy)
     return out
+
+
+def attach_top_down(out: dict, rows: list[dict], data: dict, policy: Policy) -> None:
+    """Prompt 12 X2 / X3 (report only): report["top_down"] (ew_topdown.analyze over the whole visible series; with
+    data["topdown_context"] the higher timeframe's structure, X2.5) and report["discrimination"]: the top two counts at
+    the current position - the top-down pool in screenshot mode (Policy.whole_series), else the engine's own primary
+    and alternate weighed together - PRIMARY or AMBIGUOUS with the deciding level (X3.2)."""
+    import ew_topdown as TD
+    if not policy.topdown:
+        out["top_down"], out["discrimination"] = None, None
+        return
+    td = TD.analyze(rows, policy, context=data.get("topdown_context"))
+    pool = td.pop("_pool", [])
+    td.pop("_largest", None)
+    if not policy.whole_series:
+        from ew_likelihood import assign
+        pool = [dict(c) for c in (out.get("primary"), out.get("alternate")) if c]
+        assign(pool, policy, group=lambda c: 0)
+    out["top_down"] = td
+    out["discrimination"] = TD.discrimination(pool, out.get("last_close"), policy)
+    if out["discrimination"] is not None:
+        out["discrimination"]["source"] = "top_down" if policy.whole_series else "engine"
+
+
+def run_timeframes(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
+    """Prompt 12 X2.5: several timeframes of ONE instrument in one run. `frames` = {timeframe: (bars, data)}; the
+    timeframe with the longest bar step is read first and its top-down structure becomes the `topdown_context` of the
+    next smaller one (larger sets the degree context, smaller nests: report["top_down"]["nested_in_context"]); every
+    timeframe's full report is returned (both reported)."""
+    def step(bars):
+        ts = sorted(_row(b)["t"] for b in bars)
+        gaps = sorted(b - a for a, b in zip(ts, ts[1:]) if b > a)
+        return gaps[len(gaps) // 2] if gaps else 0
+    order = sorted(frames, key=lambda tf: (-step(frames[tf][0]), str(tf)))
+    reports, context = {}, None
+    for tf in order:
+        bars, d = frames[tf]
+        d = {**(data or {}), **(d or {})}
+        if context is not None:
+            d["topdown_context"] = context
+        rep = run(bars, d, cutoff)
+        reports[tf] = rep
+        td = rep.get("top_down") or {}
+        if td.get("largest"):
+            context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
+                       "bar_span": step(bars)}
+    return {"order": order, "reports": reports}
 
 
 def decide_view(primary: dict | None, alternate: dict | None, last: float | None, policy: Policy) -> dict | None:

@@ -286,7 +286,9 @@ def run(config, destination):
             # Prompt 7 T0: a duration over a candle whose column had to be estimated (touching candles) is APPROXIMATE.
             "approximate_bars":[r["t"] for r,c in zip(rows,candles) if c.get("split")]}
     data = {"instrument":config.get("instrument","Chart"),"as_of":cutoff,"timeframes":[tf],
-            "ohlc":{tf:rows},"zone_policy":{tf:dict(ZONE_POLICY)},"ew_screenshot":shot}
+            "ohlc":{tf:rows},"zone_policy":{tf:dict(ZONE_POLICY)},"ew_screenshot":shot,
+            # Prompt 12 X2.1: screenshot mode - candidates over the whole visible series (Policy.whole_series).
+            "source":"screenshot"}
     result = analyze(data)
     setup = discover(result,closed_bars(rows,cutoff),lookback=48,minimum_clearance=config.get("minimum_clearance"),
                      indicator_gate=config.get("indicator_gate",{}))
