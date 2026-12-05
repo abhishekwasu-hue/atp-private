@@ -6,10 +6,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-# chart_reader's model (order 14 V2: "default the model already used by chart_reader")
-from ..chart_reader.chart_read import MODEL as READER_MODEL
 from . import draw, files, frames, output, request
 
+# owner: Sonnet for the vision read (lower cost); was chart_reader's model (order 14 V2)
+MODEL = "claude-sonnet-5-5"
 PRICES = {"opus": (4.0, 20.0, 0.20), "sonnet": (2.0, 10.0, 0.10), "haiku": (0.10, 0.50, 0.01), "fable": (8.0, 40.0, 0.20)}
 
 
@@ -19,7 +19,8 @@ class Settings:
     trading_tf: str = "5m"                                    # the profile's execution timeframe
     bars: dict = field(default_factory=lambda: {"1d": 250})
     default_bars: int = 300
-    model: str = READER_MODEL
+    instruments: tuple[str, ...] = ("NIFTY",)                # owner: read NIFTY only (lower cost)
+    model: str = MODEL
     effort: str = "high"
     max_tokens: int = 64000
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
@@ -63,6 +64,9 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     s = settings or Settings()
     res: dict = {"ok": False, "status": None, "note": None, "json": None, "charts": [], "clean": [], "log": [],
                  "usage": {}, "cost_usd": 0.0, "seconds": 0.0, "calls": 0, "prompt_version": None, "model": s.model}
+    if str(instrument).upper() not in {i.upper() for i in s.instruments}:
+        res["note"] = f"AMW vision {instrument}: not in the vision list, no read."
+        return res
     try:
         vf = files.load(vision_dir)
     except files.Unavailable as e:

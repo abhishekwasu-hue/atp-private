@@ -198,7 +198,7 @@ class Read(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = vision_dir(self.tmp.name)
         self.c = {"1h": candles(10, 60), "1d": candles(5, 1440)}
-        self.s = run.Settings(timeframes=("1h", "1d"), trading_tf="1h")
+        self.s = run.Settings(timeframes=("1h", "1d"), trading_tf="1h", instruments=("X",))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -234,6 +234,20 @@ class Read(unittest.TestCase):
                      budget_ok=lambda model: False)
         self.assertIn("budget", r["note"])
         self.assertEqual(client.requests, [])
+
+    def test_only_listed_instruments_are_read(self):
+        client = FakeClient([])
+        r = run.read("SENSEX", self.c, T0 + timedelta(days=10), client=client, settings=run.Settings(),
+                     vision_dir=self.dir)
+        self.assertIn("not in the vision list", r["note"])
+        self.assertEqual(client.requests, [])
+
+    def test_defaults_nifty_only_on_sonnet(self):
+        s = run.Settings()
+        self.assertEqual(s.instruments, ("NIFTY",))
+        self.assertEqual(s.model, "claude-sonnet-5-5")
+        self.assertEqual(run.cost_usd(s.model, {"input_tokens": 10**6, "output_tokens": 0, "cache_read": 0,
+                                                "cache_write": 0}), 2.0)
 
 
 if __name__ == "__main__":
