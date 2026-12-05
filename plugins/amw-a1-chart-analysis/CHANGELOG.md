@@ -1,5 +1,161 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.21.0: prompt 10/11 stage S1, the book golden-case harness (GT3-GT5, RP, CP2, RG, NX)
+
+- GT3 `golden_extract.extract`: printed book charts (OHLC bars and line charts, black / grey prints, ~400-550 px,
+  arithmetic or semilog axes): tesseract OCR of the tick labels (consensus fit, log vs linear), annotation masks
+  (coloured ink, OCR text, grid lines, specks, printed trend lines), bars with ticks only (a projected path is not a
+  bar), line traces sampled into bars; EXTRACTION_FAILED with its reason, never invented bars (Q79-Q81, Q87, Q88).
+- GT1 / GT2 `golden_cases`: case selection from INDEX.md, the expected-file loader (GT2 schema), trade sequences.
+- GT4 `golden_score.score_case`: form PRIMARY_MATCH / ALT_MATCH / MISS, label agreement (Policy.golden_x_tol,
+  case tolerance), key levels, discards with rule IDs, reason codes (Q74-Q77, Q82).
+- GT5 `golden_board`: scoreboard Markdown + JSON (totals by book, class, pattern, reason; one line per case),
+  side-by-side PNGs, Marathi report (tables only).
+- RP `golden_replay`: Gorman trade cases replayed figure by figure (closed bars of each figure only), step tables,
+  relabel-step agreement, early / late, invalidation crossed, deciding level per step, reproduced decisions (Q83).
+- CP2 `ew_decide.deciding` -> `ew_engine.run()["deciding"]` + Marathi table: top two counts within
+  Policy.alternate_margin, the feature to watch and the DECIDING LEVEL; CP1 library frequencies as a flagged
+  "book prior" (information only) (Q73, Q85). Report only: no ranking or rule changed.
+- RG `scripts/golden_gate.py`: full golden set (GT + RP) with AMW_GOLDEN_DIR, outputs to trade-data
+  research/amw_a1/golden_scoreboard/, HISTORY.md row per run, DELTA.md, BLOCK beyond Policy.regression_tol (Q78).
+- NX `golden_nearest.nearest` -> `ew_engine.run()["nearest_examples"]` + Marathi table: up to two golden cases with
+  the same pattern and position (instrument class when known); paths only, images only with the local checkout (Q86).
+- Tests: tests/test_golden_harness.py (made-up data, CI); tests/test_golden_keys.py (K-G1, K-G2, K-G3, K-R1, K-C1 from
+  the private key file, skipped without AMW_TRADE_DATA; engine parts not reproduced are expected failures, Q84).
+
+## 0.20.0: remaining gap items of orders 5-8 (prompts 6-9), reached from ew_engine.run
+
+- O5 S1 / S2 / L1: `ew_engine.run_group` (+ `analyze.py --group`) runs related instruments together; every
+  Policy.instrument_groups group gets the Comparison section (`ew_full.comparison_section`) in each member's Marathi
+  tables; the engine's full report carries `compare_row` (ew_full.group_rows). `analyze_group` is kept.
+- O5 K-J: input `wider_bars` -> the engine reads the series with the earlier bars and logs `wider_view` (both origins,
+  origin moved, relabel log; Marathi "Wider view" table).
+- O5 L2: a test drives `ew_engine.run` itself (no hand-set live state) to a drawn target zone, both directions, replay.
+- O8 E6 / K-E6: `ew_ewp.measure_point` / `signed_depth` (orthodox_end / depth_from_orthodox): matrix depth, PR,
+  velocity, overbalance and the count's whole-correction measure end at the orthodox end; the extreme so far while
+  forming (`forming` passed from ew_full.matrices through span_readings / correction_matrix) (Q68).
+- O8 F6: `ew_ewp.lesser_second_wave` on wave-2 matrix rows, wave 1's wave (ii) from `ew_full._prior_lower_second` (Q69).
+- O8 F8: triangle counts' `time.apex` (`triangle_apex`) and a Marathi time-table line (Q71).
+- O8 F10: `ew_ewp.wave4_extreme` -> `golden_division(..., p4_extreme)` in `extra_levels` (Q71).
+- O8 F14: commodity wave-4 triangle -> F11 expects an extended fifth; `five_position` reports `phase` (new extreme or
+  overlapping phases, context only) (Q70).
+- O8 K-E4: `ew_ewp.after_motive` via `ew_readings.after_motive_labels` -> `full.after_motive` and a Marathi EWP-C0 line:
+  the five after a complete impulse is "A or 1", the following three "B" (Policy.after_motive_newest, Q67).
+- test_ew_m3_m6: the expanding-diagonal expectedFailure is now an explicit assertion that EWP-M2 FAILs.
+- Tests: tests/test_ew_p58_final.py (synthetic, both directions), tests/test_ew_p58_final_keys.py (K-E4 / K-E6 keys).
+
+## 0.19.0: remaining PARTIAL rows of orders 1-3 (build prompt, follow-ups 1 and 2)
+
+- M3-d: I-R4 on the legs' read forms (`ew_rules.subdivision_forms`): waves 1 / 5 motive (a leading diagonal only as 1,
+  an ending diagonal only as 5), wave 3 an impulse, waves 2 / 4 corrective; unread legs are not evidence (Q66).
+- M3-l: `correction_net_retracement` (M3-NET): a complete zigzag / flat / triangle / combination must end beyond its
+  start in its own direction (Q62).
+- M5-c / INT-b: `advance_plans.projections` takes every role from the book set (`book_ratios`: waves 2 / 3 / 4, zigzag
+  C, flat C by subtype, zigzag B as the band edges by B's form, flat B = A); the global ratio list is no longer read (Q63).
+- M5-f: `ew_fib.triangle_thrust_for` / `contains_as_e`; `ew_engine.thrust` measures the larger triangle when the
+  triangle is the E of a larger one in the ranked pool (`nested_e`).
+- M6-e: `extension.degree_basis` and `ew_counts.extension_degree_check` expose the subwave vs next-higher-degree basis
+  of the extension post-mortem (logic unchanged, Q64).
+- M9-b: `ew_manage.detect_triggers` (a, b, c, d, f from closed bars / counts; e FAST_MOVE undefined, Q60);
+  `ew_engine.tighten_triggers` fills `management[].tighten_triggers` for TRIGGERED setups (`setup.triggered_t`).
+- INT-c: `screenshot_bundle.engine_context` -> report key `elliott_engine` (M4 score, M6 rank / agreement / flags,
+  M5 levels, M7 setups on the recorded counts).
+- INT-e: the "no cluster" line names the set tolerance (it said "not set" even with the owner's 8%); RSI lines show
+  the period and whether it came from the input (Q3 / Q65).
+- Order 2 item 8: clusters need >= 2 source swings, a level's source swing being its measured base (Q61).
+- Order 3 item 6: OPEN_QUESTIONS Q5 / Q12 corrected to the owner's tolerances (fib_fit .05, cluster .08).
+- Tests: tests/test_ew_orders_1_3_gaps.py (made-up numbers, bull and bear) for every row incl. the test-only rows
+  M3-e/g/i/j, M4-d/f, M5-b, M8-b/c, M10-b, INT-d, T3, Q3 and the calibration script (book cases private, AMW_TRADE_DATA).
+  No existing test or key changed; the 5 reference charts keep their primary / alternate, setups and clusters.
+
+## 0.18.0: prompt 9 - additions from "Elliott Wave Principle" (Frost & Prechter), order 8
+
+Source notes: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...). Gorman & Kennedy stays the base.
+- Rules (`ew_rules`, FAIL with ID): E1 EWP-M2 wave 4 never retraces all of wave 3 (impulse and diagonal); E2 EWP-M3 ID on
+  `wave_3_progress` (with the N2 band); E3 EWP-M4 wave 3 not the shortest in points AND percent of each start price
+  (SPLIT = kept, `count.split`, weight x `Policy.split_penalty`); E4 EWP-C0 a five in a corrective position fails, a
+  complete five is placed in the next larger reading before a trend call (`ew_readings.five_positions`,
+  `elliott.full.five_position`); E5 EWP-K2 at most one zigzag in a double / triple three; E6 orthodox pivots per count
+  (`count.pivots`).
+- Guides (`scripts/ew_ewp.py`, weight only): F1 relabel "1-2, i-ii" candidates (`ew_counts.build`), F2 extension
+  expectations (`Policy.equal_band`), F3 position / type frequencies (running flat never the primary while another count
+  passes), F4 diagonal vs 1-2 series (`slowdown_ratio`), F5 alternation inside corrections, F6 depth refinements, F7
+  double zigzag vs combination, F8 time equality + triangle apex window, F9 wave count, F10 ratio anchors joining the
+  clusters (`elliott.ewp_levels`), F11 a-leg thrust (`elliott.thrust_a_leg`) and prolonged fifth, F12 targets monitor
+  (`target_overshoot`; RECHECK re-ranks), F13 A decides the form, F14 `instrument_class` commodity targets / weight.
+- OUT: EWP IDs in the matrix FAIL column, F-item + EWP id with their numbers in the "why" text (also a "कारण" column
+  in the reading-matrix table, SPLIT result); a non-orthodox price extreme is drawn with a hollow marker.
+- Changed behaviour: an expanding ending diagonal whose wave 4 retraces more than all of wave 3 now FAILs EWP-M2 (the
+  synthetic review probe is an expected failure, Q52); a triple three with two zigzags now FAILs EWP-K2.
+- Tests: tests/test_ew_prompt9.py (made-up numbers, every item), tests/test_ew_prompt9_keys.py (private K-E1 .. K-E17,
+  trade-data fixtures/amw_keys/K-EWP.json). Open items Q51-Q58, Q-EWP-D.
+
+## 0.17.0: prompt 7 (time analysis) and prompt 8 (book channels) gap items (audit of orders 6 and 7)
+
+- T0: a duration over a screenshot candle whose column had to be estimated (touching candles split by `digitize`,
+  candle flag `split`) is flagged APPROXIMATE (`ew_time.approximate_span`, `Policy.approximate_bars`, fed by
+  `auto_chart`). K-T7 now also runs through the screenshot path: a blank x-gap between sessions adds no bar.
+- T5: `ew_time.atp_series` compares every swing with the previous same-direction swing of the count (bar / price ratios,
+  windows .618 / 1 / 1.618); the overbalance is also a guide (`time_overbalance`) next to the existing weight factor.
+- T6: the divider passes on the end of wave 4 or, failing that, wave 2 (both ratios reported). T7: a degree break is a
+  guide (`time_degree`) and triggers a relabel attempt (`ew_time.recompose` + `ew_guides.degree_relabel`: the smaller
+  wave becomes a sub-wave, the recomposed pivots are judged by the book rules; report only, never a discard).
+- T8: the diagonal reversal projection only after an ENDING diagonal; wave-5 bar projection in the report and panel.
+  T9: `ew_time.velocity_ratio` (correction vs corrected wave) on waves 2 / 4, B and the whole correction.
+- T10 / L1 / L2 / R: `ew_full.analyze` returns `time_live`; Marathi `time_table` (PR / TR side by side, velocity, live
+  correction, ATP, degree breaks, bar-count projections); scenarios table shows its time windows; status panel
+  "TIME live" and wave-5 bars lines; time windows drawn as light full-height vertical bands, also right of the last bar
+  (overlay shape `vband`, bar pitch of the chart). H4: matrix rows carry T4-T7 and T9 (context: previous correction,
+  complete impulse) via `ew_full.time_context`.
+- CH4: ONE S3 definition (`ew_lines.s3_offset` / `s3_trigger`) used by the line event and the S3 setup; fix:
+  `ew_setups.family` now maps the engine's own diagonal names (`leading`, `ending`), so the engine path builds S2-S4.
+- CH-OUT: line tables in the engine's Marathi report and the screenshot `_MR.md` (`ew_lines.marathi_section`); lines
+  drawn one bar right of the last closed bar, lighter (`next_value`); the zigzag channel's C target joins the prompt-6
+  target zone as a member when it lies inside it (Q47).
+- Tests: tests/test_ew_prompt7_gaps.py, tests/test_ew_prompt8_gaps.py (CH0 screenshot lines, CH6 types, K-L5 parallel,
+  NIFTY 30m reference check from the private key REF-NIFTY30m-check: reproduction is an expected failure, Q35).
+
+## 0.16.0: prompt 6 gap items (audit of order 5)
+
+- Main gap: `ew_full.analyze` now builds the live state of its verified primary and the engine sets `engine["live"]`
+  (I1-I3, J2): last price (last closed bar, or the screenshot's last-price label - off-screen keeps every plan WAIT),
+  `ew_live.correction_state` with its target zone for a wave 4 forming as a zigzag (prior lower-degree fourth wave read from
+  wave 3's own subwaves), the primary's projections ACTIVE / STALE and the next one, the forming motive leg's sub-count from
+  the lower degree (`ew_live.forming_leg`, sub-wave rules checked; a provisional newest extreme is never a formed (iv)) and
+  `ew_live.plans` at two degrees.
+- C-4: named Policy numbers `ranking_top`, `support_floor`, `nesting_factor`, `falsified_factor`, `nesting_reject`,
+  `matrix_contexts`, `matrix_max_spans`, `instrument_groups`, `compare_direction_scored`, `direction_disagree_factor`,
+  `emphasis_weights`, `calibration_store`.
+- N2: screenshot mode passes its pixel tolerance (in price) as `rule_tolerance`; the band also covers the triangle limits
+  (T-R2) and diagonal lengths (D-R3) once a tolerance is set. N4: book emphasis words per guide (`GUIDE_EMPHASIS`, weights
+  `emphasis_weights`, all 1.0 by default); the engine reads / records / reports the calibration store (replay-safe:
+  only resolutions known at the cutoff). N5: the origin is VERIFIED only as a confirmed window pivot of the largest
+  reading; `ew_readings.wider_view` / `relabel_log` log how the narrow view's labels read in the wider view (K-J).
+- P2: after an extended fifth, the retracement targets include wave ii of the extension (when its subwaves were read).
+  G1: at least three readings enforced. G2: every count a reading puts forward must nest in the next larger reading or it
+  is not accepted (`not_nested` listed). Q1: the leader is also challenged by every alternate's price levels.
+- H1 / H2 / H5: a matrix for every corrective span (2, 4, B, X, Y, Z) of the top pooled contexts and for the forming
+  correction; each row carries its confirmation, weight and why (FAIL rows: their rule IDs); a composed leg's book guides
+  are read and shown (`book_guides`, e.g. the W flat's B size).
+- R1 / R2: scenarios of the forming correction with the prior lower-degree fourth wave; `ew_live.scenario_events` voids a
+  scenario on a close beyond its void level, re-ranks and logs it. S1 / S2: `ew_full.analyze_group` compares each
+  `instrument_groups` group side by side; the direction score effect is a Policy switch.
+- K1 / K2: verification recomputes every leg ratio and checks the stored B / A, lists crossed projections as STALE, and
+  checks the notation across degrees; a failed check relabels to the next count that passes (logged), else UNVERIFIED.
+- L1: Marathi tables add all correction spans, scenario events, comparison, live state, plans, relabel and calibration.
+  L2: the chart draws the target zone box with its measurements, the stale targets grey and the forming sub-count; the
+  panel lists stale targets and the plans. Both are drawn even when the chart's own tracked primary is missing.
+- Tests: tests/test_ew_prompt6_gaps.py (synthetic, both directions; K-F / K-G key variants with AMW_TRADE_DATA).
+
+## 0.15.1: answer keys read from the private trade-data checkout
+
+- Privacy (owner order AMW prompt 10+11): every answer-key value (book K1-K20, K-A, K-E, K-F, K-G, K-T1), the
+  reference readings in OPEN_QUESTIONS and the book cluster cases of backtest/ew_cluster_calibration.py now live only in
+  the private trade-data checkout (fixtures/amw_keys). Tests read them through `tests/private_keys.py`
+  (`AMW_TRADE_DATA`, fallback `AMW_GOLDEN_DIR`) and skip without it; a neutral twin on made-up numbers covers each rule
+  in CI. `tests/fixtures/ka_bars.py` builds the same expanded-flat bars from passed-in pivots (neutral by default).
+  No engine change.
+
 ## 0.15.0: prompt 4 gap items (audit of order 4)
 
 - A1.4 / A1.5: flat A / B "rarely a flat" guides tested; new guide `X_usually_zigzag` (X legs of doubles / triples; guide only,
@@ -93,9 +249,9 @@
 
 - The chart is read at the LARGEST middle swing width (configured, or `Policy.degree_ladder` 5 / 8 / 12 / 16) that still
   shows at least `Policy.min_degree_swings` (9) swings - one five-wave move and its correction; lower = the next smaller
-  width. On NIFTY 15m (13 Nov - 2 Dec) it picks width 12 and reads the K-E answer key: expanded flat (0) 25,992,
-  A 25,344, B 26,077 (B = a-b-c with b = expanded flat a'-b'-c'), C forming; invalidation at B; C = A 25,429,
-  1.618 A 25,029, .618 A past A 24,944.
+  width. On the K-E chart (NIFTY 15m) it reads the K-E answer key: expanded flat, B = a-b-c with b = expanded flat
+  a'-b'-c', C forming; invalidation at B; C = A, 1.618 A and .618 A past A levels (window, width and prices: see the
+  private key file K-E).
 - A COMPLETED primary gives way once a count of the move after it exists (its last anchor is newer).
 - Ranking: equal score -> simpler form, then end recency, then the count that starts earlier (explains more of the chart).
   A composed run prefers the simpler form, then more of its own legs verified.

@@ -1,5 +1,6 @@
 """v0.9.1 follow-up: one wave-count source for A1, count conflict from implied directions, all-zigzag
-combinations, wave-1-based wave-5 set, answer keys K16 / K18."""
+combinations, wave-1-based wave-5 set, answer keys K16 / K18 (private key files through AMW_TRADE_DATA; CI runs the
+same formulas on made-up numbers)."""
 from pathlib import Path
 import sys
 import unittest
@@ -11,6 +12,9 @@ import ew_fib as fib
 from ew_rules import evaluate
 from ew_types import FAIL
 from test_ew_m1_m2 import bars_from, path
+from private_keys import REASON, load
+
+K16, K18 = load("K16"), load("K18")
 
 SERIES = path([3, 0, 10, 4, 14, 11, 18, 15, 17, 12, 16, 13])
 
@@ -80,16 +84,33 @@ class WaveFiveSet(unittest.TestCase):
 
 
 class AnswerKeys(unittest.TestCase):
+    @unittest.skipUnless(K16, REASON)
     def test_k16_wave2_618(self):
-        lv = next(l for l in fib.retracements([854.4, 1000.0], 1) if l["ratio"] == .618)
-        self.assertEqual(round(lv["price"], 1), 910.0)
-        lv = next(l for l in fib.retracements([-854.4, -1000.0], -1) if l["ratio"] == .618)
-        self.assertEqual(round(lv["price"], 1), -910.0)
+        w1, want = K16["inputs"]["wave1"], K16["expected"]["retrace_618"]
+        self._wave2_618(w1, want)
 
+    def test_wave2_618_formula(self):
+        """Made-up wave 1 100 -> 200: 200 - .618 x 100 = 138.2, mirrored for a bear wave."""
+        self._wave2_618([100.0, 200.0], 138.2)
+
+    def _wave2_618(self, w1, want):
+        lv = next(l for l in fib.retracements(w1, 1) if l["ratio"] == .618)
+        self.assertEqual(round(lv["price"], 1), want)
+        lv = next(l for l in fib.retracements([-p for p in w1], -1) if l["ratio"] == .618)
+        self.assertEqual(round(lv["price"], 1), -want)
+
+    @unittest.skipUnless(K18, REASON)
     def test_k18_c_1618_a(self):
-        lv = next(l for l in fib.zigzag_levels(1000.0, 957.5, 992.5, -1) if l["ratio"] == 1.618
-                  and l["role"] == "MULTIPLE")
-        self.assertEqual(round(lv["price"], 1), 923.7)
+        i = K18["inputs"]
+        self._c_1618_a(*i["a"], i["b_end"], i["direction"], K18["expected"]["c_1618"])
+
+    def test_c_1618_a_formula(self):
+        """Made-up zigzag: A 200 -> 180, B ends 190: C = 190 - 1.618 x 20 = 157.6."""
+        self._c_1618_a(200.0, 180.0, 190.0, -1, 157.6)
+
+    def _c_1618_a(self, a0, a1, b_end, d, want):
+        lv = next(l for l in fib.zigzag_levels(a0, a1, b_end, d) if l["ratio"] == 1.618 and l["role"] == "MULTIPLE")
+        self.assertEqual(round(lv["price"], 1), want)
 
 
 if __name__ == "__main__":

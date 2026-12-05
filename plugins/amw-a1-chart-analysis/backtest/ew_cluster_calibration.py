@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,22 +27,17 @@ sys.path.insert(0, str(HERE.parent))
 from a1_replay import frames_for, load_1m, sessions_from  # noqa: E402
 from ew_engine import run  # noqa: E402
 
-# (name, reference-count anchors, [(level, source swing)], book zone, citation)
-BOOK = [
-    ("Cocoa wave C target", [1202, 949, 1109],
-     [(876, "wave (1)"), (869, "(i)-(iii) of C"), (856, "wave A"), (824, "GS of (iv)")], "856-824", "FibDecks B2"),
-    ("SBUX wave 5 end", [22.29, 28.5, 23, 39.88, 28.72],
-     [(38.71, "(i)"), (39.59, "waves 1-3"), (40.34, "(i)-(iii)"), (40.86, "GS")], "39.6-40.9", "FibDecks B3"),
-    ("EUR/USD iv end", [1.4033, 1.4139, 1.4760, 1.4528],
-     [(1.4523, "iii"), (1.4541, "A of iv"), (1.4521, "(1)-(3) of C")], "1.4521-1.4541", "FibDecks B4"),
-    ("EUR/USD v target", [1.4033, 1.4139, 1.4760, 1.4528],
-     [(1.4977, "i-iii of (v)"), (1.4965, "(i)-(iii)"), (1.5023, "50/50"), (1.4878, "GS")], "1.4878-1.5023",
-     "FibDecks B4"),
-]
-TWO_LEVEL = [("SBUX (iv) end", "35.63 / 36.22", "FibDecks B3"),
-             ("Visual Guide K2 target zone", "17.53 / 17.78", "VG K1-K2"),
-             ("FibDecks rally low", "3809.7 / 3811.2", "FibDecks A")]
-
+def book_cases():
+    """The book cluster examples (prices from the books) are private: trade-data fixtures/amw_keys/BOOK-clusters.json,
+    read through AMW_TRADE_DATA (fallback AMW_GOLDEN_DIR). Returns (BOOK, TWO_LEVEL) as
+    BOOK = [(name, reference-count anchors, [(level, source swing)], book zone, citation)]."""
+    base = os.environ.get("AMW_TRADE_DATA") or os.environ.get("AMW_GOLDEN_DIR")
+    path = Path(base) / "fixtures" / "amw_keys" / "BOOK-clusters.json" if base else None
+    if not path or not path.is_file():
+        sys.exit("book cluster examples are private: set AMW_TRADE_DATA to a trade-data checkout")
+    d = json.loads(path.read_text(encoding="utf-8"))
+    return ([(c["name"], c["anchors"], [tuple(l) for l in c["levels"]], c["zone"], c["source"]) for c in d["book"]],
+            [tuple(t) for t in d["two_level"]])
 
 def book_minimum(anchors, levels):
     span = max(anchors) - min(anchors)
@@ -119,6 +115,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    BOOK, TWO_LEVEL = book_cases()
     book = []
     for name, anchors, levels, zone, cite in BOOK:
         t, trio, span = book_minimum(anchors, levels)

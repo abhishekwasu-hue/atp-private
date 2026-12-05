@@ -105,6 +105,78 @@ def next_state(state: dict, event: str, levels: dict | None = None) -> dict:
     return new
 
 
+# Order 1 M9: triggers detected from closed bars or counts only where the order defines them. "Fast move" (e) has no
+# measurable definition in the order or the book (OPEN_QUESTIONS Q60): it stays a caller-supplied TIGHTEN label.
+DETECTED_TRIGGERS = ("a", "b", "c", "d", "f")
+UNDEFINED_TRIGGERS = {"e": "FAST_MOVE: no measurable definition in the order (Q60); caller-supplied label only"}
+_TRIANGLE_FORMS = ("triangle", "contracting_triangle", "expanding_triangle", "barrier_triangle", "running_triangle")
+_MOTIVE_FORMS = ("impulse", "extended_1", "extended_3", "extended_5", "truncated", "leading", "ending")
+
+
+def _v(bar: Any, key: str) -> float:
+    return float(bar[key] if isinstance(bar, dict) else getattr(bar, key))
+
+
+def _beyond(bar: Any, level: float, s: int, semantics: str) -> bool:
+    x = _v(bar, "close") if semantics == "CLOSED_BAR" else (_v(bar, "high") if s > 0 else _v(bar, "low"))
+    return s * (x - level) > 0
+
+
+def detect_triggers(side: int | str, bars, *, after_t: int, targets=(), minimum_target: float | None = None,
+                    wave4_form: str | None = None, target_leg: dict | None = None,
+                    break_semantics: str = "CLOSED_BAR") -> list[dict]:
+    """Tighten triggers (a)-(f) of an open setup, found on the closed bars after `after_t` (the trigger bar; exclusive)
+    and on the counts. Detection only: the level the stop moves to stays the structural one (SWING / TRAIL events);
+    nothing here places, blocks or changes an order (C3). Each trigger is reported once, at its first bar.
+
+      a TARGET_MULTIPLE  a closed bar beyond an M5 multiple (target dict with role "MULTIPLE", e.g. w3 = 2.618 x w1)
+                         that lay ahead of the trigger bar's close in the trade direction
+      b TRIANGLE_IN_W4   the traded count's wave 4 was read as a triangle (`wave4_form`)
+      c GAP              a bar whose range does not overlap the previous bar's, in the trade direction (M4 definition)
+      d FIVE_SUBWAVES    the target leg's lower-degree count is a complete five (motive form, 6 anchors, not FAIL),
+                         ending after `after_t`
+      f MIN_TARGET       a closed bar beyond the book's minimum target (`minimum_target`: diagonal origin, triangle
+                         thrust) in the trade direction
+    (e) FAST_MOVE is not detected (UNDEFINED_TRIGGERS)."""
+    s = side if isinstance(side, int) else (1 if str(side).upper() == "LONG" else -1)
+    after = [b for b in bars if _v(b, "t") > after_t]
+    out: list[dict] = []
+
+    def add(key, t, **evidence):
+        out.append({"trigger": key, "name": TIGHTEN_TRIGGERS[key], "t": t, **evidence})
+
+    multiples = [lv for lv in targets or [] if isinstance(lv, dict) and lv.get("role") == "MULTIPLE"]
+    entry_bar = [x for x in bars if _v(x, "t") <= after_t][-1:]
+    if after and multiples and entry_bar:
+        ref = _v(entry_bar[0], "close")                  # the trigger bar's close: multiples still ahead of it
+        ahead = [lv for lv in multiples if s * (float(lv["price"]) - ref) > 0]
+        for b in after:
+            hit = next((lv for lv in sorted(ahead, key=lambda x: s * float(x["price"]))
+                        if _beyond(b, float(lv["price"]), s, break_semantics)), None)
+            if hit is not None:
+                add("a", _v(b, "t"), level=float(hit["price"]), measurement=hit.get("name"))
+                break
+    if wave4_form is not None and str(wave4_form) in _TRIANGLE_FORMS:
+        add("b", None, form=str(wave4_form))
+    prev = None
+    for b in entry_bar + after:
+        if prev is not None and _v(b, "t") > after_t and (
+                (s > 0 and _v(b, "low") > _v(prev, "high")) or (s < 0 and _v(b, "high") < _v(prev, "low"))):
+            add("c", _v(b, "t"))
+            break
+        prev = b
+    if target_leg and str(target_leg.get("pattern")) in _MOTIVE_FORMS and len(target_leg.get("anchors") or []) == 6 \
+            and target_leg.get("status") != "FAIL" and target_leg.get("complete") \
+            and int(target_leg.get("direction", s)) == s and target_leg["anchors"][-1][0] > after_t:
+        add("d", target_leg["anchors"][-1][0], pattern=target_leg["pattern"])
+    if minimum_target is not None:
+        for b in after:
+            if _beyond(b, float(minimum_target), s, break_semantics):
+                add("f", _v(b, "t"), level=float(minimum_target))
+                break
+    return out
+
+
 def stop_breached(state: dict, bar: Any, break_semantics: str = "CLOSED_BAR") -> bool:
     """True when the closed bar is beyond the current stop against the trade (CLOSED_BAR: close; INTRABAR: low/high)."""
     s = state["side"]

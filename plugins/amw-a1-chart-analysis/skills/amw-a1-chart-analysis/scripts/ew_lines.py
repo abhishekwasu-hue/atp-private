@@ -23,6 +23,7 @@ MOTIVE = ("impulse", "extended_1", "extended_3", "extended_5", "truncated")
 DIAGONAL = ("leading", "ending")
 NO_LINE_NOTE = "no book channel for this form"
 SOURCE = "VG 4.4"
+_EPS = 1e-12
 
 
 def _anchor(name: str, p: tuple) -> dict:
@@ -124,7 +125,7 @@ def _diagonal(pts: list, d: int, bars: Sequence[dict], policy: Policy) -> dict:
             events.append({"event": "throw-over", "bar": x5, "price": p5, "line": "1-3", "size": round(over, 2),
                            "detail": "P5 beyond the 1-3 line: the bigger the throw-over, the more violent the reversal "
                                      "(D-G1)", "source": "VG D-G1"})
-        brk = _first_close_beyond(l24, bars, x5 + 1, -d, policy.decisive_close * L[4])
+        brk = s3_trigger(l24, bars, x5, d, p5, L[4], policy)
         if brk is not None:                                                          # CH4 / S3
             events.append({"event": "S3 trigger", "bar": brk, "price": bars[brk]["close"], "line": "2-4",
                            "detail": "decisive close beyond the 2-4 line (moderate entry style S3)", "source": "VG S3"})
@@ -134,6 +135,29 @@ def _diagonal(pts: list, d: int, bars: Sequence[dict], policy: Policy) -> dict:
     lines = [_line("1-3", "line", l13, [_anchor("P1", pts[1]), _anchor("P3", pts[3])], last, close, "dashed"),
              _line("2-4", "line", l24, [_anchor("P2", pts[2]), _anchor("P4", pts[4])], last, close, "solid")]
     return {"lines": lines, "events": events, "targets": targets, "checks": checks}
+
+
+def s3_offset(wave5_points: float, policy: Policy) -> float:
+    """CH4 / S3, the ONE definition of the "decisive" close beyond a diagonal's 2-4 line (used by this module's S3 event
+    and by ew_setups' S3 setup): beyond the line by Policy.trigger_buffer (price units) + Policy.decisive_close x the
+    length of wave 5, on a closed bar."""
+    return float(policy.trigger_buffer) + float(policy.decisive_close) * abs(wave5_points)
+
+
+def s3_trigger(l24: dict, bars: Sequence[dict], x5: int, d: int, p5: float, wave5_points: float,
+               policy: Policy) -> int | None:
+    """CH4 / S3: the first closed bar after P5 that closes beyond the 2-4 line by s3_offset, unless a bar first went
+    beyond the diagonal's extreme P5 (the S3 invalidation, read with Policy.break_semantics) - the same state walk as
+    ew_setups._scan."""
+    s, off = -d, s3_offset(wave5_points, policy)
+    for i in range(x5 + 1, len(bars)):
+        b = bars[i]
+        ext = b["close"] if policy.break_semantics == "CLOSED_BAR" else (b["high"] if d > 0 else b["low"])
+        if d * (ext - p5) > _EPS:
+            return None
+        if s * (b["close"] - (ch.value_at(l24, i) + s * off)) > _EPS:
+            return i
+    return None
 
 
 def _zigzag(pts: list, d: int, bars: Sequence[dict], policy: Policy) -> dict:
@@ -240,3 +264,18 @@ def marathi_table(report: dict) -> list[str]:
     for t in report["targets"]:
         rows.append(f"| लक्ष्य: {t['name']} | {t['bar']} | {t['price']:,.2f} | {t['line']} |")
     return rows
+
+
+def marathi_section(lines: dict | None) -> list[str]:
+    """CH-OUT: the line tables of the engine's counts (primary, alternate, the prior motive of the reference check) as
+    one Marathi report section; nothing when no count has lines or a note."""
+    out: list[str] = []
+    names = (("primary", "Primary"), ("alternate", "Alternate"), ("prior", "मागील motive"))
+    for key, title in names:
+        rep = (lines or {}).get(key)
+        if key == "prior":
+            rep = (rep or {}).get("report")
+        if not rep:
+            continue
+        out += ["", f"### {title}: {rep.get('form')}"] + marathi_table(rep)
+    return (["", "## Channels / trendlines (पुस्तक, फक्त wave pivots)"] + out) if out else []

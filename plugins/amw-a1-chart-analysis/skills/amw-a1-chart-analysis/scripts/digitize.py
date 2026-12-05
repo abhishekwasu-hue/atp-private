@@ -224,15 +224,23 @@ def digitize(image_path, plot, price_axis, *, scale="linear", colours=None, bull
     widths0 = sorted(len(g) for g in (tall or groups)) or [1]
     limit = max_candle_width or max(3,2*widths0[len(widths0)//2])
     split = []
+    cut_x = set()                                # prompt 7 T0: columns of candles whose boundary had to be estimated
     for g in groups:
+        was_cut = False
         while len(g) > limit:
             inner = range(max(1,limit//3),len(g)-max(1,limit//3))
             cut = min(inner,key=lambda k: len(g[k][1])) if len(inner) else limit
             split.append(g[:cut])
+            cut_x.add(g[0][0])
             g = g[cut+1:]
+            was_cut = True
         if g:
             split.append(g)
-    groups = [_main_segment(g) for g in split if g]
+            if was_cut:
+                cut_x.add(g[0][0])
+    groups = [(_main_segment(g),g[0][0] in cut_x) for g in split if g]
+    estimated = {id(g) for g,c in groups if c}
+    groups = [g for g,_ in groups]
     groups = [g for g in groups if g and sum(len(ink) for _,ink in g) >= 6]
     # A candle has a body row as wide as about half a candle; a group that is only a thin vertical stroke (a box side,
     # a crosshair tick, a letter) is not a candle.
@@ -255,7 +263,7 @@ def digitize(image_path, plot, price_axis, *, scale="linear", colours=None, bull
         candles.append({"x":round(sum(xs)/len(xs)),"x_range":[xs[0],xs[-1]],
                         "pixels":{"high":top,"low":bottom,"open":open_y,"close":close_y},
                         "open":price(open_y),"high":price(top),"low":price(bottom),"close":price(close_y),
-                        "rising":rising,"approximate":True})
+                        "rising":rising,"approximate":True,"split":id(group) in estimated})
     if len(candles) < 10:
         raise ValueError(f"Only {len(candles)} candles found; check the pane box and the candle colours")
     widths = sorted(c["x_range"][1]-c["x_range"][0]+1 for c in candles)

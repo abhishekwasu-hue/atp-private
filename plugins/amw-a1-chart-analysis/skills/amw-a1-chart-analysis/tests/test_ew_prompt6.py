@@ -101,30 +101,46 @@ def _mirror(prices):
     return [200000 - p for p in prices]
 
 
-class KF(unittest.TestCase):
-    """K-F: wave 2 after wave 1 53620 -> 54971; pivots 54580, 55063, 54580, 55040, 54580."""
-    P = [54971, 54580, 55063, 54580, 55040, 54580]
+from private_keys import REASON, load  # noqa: E402
+
+KF_KEY, KG_KEY = load("K-F"), load("K-G")
+NEUTRAL_W2 = {"prior": (100, 200), "pivots": [200, 160, 215, 160, 210, 160]}   # made-up: equal lows, B beyond A start
+
+
+def _w2_expected(prior, piv):
+    """K-F shape by formula: double three (3, 1, 1) to the last low; flat alternate to the first equal low."""
+    return {"b_over_a": round((piv[2] - piv[1]) / (piv[0] - piv[1]), 3),
+            "primary": {"form": "double_three", "parts": [3, 1, 1], "end": 5, "character": "SIDEWAYS",
+                        "depth": round((piv[0] - piv[5]) / (prior[1] - prior[0]), 3)},
+            "alternate": {"form": "flat", "end": 3},
+            "levels": {"rule_level": prior[0], "void_beyond": float(piv[5]), "confirm_beyond": sorted(map(float, piv[2:5:2]))}}
+
+
+class _KFShape:
+    """K-F shape: wave 2 after wave 1 with three equal lows and B beyond the start of A. KF runs it on the private key,
+    KFNeutral on made-up numbers."""
+    P = prior = exp = None
 
     def test_supplied_labels_are_hypotheses(self):
         sw = _swings(self.P)
         self.assertIn("T-R1", label_test(sw, 0, 5, "triangle", "2")["failed_ids"])          # A-B-C-D-E as a triangle
-        flat = label_test(sw, 0, 5, "flat", "2", parts=(1, 1, 3))                           # one flat to the last 54580
+        flat = label_test(sw, 0, 5, "flat", "2", parts=(1, 1, 3))                           # one flat to the last low
         self.assertTrue(any(x.startswith("F-R1") for x in flat["failed_ids"]))              # its C has three legs
         self.assertIn("Z-R2", label_test(sw, 0, 5, "zigzag", "2", parts=(1, 1, 3))["failed_ids"])   # B beyond A start
         self.assertEqual(label_test(sw, 0, 5, "triangle", "2")["instead"]["form"], "double_three")
 
     def test_primary_alternate_and_levels(self):
-        out = span_readings(_swings(self.P), 0, 5, "2", Policy(), prior=(53620, 54971))
-        p, a = out["primary"], out["alternate"]
-        self.assertEqual((p["form"], p["parts"], p["end"]), ("double_three", (3, 1, 1), 5))
+        out = span_readings(_swings(self.P), 0, 5, "2", Policy(), prior=tuple(self.prior))
+        p, a, x = out["primary"], out["alternate"], self.exp
+        self.assertEqual((p["form"], p["parts"], p["end"]), (x["primary"]["form"], tuple(x["primary"]["parts"]), x["primary"]["end"]))
         w = p["composition"][0]
         self.assertEqual(w["pattern"], "flat")
-        self.assertAlmostEqual((55063 - 54580) / (54971 - 54580), 1.235, places=3)        # b / a: expanded-flat guide
-        self.assertEqual((p["character"], p["depth"]), ("SIDEWAYS", 0.289))
-        self.assertEqual((a["form"], a["end"]), ("flat", 3))                               # wave 2 ended at the first 54580
-        self.assertEqual(a["forming"]["at_limit"], ["I-R1"])                                # then i 55040, ii 54580
+        self.assertAlmostEqual((self.P[2] - self.P[1]) / (self.P[0] - self.P[1]), x["b_over_a"], places=3)  # b / a guide
+        self.assertEqual((p["character"], p["depth"]), (x["primary"]["character"], x["primary"]["depth"]))
+        self.assertEqual((a["form"], a["end"]), (x["alternate"]["form"], x["alternate"]["end"]))   # ended at the first low
+        self.assertEqual(a["forming"]["at_limit"], ["I-R1"])                                # then i and ii to the same low
         self.assertLess(a["weight"], p["weight"])
-        self.assertEqual(out["levels"], {"rule_level": 53620, "void_beyond": 54580.0, "confirm_beyond": [55040.0, 55063.0]})
+        self.assertEqual(out["levels"], x["levels"])
 
     def test_matrix_keeps_rejected_rows_with_ids(self):
         m = correction_matrix(_swings(self.P), 0, 5, "2", Policy())
@@ -132,6 +148,18 @@ class KF(unittest.TestCase):
         self.assertIn("T-R1", rejected[("triangle", (1, 1, 1, 1, 1))])
         self.assertIn("ZZ-R2", rejected[("double_zigzag", (1, 3, 1))])
         self.assertEqual(m["rejected"], len(rejected))
+
+
+@unittest.skipUnless(KF_KEY, REASON)
+class KF(_KFShape, unittest.TestCase):
+    """K-F answer key: wave-1 span and wave-2 pivots from the private key file."""
+    if KF_KEY:
+        P, prior, exp = KF_KEY["inputs"]["pivots"], KF_KEY["inputs"]["prior"], KF_KEY["expected"]
+
+
+class KFNeutral(_KFShape, unittest.TestCase):
+    P, prior = NEUTRAL_W2["pivots"], NEUTRAL_W2["prior"]
+    exp = _w2_expected(prior, P)
 
 
 class KH(unittest.TestCase):
@@ -246,56 +274,94 @@ class KJ(unittest.TestCase):
 import ew_live as LV  # noqa: E402
 
 
+@unittest.skipUnless(KG_KEY, REASON)
 class KG(unittest.TestCase):
-    """K-G: impulse 53620, 54971, 54580, 65150; zigzag A 62545, B 64610, C forming; last price 61217."""
+    """K-G answer key: impulse, zigzag A / B, last price and the sub-count from the private key file."""
 
     def setUp(self):
-        self.st = LV.correction_state([53620, 54971, 54580, 65150], 62545, 64610, 61217, prior_lower_fourth=60503,
+        i = KG_KEY["inputs"]
+        self.x = KG_KEY["expected"]
+        self.st = LV.correction_state(i["impulse"], i["a_end"], i["b_end"], i["last"], prior_lower_fourth=i["prior_lower_fourth"],
                                       wave2_character="SIDEWAYS")
-        self.sub = LV.sub_count(64610, 64164, 64440, 61164, 61217)
+        self.sub = LV.sub_count(*i["sub"])
 
     def test_state_zone_and_wave5(self):
-        st = self.st
-        self.assertEqual((st["alternation"], st["b_over_a"], st["rule_level"]), ("MET", 0.79, 54971))
-        self.assertEqual(next(lv for lv in st["levels"] if lv["name"] == "C = A"), 
-                         {"name": "C = A", "class": "multiple", "price": 62005, "state": "STALE"})
-        self.assertEqual((round(st["zone"]["low"]), round(st["zone"]["high"])), (60395, 60746))
+        st, x = self.st, self.x
+        self.assertEqual((st["alternation"], st["b_over_a"], st["rule_level"]), ("MET", x["b_over_a"], x["rule_level"]))
+        self.assertEqual(next(lv for lv in st["levels"] if lv["name"] == "C = A"),
+                         {"name": "C = A", "class": "multiple", "price": x["c_eq_a"], "state": "STALE"})
+        self.assertEqual([round(st["zone"]["low"]), round(st["zone"]["high"])], x["zone"])
         self.assertEqual(set(st["zone"]["members"]), {"C = 1.618 A", "prior lower-degree fourth wave", ".382 of the motive"})
         w5 = {r["name"]: (round(r["low"]), round(r["high"]), r.get("tag")) for r in st["wave5"]}
-        self.assertEqual(w5[".382 x net 0-3"][:2], (64800, 65150))
-        self.assertEqual(w5[".618 x net 0-3"][:2], (67521, 67871))
-        self.assertEqual(w5["wave 5 = wave 1"], (61746, 62097, "truncation risk"))
+        self.assertEqual(list(w5[".382 x net 0-3"][:2]), x["w5_382"])
+        self.assertEqual(list(w5[".618 x net 0-3"][:2]), x["w5_618"])
+        self.assertEqual(w5["wave 5 = wave 1"], (*x["w5_eq_w1"], "truncation risk"))
 
     def test_sub_count_and_plans(self):
-        sub = self.sub
-        self.assertEqual((round(sub["sub4_zone"]["low"]), round(sub["sub4_zone"]["high"])), (61937, 62415))
-        self.assertEqual(sub["rule_level"], 64164)
-        self.assertEqual((round(sub["sub5_projection"]["low"]), round(sub["sub5_projection"]["high"])), (60621, 61099))
+        sub, x, i = self.sub, self.x, KG_KEY["inputs"]
+        self.assertEqual([round(sub["sub4_zone"]["low"]), round(sub["sub4_zone"]["high"])], x["sub4_zone"])
+        self.assertEqual(sub["rule_level"], x["sub_rule_level"])
+        self.assertEqual([round(sub["sub5_projection"]["low"]), round(sub["sub5_projection"]["high"])], x["sub5_projection"])
         by = {p["degree"]: p for p in LV.plans(self.st, sub)}
         self.assertTrue(by["lower"]["state"].startswith("WAIT (price beyond the sub-wave 4 zone"))
         self.assertTrue(by["higher"]["state"].startswith("WAIT (armed only in the target zone"))
         self.assertEqual((by["higher"]["structure"], by["lower"]["structure"]), ("bull put credit spread", "bear call credit spread"))
-        inside = LV.correction_state([53620, 54971, 54580, 65150], 62545, 64610, 60600, prior_lower_fourth=60503)
+        inside = LV.correction_state(i["impulse"], i["a_end"], i["b_end"], i["inside_last"], prior_lower_fourth=i["prior_lower_fourth"])
         self.assertEqual(LV.plans(inside, None)[0]["state"], "ARMED")
         for p in by.values():                                                   # J3: no strikes, stop, lots or exits
             self.assertFalse({"strike", "stop", "lots", "exit"} & set(p))
 
 
+class KGNeutral(unittest.TestCase):
+    """The K-G rules on made-up numbers: motive 100-140-125-300, zigzag A 260, B 290, last 250."""
+
+    def test_state_levels_sub_count_and_plans(self):
+        st = LV.correction_state([100, 140, 125, 300], 260, 290, 250, prior_lower_fourth=200, wave2_character="SIDEWAYS")
+        self.assertEqual((st["alternation"], st["b_over_a"], st["rule_level"]), ("MET", 0.75, 140))   # b/a 30/40; P1
+        self.assertEqual(next(lv for lv in st["levels"] if lv["name"] == "C = A"),
+                         {"name": "C = A", "class": "multiple", "price": 250, "state": "STALE"})   # B - len(A), reached
+        self.assertEqual(next(r for r in st["wave5"] if r["name"] == "wave 5 = wave 1").get("tag"), "truncation risk")
+        sub = LV.sub_count(290, 280, 286, 240, 250)
+        self.assertEqual((sub["sub4_zone"], sub["rule_level"]), ({"low": 250.9, "high": 257.6}, 280))  # iii end + .236 / .382 iii
+        self.assertEqual(sub["sub5_projection"], {"low": 231.8, "high": 238.5})          # zone - .382 x net(c start..iii)
+        by = {p["degree"]: p for p in LV.plans(st, sub)}
+        self.assertTrue(by["lower"]["state"].startswith("WAIT (price beyond the sub-wave 4 zone"))
+        self.assertTrue(by["higher"]["state"].startswith("WAIT (armed only in the target zone"))
+        self.assertEqual((by["higher"]["structure"], by["lower"]["structure"]), ("bull put credit spread", "bear call credit spread"))
+        z = st["zone"]
+        inside = LV.correction_state([100, 140, 125, 300], 260, 290, (z["low"] + z["high"]) / 2, prior_lower_fourth=200)
+        self.assertEqual(LV.plans(inside, None)[0]["state"], "ARMED")
+        for p in by.values():
+            self.assertFalse({"strike", "stop", "lots", "exit"} & set(p))
+
+
 class KL(unittest.TestCase):
-    """K-L: X wave 2 = zigzag retracing .618, Y wave 2 = double three retracing .29 - both PASS, compared side by side."""
+    """K-L: X wave 2 = zigzag retracing .618, Y wave 2 = a sideways double three (the K-F shape) - both PASS, compared
+    side by side. CI runs Y on made-up numbers; the K-F key variant needs AMW_TRADE_DATA."""
 
     def test_deep_and_sideways(self):
         x = span_readings(_swings([110, 105, 108, 103.82], HIGH), 0, 3, "2", Policy(), prior=(100, 110))
         x_zz = next(r for r in x["readings"] if r["form"] == "zigzag")
         self.assertEqual((x_zz["character"], x_zz["depth"]), ("SHARP", 0.618))
-        y = span_readings(_swings(KF.P), 0, 5, "2", Policy(), prior=(53620, 54971))
-        self.assertEqual((y["primary"]["character"], y["primary"]["depth"]), ("SIDEWAYS", 0.289))
+        self._y_side(x_zz, NEUTRAL_W2["pivots"], NEUTRAL_W2["prior"], _w2_expected(NEUTRAL_W2["prior"], NEUTRAL_W2["pivots"]))
+
+    @unittest.skipUnless(KF_KEY, REASON)
+    def test_y_on_the_k_f_key(self):
+        x = span_readings(_swings([110, 105, 108, 103.82], HIGH), 0, 3, "2", Policy(), prior=(100, 110))
+        x_zz = next(r for r in x["readings"] if r["form"] == "zigzag")
+        self._y_side(x_zz, KF_KEY["inputs"]["pivots"], KF_KEY["inputs"]["prior"], KF_KEY["expected"])
+
+    def _y_side(self, x_zz, piv, prior, exp):
+        """Y = the K-F shape (double three, sideways), compared with X side by side; scenarios on Y's matrix."""
+        y = span_readings(_swings(piv), 0, 5, "2", Policy(), prior=tuple(prior))
+        depth = exp["primary"]["depth"]
+        self.assertEqual((y["primary"]["character"], y["primary"]["depth"]), ("SIDEWAYS", depth))
         table = LV.compare([{"instrument": "X", "position": "2", "pattern": "zigzag", "depth": .618, "character": "SHARP",
                              "weight": x_zz["weight"], "direction": 1},
-                            {"instrument": "Y", "position": "2", "pattern": "double_three", "depth": .289,
+                            {"instrument": "Y", "position": "2", "pattern": "double_three", "depth": depth,
                              "character": "SIDEWAYS", "weight": y["primary"]["weight"], "direction": 1}])
         self.assertEqual((table["characters"], table["rejected"], table["direction_scored"]), ("DIFFERENT (normal)", [], False))
-        sc = LV.scenarios(53620, 54971, correction_matrix(_swings(KF.P), 0, 5, "2", Policy()))
+        sc = LV.scenarios(prior[0], prior[1], correction_matrix(_swings(piv), 0, 5, "2", Policy()))
         self.assertEqual({s["character"].split(" (")[0] for s in sc}, {"deep / sharp", "shallow / sideways"})
         self.assertAlmostEqual(sum(s["weight"] for s in sc), 100.0, places=0)
         self.assertTrue(all(s["confirms"] and s["void"] for s in sc))
