@@ -22,7 +22,7 @@ class Settings:
     model: str = READER_MODEL
     effort: str = "high"
     max_tokens: int = 64000
-    rsi_period: int | None = None                             # the owner's live setting, or None when not readable
+    rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
 
 
 def cost_usd(model: str, u: dict) -> float:
