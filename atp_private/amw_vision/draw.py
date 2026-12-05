@@ -4,7 +4,7 @@ panel with one coloured line per Q1-Q6 element. Collisions: move vertically firs
 from __future__ import annotations
 
 import io
-import textwrap
+import re
 
 from . import frames as F
 
@@ -135,6 +135,26 @@ def _place(ax, renderer, placed, text, xy, colour, *, up: bool, size, ha="center
     return t
 
 
+def one_line(text: str, width: int = WRAP) -> str:
+    """One panel row per element: whitespace collapsed, cut at `width` with an ellipsis (full text stays in the report)."""
+    t = " ".join(str(text).split())
+    return t if len(t) <= width else t[: width - 1].rstrip() + "\u2026"
+
+
+def _digits(s: str) -> str:
+    return re.sub(r"[^0-9.]", "", s)
+
+
+def with_price(name: str, price_text: str, prices: tuple) -> str:
+    """Append the price only if the model's own text does not already carry it."""
+    flat = _digits(str(name).replace(",", ""))
+    for v in prices:
+        whole = f"{float(v):.2f}".rstrip("0").rstrip(".")
+        if whole.split(".")[0] in flat and len(whole.split(".")[0]) >= 3:
+            return str(name)
+    return f"{name} {price_text}"
+
+
 def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict) -> bytes:
     import matplotlib
     matplotlib.use("Agg")
@@ -145,9 +165,7 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict) -> bytes
     rows = panel(obj, last)
     lines = []
     for col, text in rows:
-        wrapped = textwrap.wrap(text, WRAP) or [""]
-        lines.append((col, wrapped[0], True))
-        lines.extend((col, w, False) for w in wrapped[1:])
+        lines.append((col, one_line(text), True))
     panel_h = LINE_H * len(lines) + 20
     height = CHART_H + panel_h
     fig = plt.figure(figsize=(WIDTH / DPI, height / DPI), dpi=DPI)
@@ -200,13 +218,13 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict) -> bytes
             zx = z["from_bar"] if z.get("from_bar") is not None else x0
             zlo, zhi = sorted((float(z["low"]), float(z["high"])))
             name = z.get("text") or z.get("label") or str(z.get("side", "area"))
-            _place(ax, renderer, placed, f"{name} {zlo:,.2f}-{zhi:,.2f}", (zx, zlo), c, up=False, size=LEVEL_PT,
+            _place(ax, renderer, placed, with_price(name, f"{zlo:,.2f}-{zhi:,.2f}", (zlo, zhi)), (zx, zlo), c, up=False, size=LEVEL_PT,
                    ha="left", base=3)
         for v in el["levels"]:
             c = level_colour(v, last)
             p = float(v["price"])
             ax.plot([xl + 1, right], [p, p], color=c, linewidth=1.6, linestyle=(0, (5, 4)), zorder=4)
-            _place(ax, renderer, placed, f"{v.get('text') or v['kind']} {p:,.2f}", (right, p), c, up=True,
+            _place(ax, renderer, placed, with_price(v.get("text") or v["kind"], f"{p:,.2f}", (p,)), (right, p), c, up=True,
                    size=LEVEL_PT, ha="right", base=2)
         for lb in el["labels"]:
             _place(ax, renderer, placed, str(lb["text"]), (lb["bar"], lb["price"]), degree_colour(lb),

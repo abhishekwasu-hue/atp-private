@@ -35,6 +35,27 @@ def _add(a: dict, b: dict) -> dict:
     return {k: a.get(k, 0) + b.get(k, 0) for k in set(a) | set(b)}
 
 
+def _frames(candles, as_of, s: Settings, close_at, log: list) -> dict[str, frames.Frame]:
+    shown: dict[str, frames.Frame] = {}
+    for tf in sorted({frames.norm_tf(t) for t in s.timeframes} - {None}, key=lambda t: -frames.TF_MINUTES[t]):
+        src = candles.get(tf) or []
+        f = frames.build(tf, src, as_of, int(s.bars.get(tf, s.default_bars)), rsi_period=s.rsi_period, close_at=close_at)
+        if f.bars:
+            shown[tf] = f
+        else:
+            log.append(f"{tf}: no bars, not shown")
+    return shown
+
+
+def redraw(instrument: str, candles: dict[str, list[dict]], as_of, obj: dict, *, settings: Settings | None = None,
+           close_at: datetime | None = None) -> list[tuple[str, bytes]]:
+    """Draw a saved answer again on the same frames (no model call): [(tf, png)]."""
+    s = settings or Settings()
+    shown = _frames(candles, as_of, s, close_at, [])
+    elements, _ = output.mechanical(obj, shown)
+    return [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj)) for tf in shown]
+
+
 def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, settings: Settings | None = None,
          vision_dir=None, close_at: datetime | None = None, budget_ok=None, on_usage=None) -> dict:
     """Returns {"ok", "status", "note", "json", "charts": [(tf, png)], "clean": [(tf, png)], "log", "usage", "cost_usd",
@@ -48,14 +69,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         res["note"] = f"AMW vision {instrument}: not available ({e})."
         return res
     res["prompt_version"] = vf.version
-    shown: dict[str, frames.Frame] = {}
-    for tf in sorted({frames.norm_tf(t) for t in s.timeframes} - {None}, key=lambda t: -frames.TF_MINUTES[t]):
-        src = candles.get(tf) or []
-        f = frames.build(tf, src, as_of, int(s.bars.get(tf, s.default_bars)), rsi_period=s.rsi_period, close_at=close_at)
-        if f.bars:
-            shown[tf] = f
-        else:
-            res["log"].append(f"{tf}: no bars, not shown")
+    shown = _frames(candles, as_of, s, close_at, res["log"])
     if not shown:
         res["note"] = f"AMW vision {instrument}: no candles."
         return res

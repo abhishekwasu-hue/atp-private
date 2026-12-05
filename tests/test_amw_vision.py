@@ -238,3 +238,16 @@ class Read(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_panel_row_is_one_line():
+    from atp_private.amw_vision.draw import one_line
+    out = one_line("word " * 50, 30)
+    assert len(out) == 30 and out.endswith("…") and "\n" not in out
+    assert one_line("short  text") == "short text"
+
+
+def test_price_not_duplicated():
+    from atp_private.amw_vision.draw import with_price
+    assert with_price("Q5 12,345.50", "12,345.50", (12345.5,)) == "Q5 12,345.50"
+    assert with_price("Q5", "12,345.50", (12345.5,)) == "Q5 12,345.50"
