@@ -1,0 +1,271 @@
+"""Owner G0 round 1 (5 Dec): the ONE chart reading per timeframe, built from the prompt 12 X2 top-down reading.
+
+What the chart draws and the summary line say come only from here (never from another timeframe's reading):
+
+R1 Degrees, largest first (prompt 12 X2): the largest completed structure of the whole visible series is labelled first
+   (degree 0); what follows it (the current count, degree 0) continues it; the forming leg's sub-count (degree 1) is
+   labelled only inside its parent - the current count's last, still-forming leg. No smaller-degree label stands without
+   its parent: after a COMPLETE current count the new leg's parent has no label yet, so no degree-1 label is drawn.
+R2 Primary = the highest-weight reading of the current position (ew_topdown._wkey, prompt 6 N4 weights); within
+   Policy.alternate_margin weight points of the next one -> AMBIGUOUS with the deciding level (X3.2).
+R3 Consistency check on every answer, else AMBIGUOUS (reasons listed):
+   inval_side      - the invalidation level is on the same side of the last price as a next level;
+   trend_mismatch  - the trend word differs from the side the invalidation implies, or the current wave contradicts its
+                     role (a C / 3 / 5 / Y moving toward its own invalidation, a 2 / 4 / B / X moving away from it).
+                     The trend word is derived from the current wave and its invalidation: a wave moving away from the
+                     invalidation carries the trend; one moving toward it is a correction and the trend is the other way;
+   target_passed   - a next level lies behind the extreme the current wave has already reached;
+   no_invalidation - the reading has no invalidation level.
+R4 Flat guide (prompt 6 H4): a flat's B % of A is reported (the weight cut is in ew_likelihood.raw_weight).
+R5 Complete or extending: when the LAST wave of the current count (C, 5, Y, Z, E) has gone beyond the end of the previous
+   wave in its direction, it can be complete or still extending - both readings are kept: AMBIGUOUS with reason
+   complete_or_extending and the deciding level = the wave's extreme so far (beyond it: extending).
+Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
+on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
+the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
+not yet reached by the reaction. Closed bars only; no clock logic; analysis only (never a setup, an order or a rule).
+"""
+from __future__ import annotations
+
+LAST_LEG = {"C", "5", "Y", "Z", "E"}
+MOTIVE_ROLE = {"1", "3", "5", "A", "C", "W", "Y", "Z"}      # a wave that carries its count's direction
+CORRECTIVE_ROLE = {"2", "4", "B", "X"}                      # a wave that corrects inside its count
+ROMAN = {"1": "i", "2": "ii", "3": "iii", "4": "iv", "5": "v"}
+MAX_LABELS = 12
+
+
+def minor(label: str) -> str:
+    """Degree-1 notation: (a) (b) (c), (i)..(v), (w) (x) (y)."""
+    return f"({ROMAN.get(label, label.lower())})"
+
+
+def _f(r, k):
+    return float(r[k] if isinstance(r, dict) else getattr(r, k))
+
+
+def _t(r):
+    return int(r["t"] if isinstance(r, dict) else r.t)
+
+
+def _labels(count: dict | None, degree: int, *, forming: bool) -> list[dict]:
+    from ew_readings import _label_set
+    if not count:
+        return []
+    names = _label_set(count["pattern"])
+    out = []
+    for k, a in enumerate(count["anchors"]):
+        if k == 0:
+            continue                                    # the origin is the end of the wave before (labelled there)
+        name = names[k] if k < len(names) else str(k)
+        text = name if degree == 0 else minor(name)
+        if forming and k == len(count["anchors"]) - 1:
+            text += "?"
+        out.append({"t": int(a[0]), "price": float(a[1]), "label": text, "degree": degree})
+    return out
+
+
+def _b_pct(count: dict | None) -> float | None:
+    if not count or "flat" not in str(count.get("pattern")) or len(count.get("anchors") or []) < 3:
+        return None
+    p = [float(a[1]) for a in count["anchors"]]
+    return round(100.0 * abs(p[2] - p[1]) / abs(p[1] - p[0]), 1) if p[1] != p[0] else None
+
+
+def _extreme_at(rows: list, after_t: int, d: int) -> tuple[float, int] | None:
+    """(price, bar time) of the most extreme high (d > 0) / low after `after_t`; ties keep the earliest bar."""
+    seg = [r for r in rows if _t(r) > after_t]
+    if not seg:
+        return None
+    key = "high" if d > 0 else "low"
+    best = max(seg, key=lambda r: (d * _f(r, key), -_t(r)))
+    return _f(best, key), _t(best)
+
+
+def _extreme(rows: list, after_t: int, d: int) -> float | None:
+    got = _extreme_at(rows, after_t, d)
+    return None if got is None else got[0]
+
+
+def _ahead(levels: list[float], start: float, extreme: float, d: int) -> tuple[list[float], list[float]]:
+    """(levels not yet reached beyond the extreme, nearest first; levels already passed)."""
+    lv = sorted({round(x, 2) for x in levels if d * (x - start) > 0}, key=lambda x: d * x)
+    return [x for x in lv if d * (x - extreme) > 0], [x for x in lv if d * (x - extreme) <= 0]
+
+
+def checks(trend: int | None, inval: float | None, nxt: list[float], last: float, extreme: float | None) -> list[str]:
+    """R3: the reasons the answer is not consistent (empty = consistent)."""
+    out = []
+    if inval is None:
+        out.append("no_invalidation")
+    else:
+        if any((inval - last) * (x - last) >= 0 for x in nxt):
+            out.append("inval_side")
+        if trend is not None and (1 if inval < last else -1) != trend:
+            out.append("trend_mismatch")
+    if trend is not None and extreme is not None and any(trend * (x - extreme) <= 0 for x in nxt):
+        out.append("target_passed")
+    return out
+
+
+def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
+    """The chart reading of one timeframe from ew_topdown.analyze's output (with its private keys)."""
+    from ew_engine import count_levels
+    empty = {"status": "NONE", "trend": None, "larger": None, "wave": None, "labels": [], "invalidation": None,
+             "next": [], "deciding_level": None, "alternate": None, "reasons": [], "key_highs": [], "key_lows": [],
+             "context": None}
+    largest = td.get("_largest")
+    if not largest or not rows:
+        return empty
+    pool = td.get("_pool") or []
+    current = pool[0] if pool and pool[0] is not largest else (td.get("_following") or largest)
+    if current is not largest and not any(c is current for c in pool):
+        current = largest
+    last = _f(rows[-1], "close")
+    a = current["anchors"]
+    p = [float(x[1]) for x in a]
+    complete = bool(current.get("complete")) or current is largest
+    from ew_readings import _label_set
+    names = _label_set(current["pattern"])
+    leg_dir = 1 if p[-1] > p[-2] else -1
+    reasons: list[str] = []
+    deciding = None
+    beyond = _extreme_at(rows, int(a[-1][0]), leg_dir)
+    if complete and beyond is not None and leg_dir * (beyond[0] - p[-1]) > 0:
+        # Price has gone beyond the end of the "completed" count in its last wave's direction: that wave was not
+        # complete there - it is extending (R5). The last wave is read as forming from its start.
+        complete = False
+        a = list(a[:-1]) + [(beyond[1], beyond[0], beyond[1])]
+        p = [float(x[1]) for x in a]
+        current = dict(current, anchors=a)
+    if complete:
+        trend = -leg_dir                                    # the reaction to the completed count
+        inval = p[-1]                                       # beyond the end: the count's last wave was not complete
+        extreme = _extreme(rows, int(a[-1][0]), trend)
+        extreme = p[-1] if extreme is None else (min(extreme, p[-1]) if trend < 0 else max(extreme, p[-1]))
+        span = p[-1] - p[0]
+        levels = [p[-1] - span * float(r) for r in policy.prior_retracements]
+        nxt, _passed = _ahead(levels, p[-1], extreme, trend)
+        wave = {"label": names[len(a) - 1] if len(a) - 1 < len(names) else str(len(a) - 1), "state": "complete"}
+    else:
+        for rnd in range(2):
+            label = names[len(a) - 1] if len(a) - 1 < len(names) else str(len(a) - 1)
+            wave = {"label": label, "state": "forming"}
+            inval = (current.get("invalidation") or {}).get("price")
+            inval = None if inval is None else float(inval)
+            if inval is None:
+                # A count whose last wave is extending past its end: beyond the start of that wave the count fails.
+                inval = p[-2]
+            extreme_t = _extreme_at(rows, int(a[-2][0]), leg_dir)
+            extreme = p[-1] if extreme_t is None else (max(extreme_t[0], p[-1]) if leg_dir > 0 else min(extreme_t[0], p[-1]))
+            # A wave moving TOWARD the count's invalidation is a correction inside the count (2, 4, B, X): the count expects
+            # the next leg the other way - the trend word is that direction and the next levels are the NEXT leg's book
+            # projections (the current wave's extreme taken as its provisional end). A wave moving away from it carries the
+            # trend: its own projections not yet reached.
+            toward = leg_dir * (inval - p[-2]) > 0
+            if toward:
+                role_bad = label in MOTIVE_ROLE
+                trend = -leg_dir
+                ext_t = extreme_t[1] if extreme_t else int(a[-1][0])
+                provisional = list(a[:-1]) + [(ext_t, extreme, ext_t)]
+                after = _extreme_at(rows, ext_t, trend)
+                if rnd == 0 and after is not None and trend * (after[0] - p[-2]) > 0 and len(a) < len(names):
+                    # The correction is over: price has gone beyond the previous wave's end in the trend direction - the
+                    # next wave of the count is forming (its start = the correction's extreme).
+                    a = provisional + [(after[1], after[0], after[1])]
+                    p = [float(x[1]) for x in a]
+                    current = dict(current, anchors=a)
+                    leg_dir = trend
+                    continue
+                levels = [float(lv["price"]) for lv in count_levels(dict(current, anchors=provisional))
+                          if lv.get("price") is not None]
+                reached = extreme if after is None else (min(after[0], extreme) if trend < 0 else max(after[0], extreme))
+                nxt, _passed = _ahead(levels, extreme, reached, trend)
+                extreme = reached
+            else:
+                role_bad = label in CORRECTIVE_ROLE
+                trend = leg_dir
+                levels = [float(lv["price"]) for lv in count_levels(dict(current, anchors=a[:-1]))
+                          if lv.get("price") is not None]
+                nxt, _passed = _ahead(levels, p[-2], extreme, trend)
+                # R5: the last wave beyond the previous wave's end in its direction -> complete or extending.
+                if label in LAST_LEG and len(p) >= 4 and trend * (extreme - p[-3]) > 0:
+                    wave["state"] = "complete_or_extending"
+                    reasons.append("complete_or_extending")
+                    deciding = round(extreme, 2)
+            break
+        if role_bad and "triangle" not in current["pattern"]:
+            reasons.append("trend_mismatch")
+    nxt = nxt[:2]
+    wave.update(pattern=current["pattern"], b_pct=_b_pct(current))
+    reasons = list(dict.fromkeys(checks(trend, inval, nxt, last, extreme) + reasons))
+    alternate = None
+    if disc and disc.get("status") == "AMBIGUOUS":
+        reasons.insert(0, "margin")
+        alt = disc.get("alternate") or {}
+        alternate = {"pattern": alt.get("pattern"), "b_pct": None}
+        if alt.get("anchors") and "flat" in str(alt.get("pattern")) and len(alt["anchors"]) >= 3:
+            q = alt["anchors"]
+            alternate["b_pct"] = round(100.0 * abs(q[2] - q[1]) / abs(q[1] - q[0]), 1) if q[1] != q[0] else None
+        lvl = (disc.get("deciding_level") or {}).get("price")
+        if lvl is not None and deciding is None:
+            deciding = round(float(lvl), 2)
+    # R1: degree 0 = the largest structure, then the current count; degree 1 only inside the forming parent leg.
+    labels = _labels(largest, 0, forming=False)
+    if current is not largest:
+        labels += _labels(current, 0, forming=not complete)
+    forming = td.get("_forming")
+    if forming is not None and not complete and int(forming["anchors"][0][0]) == int(a[-2][0]):
+        taken = {x["t"] for x in labels}
+        labels += [x for x in _labels(forming, 1, forming=True) if x["t"] not in taken]
+    zero = [x for x in labels if x["degree"] == 0]
+    labels = zero[-MAX_LABELS:] + [x for x in labels if x["degree"] == 1][-max(0, MAX_LABELS - len(zero)):]
+    labels.sort(key=lambda x: (x["t"], x["degree"]))
+    swings = td.get("_key_swings") or []
+    highs = [{"t": int(s.t), "price": float(s.price)} for s in swings if s.kind == "HIGH"][-2:]
+    lows = [{"t": int(s.t), "price": float(s.price)} for s in swings if s.kind == "LOW"][-2:]
+    ctx = td.get("context") or {}
+    nest = td.get("nested_in_context") or {}
+    context = None
+    if ctx.get("timeframe"):
+        big = ctx.get("following") or ctx.get("largest") or {}
+        context = {"timeframe": ctx["timeframe"], "pattern": (nest.get("pattern") if nest.get("nested") else big.get("pattern")),
+                   "leg": nest.get("label") if nest.get("nested") else None}
+    lg = td.get("largest") or {}
+    return {"status": "AMBIGUOUS" if reasons else "PRIMARY", "trend": "up" if trend > 0 else "down",
+            "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"},
+            "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
+            "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
+            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight")}
+
+
+def _step(rows: list) -> int:
+    ts = sorted(_t(r) for r in rows)
+    from itertools import pairwise
+    gaps = sorted(b - a for a, b in pairwise(ts) if b > a)
+    return gaps[len(gaps) // 2] if gaps else 0
+
+
+def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
+    """The chart reading of every timeframe in `frames` ({timeframe: closed bars}), larger timeframe first: each one's
+    top-down structure is the next smaller one's context (prompt 12 X2.5; owner G0 round 1 D2: the daily count is the
+    context of 1 hour / 15 min / 5 min). Only bars closed at `cutoff` are read. A timeframe that fails is left out."""
+    import ew_topdown as TD
+    from ew_counts import _row
+    from ew_types import Policy
+    policy = Policy.from_data(data or {})
+    rows_of = {tf: [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff] for tf, bars in frames.items()}
+    order = sorted((tf for tf in rows_of if len(rows_of[tf]) >= 3), key=lambda tf: (-_step(rows_of[tf]), str(tf)))
+    out, context = {}, None
+    for tf in order:
+        rows = rows_of[tf]
+        try:
+            from types import SimpleNamespace
+            td = TD.analyze(rows, policy, context=context)
+            disc = TD.discrimination(td.get("_pool") or [], float(rows[-1]["close"]), policy)
+            out[tf] = build(td, [SimpleNamespace(**r) for r in rows], policy, disc=disc)
+            if td.get("largest"):
+                context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
+                           "bar_span": _step(rows)}
+        except Exception:  # noqa: BLE001, S112 - that timeframe has no reading; the others still have theirs
+            continue
+    return out
