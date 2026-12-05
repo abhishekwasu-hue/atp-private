@@ -123,6 +123,12 @@ def _form(entry: dict, *keys) -> str | None:
     return None
 
 
+def _count(entry: dict) -> int:
+    """Cases one library entry stands for: `count` of a grouped entry (CP1 part B), else 1."""
+    n = entry.get("count")
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 1
+
+
 def book_prior(primary: str | None, alternate: str | None, library: list[dict] | None) -> dict | None:
     """CP1 library frequency of this pair (information only): cases and which form the market confirmed."""
     if not library or not primary or not alternate:
@@ -136,12 +142,13 @@ def book_prior(primary: str | None, alternate: str | None, library: list[dict] |
         if not fa or not fb or tuple(sorted((fa, fb))) != pair:
             continue
         hits.append(p)
+        n = _count(p)                                         # a grouped entry carries its case count
         c = _form(p, "confirmed", "market_confirmed")
         if c:
-            confirmed[c] = confirmed.get(c, 0) + 1
+            confirmed[c] = confirmed.get(c, 0) + n
     if not hits:
         return None
-    return {"pair": list(pair), "cases": len(hits), "confirmed": confirmed,
+    return {"pair": list(pair), "cases": sum(_count(p) for p in hits), "confirmed": confirmed,
             "ids": [p.get("id") for p in hits if p.get("id")]}
 
 

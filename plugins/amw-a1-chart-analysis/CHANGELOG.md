@@ -1,5 +1,10 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.21.1: CP1 book prior counts grouped library entries
+
+- `ew_decide.book_prior`: an entry with `count` (CP1 part B groups engine non-matches per form pair) counts as that many
+  cases in `cases` and `confirmed`; other entries count 1. Information only - counts' weights are unchanged (CP2).
+
 ## 0.21.0: prompt 10/11 stage S1, the book golden-case harness (GT3-GT5, RP, CP2, RG, NX)
 
 - GT3 `golden_extract.extract`: printed book charts (OHLC bars and line charts, black / grey prints, ~400-550 px,
