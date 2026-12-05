@@ -1,5 +1,6 @@
 """M7-M10 tests: setups S1-S14 (bull + mirrored bear), confirmation tags, stop state machine, options maths and the
-book answer keys K9-K13, K15, K19 (notes_VisualGuideEW_IMPLEMENTATION.md section 13)."""
+book answer keys K9-K13, K15, K19. The key values are private (trade-data fixtures/amw_keys, read through
+AMW_TRADE_DATA); CI runs the same formulas on made-up numbers."""
 from pathlib import Path
 import sys
 import unittest
@@ -12,6 +13,11 @@ import ew_setups as M7
 import ew_confirm as M8
 import ew_manage as M9
 import ew_options as M10
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from private_keys import REASON, load  # noqa: E402
+
+KEY = {k: load(k) for k in ("K9", "K10", "K11", "K12", "K13", "K15", "K19")}
 
 MIRROR = 300.0
 
@@ -230,11 +236,19 @@ class SetupsS1toS14(unittest.TestCase):
         rows = M7.setups(zz, AGG, bars=k.bars)
         self.assertTrue(rows and all(r["execution_eligible"] is False for r in rows))
 
+    @unittest.skipUnless(KEY["K19"], REASON)
     def test_k19_diagonal_invalidation(self):
-        d = new_count("ending_diagonal", 1, [(60, 1.5500, 60), (120, 1.6000, 120), (180, 1.5750, 180),
-                                             (240, 1.6050, 240), (300, 1.5861, 300)])
+        k = KEY["K19"]
+        d = new_count("ending_diagonal", k["inputs"]["direction"], [(i, p, i) for i, p in k["inputs"]["anchors"]])
         row = by_id(M7.setups(d, AGG), "S4")
-        self.assertAlmostEqual(row["invalidation_level"], 1.6161, places=4)
+        self.assertAlmostEqual(row["invalidation_level"], k["expected"]["invalidation"], places=4)
+        self.assertEqual(row["side"], k["expected"]["side"])
+
+    def test_diagonal_invalidation_where_wave5_equals_wave3(self):
+        """Made-up numbers: P4 116 + len(w3) 15 = 131."""
+        d = new_count("ending_diagonal", 1, [(60, 100, 60), (120, 120, 120), (180, 110, 180), (240, 125, 240), (300, 116, 300)])
+        row = by_id(M7.setups(d, AGG), "S4")
+        self.assertAlmostEqual(row["invalidation_level"], 131.0, places=9)
         self.assertEqual(row["side"], "SHORT")
 
 
@@ -280,9 +294,18 @@ class Confirm(unittest.TestCase):
         self.assertEqual(M8.dark_cloud_cover(up, dc, Policy(enable_candles=True, dark_cloud_depth=.5)), "PRESENT")
         self.assertEqual(M8.dark_cloud_cover(up, dc, Policy(enable_candles=True, dark_cloud_depth=.7)), "ABSENT")
 
+    @unittest.skipUnless(KEY["K13"], REASON)
     def test_k13_close_location(self):
-        res = M8.close_location(Bar(60, .9150, .9192, .9127, .9166), Policy(enable_candles=True))
-        self.assertAlmostEqual(res["loc"], .60, places=2)
+        k = KEY["K13"]
+        i = k["inputs"]
+        res = M8.close_location(Bar(i["t"], i["open"], i["high"], i["low"], i["close"]), Policy(enable_candles=True))
+        self.assertAlmostEqual(res["loc"], k["expected"]["loc"], places=2)
+        self.assertEqual(res["tag"], k["expected"]["tag"])
+
+    def test_close_location_formula(self):
+        """Made-up bar: (C - L) / (H - L) = 7 / 10 = .70 > .5."""
+        res = M8.close_location(Bar(60, 104, 110, 100, 107), Policy(enable_candles=True))
+        self.assertAlmostEqual(res["loc"], .70, places=9)
         self.assertEqual(res["tag"], "BEARS_NOT_IN_CONTROL")
 
     def test_conflict(self):
@@ -326,46 +349,73 @@ class Manage(unittest.TestCase):
             M9.next_state(s, "TIGHTEN", {"trigger": "z", "level": 180})
         self.assertIs(s["execution_eligible"], False)
 
+    @unittest.skipUnless(KEY["K9"], REASON)
     def test_k9_reward_risk_documentation(self):
-        r = M9.reward_risk(1.5957, 1.6161, 1.5273)
-        self.assertAlmostEqual(r["risk"], .0204, places=4)
-        self.assertAlmostEqual(r["reward"], .0684, places=4)
-        self.assertAlmostEqual(r["ratio"], 3.35, places=2)
+        i, x = KEY["K9"]["inputs"], KEY["K9"]["expected"]
+        r = M9.reward_risk(i["entry"], i["stop"], i["target"])
+        self.assertAlmostEqual(r["risk"], x["risk"], places=4)
+        self.assertAlmostEqual(r["reward"], x["reward"], places=4)
+        self.assertAlmostEqual(r["ratio"], x["ratio"], places=2)
         self.assertIs(r["filter"], False)
 
+    @unittest.skipUnless(KEY["K15"], REASON)
     def test_k15_win_rate(self):
-        self.assertAlmostEqual(M9.win_rate_net(.7, 1), 4)
-        self.assertAlmostEqual(M9.win_rate_net(.4, 3), 6)
+        for (p, rr), net in zip(KEY["K15"]["inputs"]["cases"], KEY["K15"]["expected"]["net"]):
+            self.assertAlmostEqual(M9.win_rate_net(p, rr), net)
+
+    def test_reward_risk_and_win_rate_formulas(self):
+        """Made-up numbers: entry 100, stop 104, target 90 -> risk 4, reward 10, ratio 2.5 (documentation, never a
+        filter); 10 trades at 60% and 2:1 -> 6 x 2 - 4 = +8."""
+        r = M9.reward_risk(100, 104, 90)
+        self.assertEqual((r["risk"], r["reward"], r["ratio"], r["filter"]), (4, 10, 2.5, False))
+        self.assertAlmostEqual(M9.win_rate_net(.6, 2), 8)
 
 
 class Options(unittest.TestCase):
+    @unittest.skipUnless(KEY["K10"], REASON)
     def test_k10_bear_put_spread(self):
-        r = M10.vertical_spread("BEAR_PUT", 1.5850, .0228, 1.5250, .0054)
-        self.assertAlmostEqual(r["debit"], .0174, places=4)
-        self.assertAlmostEqual(r["max_reward"], .0426, places=4)
-        self.assertAlmostEqual(r["breakevens"][0], 1.5676, places=4)
+        i, x = KEY["K10"]["inputs"], KEY["K10"]["expected"]
+        r = M10.vertical_spread("BEAR_PUT", i["long_strike"], i["long_premium"], i["short_strike"], i["short_premium"])
+        self.assertAlmostEqual(r["debit"], x["debit"], places=4)
+        self.assertAlmostEqual(r["max_reward"], x["max_reward"], places=4)
+        self.assertAlmostEqual(r["breakevens"][0], x["breakeven"], places=4)
         self.assertIs(r["execution_eligible"], False)
 
+    @unittest.skipUnless(KEY["K11"], REASON)
     def test_k11_ladder(self):
-        r = M10.ladder("BEAR_CALL", 300, 31.40, 330, 18.11, 350, 12.68)
-        self.assertAlmostEqual(r["credit"], .61, places=2)
-        self.assertAlmostEqual(r["max_risk"], 29.39, places=2)
-        self.assertAlmostEqual(r["breakevens"][0], 300.61, places=2)
-        self.assertAlmostEqual(r["breakevens"][1], 379.39, places=2)
+        legs, x = KEY["K11"]["inputs"]["legs"], KEY["K11"]["expected"]
+        r = M10.ladder("BEAR_CALL", *[v for leg in legs for v in leg])
+        self.assertAlmostEqual(r["credit"], x["credit"], places=2)
+        self.assertAlmostEqual(r["max_risk"], x["max_risk"], places=2)
+        self.assertAlmostEqual(r["breakevens"][0], x["breakevens"][0], places=2)
+        self.assertAlmostEqual(r["breakevens"][1], x["breakevens"][1], places=2)
 
+    @unittest.skipUnless(KEY["K12"], REASON)
     def test_k12_straddle(self):
-        r = M10.straddle(1340, 60, 1340, 61)
-        self.assertEqual(r["debit"], 121)
-        self.assertEqual(r["breakevens"], [1219, 1461])
+        i, x = KEY["K12"]["inputs"], KEY["K12"]["expected"]
+        r = M10.straddle(*i["call"], *i["put"])
+        self.assertEqual(r["debit"], x["debit"])
+        self.assertEqual(r["breakevens"], x["breakevens"])
+
+    def test_option_structure_formulas(self):
+        """Made-up premiums. Bear put 100 / 90 for 5 / 2: debit 3, max reward 10 - 3 = 7, breakeven 97. Bear call ladder
+        100 / 110 / 120 for 10 / 6 / 3: credit 1, max risk 10 - 1 = 9, breakevens 101 / 129. Straddle 500 for 20 + 22:
+        debit 42, breakevens 458 / 542."""
+        r = M10.vertical_spread("BEAR_PUT", 100, 5, 90, 2)
+        self.assertEqual((r["debit"], r["max_reward"], r["breakevens"], r["execution_eligible"]), (3, 7, [97], False))
+        r = M10.ladder("BEAR_CALL", 100, 10, 110, 6, 120, 3)
+        self.assertEqual((r["credit"], r["max_risk"], r["breakevens"]), (1, 9, [101, 129]))
+        r = M10.straddle(500, 20, 500, 22)
+        self.assertEqual((r["debit"], r["breakevens"]), (42, [458, 542]))
 
     def test_selector_and_no_invented_premiums(self):
         self.assertEqual(M10.select_structure("SHORT_MOVE_TO_TARGET", "SHORT")["structure"], "BEAR_PUT_SPREAD")
         self.assertEqual(M10.select_structure("TREND_BIAS_WAVE4_RISK", "LONG")["structure"], "BEAR_CALL_LADDER")
         self.assertEqual(M10.select_structure("BIG_MOVE_EITHER_WAY", cheaper=True)["structure"], "LONG_STRANGLE")
-        self.assertEqual(M10.straddle(1340, None, 1340, 61)["status"], INSUFFICIENT)
-        r = M10.evaluate(M10.straddle(1340, 60, 1340, 61), (1200, 1500), 20, Policy())
+        self.assertEqual(M10.straddle(500, None, 500, 22)["status"], INSUFFICIENT)
+        r = M10.evaluate(M10.straddle(500, 20, 500, 22), (440, 560), 20, Policy())           # breakevens 458 / 542
         self.assertEqual((r["breakevens_inside_targets"], r["expiry_bars"]), ("PASS", None))
-        r = M10.evaluate(M10.straddle(1340, 60, 1340, 61), (1250, 1500), 20, Policy(expiry_buffer_bars=5))
+        r = M10.evaluate(M10.straddle(500, 20, 500, 22), (470, 560), 20, Policy(expiry_buffer_bars=5))
         self.assertEqual((r["breakevens_inside_targets"], r["expiry_bars"]), ("FAIL", 25))
 
 

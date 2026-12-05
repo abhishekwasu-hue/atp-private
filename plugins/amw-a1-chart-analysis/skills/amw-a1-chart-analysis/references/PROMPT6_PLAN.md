@@ -3,7 +3,7 @@
 Spec: trade-data handover/amw_ew/AMW_EW_PROMPT6_full_engine.md. Base: v0.10.1 (prompt 4 merged, #52; K-E degree rule #53).
 
 ## Gap review against v0.10.1 (independent read of the code)
-- In place: N3 (guides only score), P1, P4, J1 (S1-S14), K-SPEC K1-K20, prompt 4 K-A..K-E.
+- In place: N3 (guides only score; prompt 7: a correction may complete in price, in time or both - time evidence is a guide), P1, P4, J1 (S1-S14), K-SPEC K1-K20, prompt 4 K-A..K-E.
 - Partial: N1, N5, P2, P3, P5, P6, P7, G2, H1-H4, I1-I3, J2, J3, K1, L1, L2, K-H, K-M.
   Lower subwaves are never passed to `guide_scores` (extension / truncation / third-of-third / gap / depth guides stay
   INSUFFICIENT in practice); `Composer.reading` keeps only the best form per leg.

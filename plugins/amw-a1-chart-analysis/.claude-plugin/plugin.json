@@ -1,6 +1,6 @@
 {
   "name": "amw-a1-chart-analysis",
-  "version": "0.14.0",
+  "version": "0.21.0",
   "description": "Analyze supplied charts or OHLC with Elliott Wave rules, Demand–Supply zones and Marathi AMW A1 pullback commentary. Analytical only; broker execution disabled.",
   "author": { "name": "Abhishek Wasu" },
   "skills": "./skills"

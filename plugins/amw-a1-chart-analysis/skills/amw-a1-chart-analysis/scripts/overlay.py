@@ -22,7 +22,12 @@ COLORS = {"Elliott Wave":"#2855dc","Demand":"#168449","Supply":"#bd252b",
           # Prompt 4, Part C: lower-degree sub-waves, stale (crossed) counts, the confirmation level, the status panel.
           "Subwave":"#60a5fa","Stale":"#94a3b8","Confirmation":"#16a34a","Status panel":"#1f2937",
           # Prompt 7 L2: the time box of the corrected wave and of its correction, the time windows (bar counts only).
-          "Time box":"#0891b2","Time window":"#a3a3a3"}
+          "Time box":"#0891b2","Time window":"#a3a3a3",
+          # Prompt 4, F2: sub-waves one degree below (purple a-b-c) and two below (teal a'-b'-c' / 1-5), gap boxes, the
+          # sub-count invalidation, grey retracements of the prior motive, the WATCH area and the off-chart note.
+          "Subwave a-b-c":"#9333ea","Subwave a'-b'-c'":"#0d9488","Gap":"#eab308","Sub invalidation":"#f97316",
+          "Retracement":"#9ca3af","Watch":"#a855f7","Off-chart":"#2855dc"}
+COLORS["Fib cluster"] = "#15803d"           # prompt 4, F2: the Fibonacci cluster is a green box
 LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken / dead zone","Swap":"Swap level (flip)",
                 "Spring":"Spring","Elliott Wave":"Primary count","Alternate Wave Count":"Alternate count",
                 "Bullish swing":"HH / HL","Bearish swing":"LH / LL","Swing":"First swing H / L",
@@ -32,7 +37,10 @@ LEGEND_NAMES = {"Demand":"Demand zone","Supply":"Supply zone","Broken":"Broken /
                 "Trigger":"Trigger","Stop":"Stop loss","Target":"Target","Entry":"A1 entry",
                 "Fib level":"Fibonacci level (M5)","Fib cluster":"Fibonacci cluster","Channel":"Wave channel",
                 "Thrust":"Triangle thrust","Invalidation":"Count invalidation",
-                "Subwave":"Sub-waves (lower degree)","Stale":"Stale count (crossed)","Confirmation":"Count confirmation"}
+                "Subwave":"Lower-degree impulse","Stale":"Stale count (crossed)","Confirmation":"Count confirmation",
+                "Subwave a-b-c":"Sub-waves (one degree lower)","Subwave a'-b'-c'":"Sub-waves (two degrees lower)",
+                "Gap":"Gap","Sub invalidation":"Sub-count invalidation","Retracement":"Retracement of the prior wave",
+                "Watch":"Watch area (not an entry)"}
 
 
 def concept_style(label):
@@ -80,9 +88,25 @@ def render(source, destination, spec):
     layer = spec.get("layer","Trade Setup")
     if layer not in LAYERS:
         raise ValueError("Unknown annotation layer")
+    # Prompt 4, F1: several layers on one image (spec["layers"]), the source scaled up by a whole factor (spec["zoom"])
+    # with every pixel anchor scaled with it, and the status panel under the plot (spec["panel_below"]).
+    wanted = set(spec.get("layers") or [layer])
+    if not wanted <= LAYERS:
+        raise ValueError("Unknown annotation layer")
+
+    def shown(category):
+        return category in wanted or "Combined Analysis" in wanted
+
+    k = int(spec.get("zoom") or 1)
+    if k < 1:
+        raise ValueError("zoom must be a whole factor >= 1")
     with Image.open(source) as original:
         base = original.convert("RGBA")
-    if layer=="Clean Chart":
+    if k > 1:
+        base = base.resize((base.width*k,base.height*k),Image.LANCZOS)
+        spec = {**spec,"plot":[v*k for v in spec["plot"]],"time_axis":[(t,x*k) for t,x in spec["time_axis"]],
+                "price_axis":[(p,y*k) for p,y in spec["price_axis"]]}
+    if layer=="Clean Chart" and not spec.get("layers"):
         base.save(destination)
         return []
     x0,y0,x1,y1 = spec["plot"]
@@ -115,6 +139,7 @@ def render(source, destination, spec):
     small = ImageFont.load_default(size=max(11,base.width//90))
     used = []
     drawn = []
+    boxes_out = spec.get("collect_boxes")              # F4 tests: every label box as (message, box)
     reserve = int(spec.get("reserve_last_bars") or 0)
     if reserve and len(xs) >= 2:
         # Prompt 4, Part C: labels never cover the last bars (nor the price axis: labels stay inside the plot).
@@ -123,7 +148,7 @@ def render(source, destination, spec):
             left = candles[max(0,len(candles)-reserve)]-6
             used.append((left,y0,x1,y1))
 
-    def label(message, x, y, color, fnt=None):
+    def label(message, x, y, color, fnt=None, boxed=False):
         fnt = fnt or font
         w = int(draw.textlength(message,font=fnt))+8
         # Above / below first, then beside the marker (right, left), further out each round.
@@ -140,9 +165,11 @@ def render(source, destination, spec):
             if any(box[0]<r[2] and box[2]>r[0] and box[1]<r[3] and box[3]>r[1] for r in used):
                 continue
             used.append(box)
-            draw.rounded_rectangle(box,radius=3,fill="#ffffffee")
+            draw.rounded_rectangle(box,radius=3,fill="#ffffffee",outline=color if boxed else None,width=2 if boxed else 0)
             draw.text((lx+4,ly+2),message,font=fnt,fill=color)
             drawn.append(message)
+            if boxes_out is not None:
+                boxes_out.append((message,box))
             return
         if spec.get("omit_crowded_labels"):
             return
@@ -152,7 +179,7 @@ def render(source, destination, spec):
     concepts = []
     for item in spec.get("items",[]):
         key = item.get("style",item["layer"])
-        if layer in (item["layer"],"Combined Analysis") and key in LEGEND_NAMES and key not in concepts:
+        if shown(item["layer"]) and key in LEGEND_NAMES and key not in concepts:
             concepts.append(key)
     legend_bottom = y0+4
     if concepts and spec.get("legend") == "concepts":
@@ -171,19 +198,52 @@ def render(source, destination, spec):
             x += w+6
     pending_labels = []
     panels = []
+    notes = []
     marks_px = []
-    for item in spec.get("items",[]):
+    lw = k//2+1                                       # line widths grow with the scale factor
+    # Zones first: a zone's translucent fill replaces (does not blend with) the pixels under it on this one ink layer,
+    # so a zone drawn after a line erased the line (the primary count vanished under the prompt 7 time box).
+    # Labels are still placed in the callers' item order (index n), so the zone order never costs a count label its spot.
+    ordered = sorted(enumerate(spec.get("items",[])),key=lambda e: 0 if e[1].get("shape") in ("zone","vband") else 1)
+    candle_x = [x for t,x in xs if not spec.get("right_t") or t != spec["right_t"]]
+    gaps = sorted(b-a for a,b in zip(candle_x,candle_x[1:]))
+    pitch = gaps[len(gaps)//2] if gaps else 0
+
+    def bar_x(j):
+        """Prompt 7 L2: x of bar position j on this chart; right of the last candle by the chart's median bar pitch."""
+        n = len(candle_x)
+        return candle_x[j] if j < n else candle_x[-1]+(j-(n-1))*pitch
+    for n,item in ordered:
         category = item["layer"]
-        if layer not in (category,"Combined Analysis"):
+        if not shown(category):
             continue
         color = COLORS.get(item.get("style",category),"#135e73")
         if item.get("shape")=="panel":
             panels.append(item)
             legend.add(category)
             continue
+        if item.get("shape")=="note":
+            notes.append((item,color))
+            legend.add(category)
+            continue
+        if item.get("shape")=="vband":
+            # Prompt 7 L2: a time window as a light vertical band over the full plot height, labelled by its ratio.
+            j0,j1 = item["bars"]
+            if not candle_x or j0 >= len(candle_x) and not pitch:
+                continue
+            a,c = bar_x(j0),bar_x(j1)
+            if a > x1 or c < x0:
+                continue
+            a,c = max(a,x0),min(c,x1)
+            top = legend_bottom+2 if legend_bottom > y0+4 else y0   # below the colour key: the fill would erase it
+            draw.rectangle((a,top,c,y1),fill=color+"1f",outline=color+"80",width=1)
+            if item.get("label"):
+                pending_labels.append((n,item["label"],(a+c)//2,top+4,color,small,False))
+            legend.add(category)
+            continue
         pts = [coordinates(t,p) for t,p in item["points"]]
         shape = item.get("shape","point")
-        width = 1 if item.get("thin") else 2
+        width = (1 if item.get("thin") else 4 if item.get("thick") else 2)*lw
         for (a,b),(c,d) in zip(pts,pts[1:] or pts):
             marks_px.extend((a+(c-a)*k/8,b+(d-b)*k/8) for k in range(9))
         if shape=="zone":
@@ -205,13 +265,34 @@ def render(source, destination, spec):
         else:
             x,y = pts[-1]
             draw.ellipse((x-4,y-4,x+4,y+4),outline=color,width=2,
-                         fill=None if item.get("provisional") else color)
+                         fill=None if item.get("provisional") or item.get("hollow") else color)
         if item.get("label"):
             at = pts[0] if item.get("label_at")=="start" else pts[-1]
-            pending_labels.append((item["label"],*at,color,small if item.get("small") else None))
+            pending_labels.append((n,item["label"],*at,color,small if item.get("small") else None,bool(item.get("boxed"))))
         legend.add(category)
-    # The status panel (prompt 4, Part C): top-left of the pane, below the colour key, before the labels.
+    # F2: off-chart projections as ONE boxed note at the bottom edge of the plot (labelled conditional by the caller).
+    for item,color in notes:
+        rows = [str(r) for r in item.get("lines",[]) if r]
+        if not rows:
+            continue
+        w = max(int(draw.textlength(r,font=small)) for r in rows)+12
+        h = len(rows)*(small.size+4)+8
+        left = max(x0+6,min((x0+x1-w)//2,x1-w-6))
+        box = (left,y1-6-h,min(x1,left+w),y1-6)
+        draw.rounded_rectangle(box,radius=4,fill="#ffffffee",outline=color,width=2)
+        for n,r in enumerate(rows):
+            draw.text((box[0]+6,box[1]+4+n*(small.size+4)),r,font=small,fill=color)
+            drawn.append(r)
+        used.append(box)
+        if boxes_out is not None:
+            boxes_out.append(("\n".join(rows),box))
+    below = []
+    # The status panel (prompt 4, Part C): top-left of the pane, below the colour key, before the labels; with
+    # spec["panel_below"] (F1) it is drawn under the plot instead, on an extended canvas.
     for item in panels:
+        if spec.get("panel_below"):
+            below += [str(r) for r in item.get("lines",[]) if r]
+            continue
         rows = [str(r) for r in item.get("lines",[]) if r]
         if not rows:
             continue
@@ -229,13 +310,23 @@ def render(source, destination, spec):
             drawn.append(r)
         used.append(box)
     # Labels after every shape, so no zone or line is drawn over a label.
-    for message,x,y,color,fnt in pending_labels:
-        label(message,x,y,color,fnt)
+    for _,message,x,y,color,fnt,boxed in sorted(pending_labels,key=lambda p: p[0]):
+        label(message,x,y,color,fnt,boxed)
     if legend and spec.get("legend") is True:
         # The bundled font has no en dash glyph; show a plain hyphen in the legend.
         message = " | ".join(sorted(legend)).replace("–","-")
         label(message,(x0+x1)//2,y0+20,"#334155")
-    Image.alpha_composite(base,ink).save(destination)
+    out = Image.alpha_composite(base,ink)
+    if below:
+        pad = small.size+6
+        canvas = Image.new("RGBA",(out.width,out.height+len(below)*pad+24),"#ffffff")
+        canvas.paste(out,(0,0))
+        pen = ImageDraw.Draw(canvas)
+        for n,r in enumerate(below):
+            pen.text((16,out.height+12+n*pad),r,font=small,fill=COLORS["Status panel"])
+            drawn.append(r)
+        out = canvas
+    out.save(destination)
     return drawn
 
 

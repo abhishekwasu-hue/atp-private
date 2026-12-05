@@ -6,20 +6,24 @@ never discards a count and never triggers an entry. Sources: trade-data research
 IMPLEMENTATION.md section 4.8 and handover/amw_ew/RESEARCH_LOG.md R-02 / R-03.
 
 T0  duration(a, b) = bar index of b - bar index of a; an unknown index -> None (INSUFFICIENT_DATA). Screenshot mode passes
-    the candle-column order as the index, so empty x-space between sessions is not a bar.
+    the candle-column order as the index, so empty x-space between sessions is not a bar. A duration whose bars include
+    one the screenshot could not read cleanly (Policy.approximate_bars) is flagged APPROXIMATE (approximate_span).
 T1  price retracement PR and time retracement TR = duration(correction) / duration(corrected wave); time windows .382 /
     .618 / 1.0 / 1.618 / 2.618 of the corrected wave's duration, each a band of +/- max(Policy.time_window_min_bars,
     Policy.time_window_frac x the corrected wave's bars).
 T2  character: PRICE (PR not shallow, TR not long), TIME (PR shallow, TR long), HYBRID (both), INCOMPLETE? (neither).
 T3  form vs character: sideways forms expect TIME / HYBRID, sharp forms PRICE / HYBRID.
 T4  alternation in time: waves 2 and 4 of different T2 characters; duration(4) / duration(2) reported only.
-T5  alternate time projection: a correction longer than 100% of the previous same-direction correction in BOTH bars and
-    price is OVERBALANCED ("larger trend may be changing").
-T6  time divider: the end of wave 4 (or 2) divides the impulse's total duration near .382 / .618.
-T7  degree break: two adjacent waves each below Policy.degree_ratio of the other in BOTH price and duration.
+T5  alternate time projection: every swing against the previous swing in the same direction at the same degree (leg k vs
+    leg k - 2 of one count; atp_series), windows .618 / 1.0 / 1.618 of the previous swing's bars from the swing's start;
+    a correction longer than 100% of the previous same-direction correction in BOTH bars and price is OVERBALANCED
+    ("larger trend may be changing").
+T6  time divider: the end of wave 4 (or, failing that, wave 2) divides the impulse's total duration near .382 / .618.
+T7  degree break: two adjacent waves each below Policy.degree_ratio of the other in BOTH price and duration; the span is
+    sent back to composition (recompose: the smaller wave becomes a sub-wave of its neighbours) and relabelled.
 T8  book bar-count projections: wave 5 = .382 / .5 / .618 x bars(wave 1 start .. wave 3 end) from the end of wave 4;
     ending-diagonal reversal = 1/3 .. 1/2 of the diagonal's bars. Informational (option-expiry context) only.
-T9  velocity: points per bar (report only).
+T9  velocity: points per bar (report only); a correction's velocity against the corrected wave's (velocity_ratio).
 T10 a forming correction: bars elapsed, TR so far, the next window ahead, the T2 character so far.
 """
 from __future__ import annotations
@@ -47,6 +51,15 @@ def duration(i0: int | None, i1: int | None) -> int | None:
     if i0 is None or i1 is None:
         return None
     return int(i1) - int(i0)
+
+
+def approximate_span(t0, t1, approximate: Sequence | None) -> bool:
+    """T0: True when a bar after t0 up to t1 (bar times or indices) was read approximately (screenshot: a candle whose
+    column had to be estimated). Such a duration is APPROXIMATE, not exact."""
+    if not approximate or t0 is None or t1 is None:
+        return False
+    lo, hi = (t0, t1) if t0 <= t1 else (t1, t0)
+    return any(lo < t <= hi for t in approximate)
 
 
 def band(base: float, policy: Policy) -> float:
@@ -139,15 +152,28 @@ def overbalance(prev_bars: int | None, prev_points: float | None, bars: int | No
     return out
 
 
-def divider_guide(i0: int | None, i_div: int | None, i_end: int | None, policy: Policy) -> dict:
-    """T6: the end of wave 4 (or 2) divides the impulse's duration near .382 / .618."""
+def _divides(i0: int | None, i_div: int | None, i_end: int | None, policy: Policy) -> dict | None:
     total, part = duration(i0, i_end), duration(i0, i_div)
     if not total or part is None:
-        return _g(INSUFFICIENT, reason="bar indices unknown")
+        return None
     ratio = part / total
     near = min(DIVIDER_RATIOS, key=lambda r: abs(ratio - r))
-    ok = abs(part - near * total) <= band(total, policy)
-    return _g(PASS if ok else WARN, ratio=round(ratio, 3), nearest=near)
+    return {"ratio": round(ratio, 3), "nearest": near, "ok": abs(part - near * total) <= band(total, policy)}
+
+
+def divider_guide(i0: int | None, i_div: int | None, i_end: int | None, policy: Policy,
+                  i_div2: int | None = None) -> dict:
+    """T6: the end of wave 4 (i_div) - or, when it does not, the end of wave 2 (i_div2) - divides the impulse's duration
+    near .382 / .618 within the time window. Both ratios are reported."""
+    w4 = _divides(i0, i_div, i_end, policy)
+    w2 = _divides(i0, i_div2, i_end, policy) if i_div2 is not None else None
+    if w4 is None and w2 is None:
+        return _g(INSUFFICIENT, reason="bar indices unknown")
+    by = "wave 4" if w4 and w4["ok"] else "wave 2" if w2 and w2["ok"] else None
+    out = _g(PASS if by else WARN, ratio=(w4 or w2)["ratio"], nearest=(w4 or w2)["nearest"], by=by)
+    if w2 is not None:
+        out.update(ratio_2=w2["ratio"], nearest_2=w2["nearest"])
+    return out
 
 
 def degree_break(points_a: float, bars_a: int | None, points_b: float, bars_b: int | None, policy: Policy) -> bool:
@@ -169,6 +195,56 @@ def degree_breaks(prices: Sequence[float], idx: Sequence[int | None], policy: Po
             out.append({"legs": (k + 1, k + 2), "points": (round(pa, 2), round(pb, 2)), "bars": (ba, bb),
                         "warning": "degree break: these two waves cannot be of the same degree - recompose / relabel"})
     return out
+
+
+def recompose(prices: Sequence[float], idx: Sequence[int | None], legs: tuple[int, int]) -> dict | None:
+    """T7: send a degree-break span back to composition. Of the two adjacent legs (1-based leg numbers), the smaller one
+    (in price and bars) is a sub-wave of the larger degree: inside the count it merges with its two neighbours into one
+    leg (its two end pivots are dropped); at the count's first / last leg it belongs to the wave before / after the
+    count (the edge pivot is dropped). Returns the recomposed pivot positions, prices and indices, or None."""
+    a, b = legs
+    pa, pb = abs(prices[a] - prices[a - 1]), abs(prices[b] - prices[b - 1])
+    small = a if pa < pb else b
+    n = len(prices) - 1                                   # legs in the count
+    if 1 < small < n:
+        drop = {small - 1, small}
+    elif small == 1:
+        drop = {0}
+    else:
+        drop = {n}
+    keep = [k for k in range(len(prices)) if k not in drop]
+    if len(keep) < 2:
+        return None
+    return {"small_leg": small, "dropped": sorted(drop), "pivots": keep, "prices": [prices[k] for k in keep],
+            "idx": [idx[k] for k in keep]}
+
+
+def atp_series(prices: Sequence[float], idx: Sequence[int | None], policy: Policy,
+               corrective_legs: Sequence[int] = ()) -> list[dict]:
+    """T5: each swing (leg k >= 3) against the previous swing in the same direction at the same degree (leg k - 2 of
+    the same count): bar and price ratios, and the alternate time projection windows .618 / 1.0 / 1.618 x the previous
+    swing's bars, counted from this swing's start (bar index, +/- the T1 band). A leg in corrective_legs whose bars AND
+    points exceed the previous one's is OVERBALANCED (warning only, never a discard)."""
+    out = []
+    for k in range(3, len(prices)):
+        pb, bb = abs(prices[k - 2] - prices[k - 3]), duration(idx[k - 3], idx[k - 2])
+        pc, bc = abs(prices[k] - prices[k - 1]), duration(idx[k - 1], idx[k])
+        if not bb or not pb or bc is None:
+            continue
+        row = {"leg": k, "previous": k - 2, "time_ratio": round(bc / bb, 2), "price_ratio": round(pc / pb, 2),
+               "windows": [{"ratio": r, "bar": round(idx[k - 1] + r * bb, 1), "half": round(band(bb, policy), 1)}
+                           for r in ATP_RATIOS] if idx[k - 1] is not None else []}
+        if k in corrective_legs:
+            row["overbalanced"] = bc > bb and pc > pb
+        out.append(row)
+    return out
+
+
+def velocity_ratio(corr_points: float, corr_bars: int | None, wave_points: float, wave_bars: int | None) -> dict:
+    """T9: the correction's velocity (points per bar) against the corrected wave's - context for the A1 'correction
+    showing weakening momentum' gate, never a gate itself."""
+    vc, vw = velocity(corr_points, corr_bars), velocity(wave_points, wave_bars)
+    return {"correction": vc, "wave": vw, "ratio": round(vc / vw, 3) if vc is not None and vw else None}
 
 
 def wave5_projection(idx: Sequence[int | None]) -> list[dict]:

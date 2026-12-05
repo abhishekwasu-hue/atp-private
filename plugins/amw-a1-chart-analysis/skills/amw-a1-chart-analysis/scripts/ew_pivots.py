@@ -114,3 +114,31 @@ def multi_degree(bars: Sequence, policy: Policy, *, cutoff: int | None = None) -
     return {d: with_extremes(alternate(pivots(bars, int(widths[d]), d, cutoff=cutoff, merge_equal=merge)), bars, d,
                              cutoff=cutoff)
             for d in DEGREES}
+
+
+def after_anchor(bars: Sequence, after_t: int, policy: Policy, *, cutoff: int | None = None,
+                 anchor_kind: str | None = None) -> list[Pivot]:
+    """Prompt 4, B6: every swing after a count's last anchor (time `after_t`, a HIGH or LOW pivot `anchor_kind`).
+    The swings are the lowest degree's alternating pivots after the anchor, plus the newest extreme since the last of
+    them (or since the anchor), which no width window can confirm yet: it is added as a provisional pivot known at the
+    last closed bar (a later bar may still exceed it). Closed bars only."""
+    data = _closed(bars, cutoff)
+    width = int(min(int(w) for w in policy.degree_widths.values()))
+    merge = getattr(policy, "merge_equal_extremes", True)
+    out = [p for p in alternate(pivots(data, width, "lower", cutoff=cutoff, merge_equal=merge)) if p.t > after_t]
+    if anchor_kind is not None:
+        while out and out[0].kind == anchor_kind:          # a swing of the anchor's own kind right after it is not a swing
+            out.pop(0)
+    last_kind = out[-1].kind if out else anchor_kind
+    start_t = out[-1].t if out else after_t
+    tail = [(i, b) for i, b in enumerate(data) if b.t > start_t]
+    if tail and last_kind is not None:
+        want = LOW if last_kind == HIGH else HIGH
+        values = [float(b.low) if want == LOW else float(b.high) for _, b in tail]
+        target = min(values) if want == LOW else max(values)
+        k = max(j for j, v in enumerate(values) if v == target)
+        i, bar = tail[k]
+        ref = out[-1].price if out else None
+        if ref is None or (target < ref if want == LOW else target > ref):
+            out.append(Pivot(idx=i, t=bar.t, known=data[-1].t, price=target, kind=want, degree="lower"))
+    return out
