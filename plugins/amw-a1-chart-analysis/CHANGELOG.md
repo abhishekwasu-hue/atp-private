@@ -1,5 +1,28 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.21.0: prompt 10/11 stage S1, the book golden-case harness (GT3-GT5, RP, CP2, RG, NX)
+
+- GT3 `golden_extract.extract`: printed book charts (OHLC bars and line charts, black / grey prints, ~400-550 px,
+  arithmetic or semilog axes): tesseract OCR of the tick labels (consensus fit, log vs linear), annotation masks
+  (coloured ink, OCR text, grid lines, specks, printed trend lines), bars with ticks only (a projected path is not a
+  bar), line traces sampled into bars; EXTRACTION_FAILED with its reason, never invented bars (Q79-Q81, Q87, Q88).
+- GT1 / GT2 `golden_cases`: case selection from INDEX.md, the expected-file loader (GT2 schema), trade sequences.
+- GT4 `golden_score.score_case`: form PRIMARY_MATCH / ALT_MATCH / MISS, label agreement (Policy.golden_x_tol,
+  case tolerance), key levels, discards with rule IDs, reason codes (Q74-Q77, Q82).
+- GT5 `golden_board`: scoreboard Markdown + JSON (totals by book, class, pattern, reason; one line per case),
+  side-by-side PNGs, Marathi report (tables only).
+- RP `golden_replay`: Gorman trade cases replayed figure by figure (closed bars of each figure only), step tables,
+  relabel-step agreement, early / late, invalidation crossed, deciding level per step, reproduced decisions (Q83).
+- CP2 `ew_decide.deciding` -> `ew_engine.run()["deciding"]` + Marathi table: top two counts within
+  Policy.alternate_margin, the feature to watch and the DECIDING LEVEL; CP1 library frequencies as a flagged
+  "book prior" (information only) (Q73, Q85). Report only: no ranking or rule changed.
+- RG `scripts/golden_gate.py`: full golden set (GT + RP) with AMW_GOLDEN_DIR, outputs to trade-data
+  research/amw_a1/golden_scoreboard/, HISTORY.md row per run, DELTA.md, BLOCK beyond Policy.regression_tol (Q78).
+- NX `golden_nearest.nearest` -> `ew_engine.run()["nearest_examples"]` + Marathi table: up to two golden cases with
+  the same pattern and position (instrument class when known); paths only, images only with the local checkout (Q86).
+- Tests: tests/test_golden_harness.py (made-up data, CI); tests/test_golden_keys.py (K-G1, K-G2, K-G3, K-R1, K-C1 from
+  the private key file, skipped without AMW_TRADE_DATA; engine parts not reproduced are expected failures, Q84).
+
 ## 0.20.0: remaining gap items of orders 5-8 (prompts 6-9), reached from ew_engine.run
 
 - O5 S1 / S2 / L1: `ew_engine.run_group` (+ `analyze.py --group`) runs related instruments together; every
