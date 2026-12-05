@@ -276,3 +276,24 @@ def test_a_failing_drawing_never_costs_the_read(frames5):
                           text=True, check=True)
     out = json.loads(done.stdout)
     assert out["items"] == [] and "zones" in out
+
+
+def test_the_middle_timeframe_is_drawn_from_its_own_bars(frames5):
+    """Owner 5 Dec ("15 minute var pan chartavar drawing vhayla pahije"): the 15 min chart of the INTRADAY profile is drawn
+    too - its own zones / market structure and its own Elliott reading (nested in the 1 hour structure), every point on a
+    closed 15 min bar up to as_of. The 1 hour and 5 min drawings and the read itself stay as they were."""
+    import time as clock
+    cutoff = frames5["5m"][-1]["t"]
+    began = clock.monotonic()
+    out = A.run_child(_payload(frames5, cutoff))
+    took = clock.monotonic() - began
+    mid = [i for i in out["items"] if i["tf"] == "15m"]
+    assert mid, "the 15 min chart gets a drawing"
+    assert {i["layer"] for i in mid} >= {"Elliott Wave", "Demand–Supply", "Market Structure"}
+    closes = sorted(b["t"] for b in frames5["15m"] if b["t"] <= cutoff)
+    assert all(closes[0] <= t <= closes[-1] for i in mid for t, _ in i["points"]), "on its own closed bars, up to as_of"
+    for layer in ("Elliott Wave", "Fibonacci"):                            # the 1 hour drawing is unchanged by the new one
+        assert [i for i in out["items"] if i["tf"] == "1H" and i["layer"] == layer]
+    assert took < A.TIMEOUT_S / 2, took
+    drawn = D.to_drawables(out["items"], NS(Drawable=lambda **k: NS(**k), DrawPoint=lambda **k: NS(**k)), A.TO_ATP)
+    assert {d.timeframe for d in drawn} >= {"1h", "15m", "5m"}
