@@ -57,6 +57,11 @@ def run(req):
         items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars, timeframes=timeframes, data=data)
     except Exception:  # noqa: BLE001
         items = []
+    readings = {}
+    try:                                                          # the chart reading is optional too (owner G0 round 1)
+        readings = chart_readings(result, ohlc, req.get("context") or {}, cutoff, data)
+    except Exception:  # noqa: BLE001
+        readings = {}
     for tf, ev in (result.get("evidence") or {}).items():
         if isinstance(ev, dict):
             for z in ev.get("zones") or []:
@@ -69,7 +74,24 @@ def run(req):
             "setup": None if setup is None else {"side": setup.get("side"), "zone": setup.get("zone"), "visit": setup.get("visit"),
                                                   "level": setup.get("level")},
             "primary": (result.get("primary") or {}).get("pattern") if isinstance(result.get("primary"), dict) else None,
-            "zones": zones, "items": items}
+            "zones": zones, "items": items, "readings": readings}
+
+
+def chart_readings(result, ohlc, context, cutoff, data):
+    """Owner G0 round 1: one chart reading per timeframe (ew_chart_reading.readings) from each timeframe's OWN closed
+    bars - the profile's timeframes and the context timeframes (the daily, D2) - larger first, each the next one's
+    context. The A1 read and its signals never see the context bars. Each reading carries the A1 read's first pending
+    step (the summary line's "WAIT: ...")."""
+    from ew_chart_reading import readings
+    from ew_overlay import a1_status
+    from market import closed_bars
+
+    frames = {tf: closed_bars(bars or [], cutoff) for tf, bars in {**context, **ohlc}.items()}
+    out = readings({tf: bars for tf, bars in frames.items() if bars}, data, cutoff)
+    pending = (a1_status(result).get("pending") or [None])[0]
+    for reading in out.values():
+        reading["pending"] = pending
+    return out
 
 
 ITEM_KEYS = ("layer", "shape", "style", "label", "projected", "provisional", "light_from")

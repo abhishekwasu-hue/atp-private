@@ -3,7 +3,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-STRATEGY_VERSION = "0.22.0"            # the same string as "strategy_version" below (test_release)
+STRATEGY_VERSION = "0.23.0"            # the same string as "strategy_version" below (test_release)
 
 
 PROFILES = {
@@ -102,7 +102,7 @@ def to_signal(dataset, result, name, candidate=None):
     if counter:
         blocking.append("Counter-trend confirmation required")
     return {
-        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.22.0",
+        "schema_version":"2.0","strategy":"AMW_A1","strategy_version":"0.23.0",
         "signal_id":identifier(result.get("instrument"),result.get("exchange"),dataset.get("instrument_type"),
                                name,tf,side,kind,source_at,level,stop,zone),
         "instrument":result.get("instrument"),"exchange":result.get("exchange"),

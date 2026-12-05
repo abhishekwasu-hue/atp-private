@@ -343,11 +343,17 @@ def attach_top_down(out: dict, rows: list[dict], data: dict, policy: Policy) -> 
     and alternate weighed together - PRIMARY or AMBIGUOUS with the deciding level (X3.2)."""
     import ew_topdown as TD
     if not policy.topdown:
-        out["top_down"], out["discrimination"] = None, None
+        out["top_down"], out["discrimination"], out["chart_reading"] = None, None, None
         return
     td = TD.analyze(rows, policy, context=data.get("topdown_context"))
+    # Owner G0 round 1: the chart reading (ew_chart_reading) - the top-down count, the highest-weight primary of the
+    # top-down pool, the consistency check and complete / extending - is what the chart draws for this timeframe.
+    from ew_chart_reading import build as chart_reading
+    out["chart_reading"] = chart_reading(td, rows, policy,
+                                         disc=TD.discrimination(td.get("_pool") or [], out.get("last_close"), policy))
     pool = td.pop("_pool", [])
-    td.pop("_largest", None)
+    for key in ("_largest", "_following", "_forming", "_key_swings"):
+        td.pop(key, None)
     if not policy.whole_series:
         from ew_likelihood import assign
         pool = [dict(c) for c in (out.get("primary"), out.get("alternate")) if c]

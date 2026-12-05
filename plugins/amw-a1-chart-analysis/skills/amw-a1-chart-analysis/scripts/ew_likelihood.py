@@ -53,9 +53,15 @@ def raw_weight(count: dict, policy: Policy, weights: dict | None = None) -> tupl
     overbalanced = bool((count.get("time") or {}).get("overbalanced"))
     if overbalanced:
         raw *= policy.overbalance_factor
+    # Owner G0 round 1 (prompt 6 H4): a flat with B < flat_min x A weighs less (the B % goes into the why text).
+    short_b = None
+    fb = (count.get("guides") or {}).get("flat_b_min")
+    if "flat" in str(count.get("pattern")) and isinstance(fb, dict) and fb.get("status") == WARN:
+        short_b = round(100.0 * float(fb.get("retracement") or 0), 1)
+        raw *= policy.flat_short_b_factor
     why = {"raised": sorted((n, _w(weights, n)) for n, s in statuses.items() if s == PASS),
            "lowered": sorted((n, _w(weights, n)) for n, s in statuses.items() if s == WARN),
-           "at_limit": at_limit, "overbalanced": overbalanced, "split": split,
+           "at_limit": at_limit, "overbalanced": overbalanced, "split": split, "short_b": short_b,
            # OUT-1: the numbers of the prompt-9 guides (F-item + EWP id in the guide name), shown in the why text.
            "nums": {n: v["num"] for n, v in (count.get("guides") or {}).items()
                     if isinstance(v, dict) and v.get("num") and n in statuses}}
@@ -81,6 +87,8 @@ def why_text(why: dict) -> str:
         parts.append("at limit: " + ", ".join(why["at_limit"]))
     if why.get("overbalanced"):
         parts.append("overbalanced in time and price")
+    if why.get("short_b") is not None:
+        parts.append(f"flat B {why['short_b']:g}% of A")
     return "; ".join(parts) or "no guide evaluated"
 
 

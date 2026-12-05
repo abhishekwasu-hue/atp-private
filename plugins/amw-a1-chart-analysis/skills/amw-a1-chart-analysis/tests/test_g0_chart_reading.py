@@ -1,0 +1,213 @@
+"""Owner G0 round 1 (5 Dec): the chart reading (ew_chart_reading) - top-down degrees drive the drawn count, the
+consistency check, the highest-weight primary, the flat B %, complete or extending, the higher-timeframe context.
+
+Generic tests on made-up neutral numbers (no market data): hand-built counts for the exact branches, and the nested
+fixture (tests/fixtures/nested_bars.py) for the whole top-down path."""
+import os
+import sys
+import unittest
+from types import SimpleNamespace as NS
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
+sys.path.insert(0, os.path.dirname(__file__))
+
+import ew_chart_reading as CR  # noqa: E402
+import ew_topdown as TD  # noqa: E402
+from ew_likelihood import raw_weight, why_text  # noqa: E402
+from ew_types import PASS, WARN, Policy, new_count  # noqa: E402
+from fixtures import nested_bars as NB  # noqa: E402
+
+P = Policy()
+
+
+def bars(points):
+    """[(t, high, low, close)] -> closed bars."""
+    return [NS(t=t, open=c, high=h, low=lo, close=c) for t, h, lo, c in points]
+
+
+def count(pattern, d, anchors, *, complete, inval=None, weight=50.0, status=PASS):
+    c = new_count(pattern, d, [(t, p, t) for t, p in anchors])
+    c.update(complete=complete, weight=weight, status=status)
+    if inval is not None:
+        c["invalidation"] = {"price": inval}
+    return c
+
+
+LARGEST = count("zigzag", -1, [(1, 1200), (2, 1100), (3, 1150), (4, 1000)], complete=True)
+
+
+def td(current, *, forming=None, pool=None):
+    return {"_largest": LARGEST, "_pool": pool if pool is not None else [current], "_following": current,
+            "_forming": forming, "_key_swings": [], "largest": {"pattern": "zigzag", "direction": -1}}
+
+
+class Checks(unittest.TestCase):
+    def test_consistent_answer_has_no_reason(self):
+        self.assertEqual(CR.checks(1, 950.0, [1100.0, 1150.0], 1000.0, 1050.0), [])
+
+    def test_invalidation_on_the_side_of_a_next_level(self):
+        self.assertIn("inval_side", CR.checks(1, 1200.0, [1100.0], 1000.0, 1050.0))
+
+    def test_trend_word_against_the_invalidation(self):
+        self.assertIn("trend_mismatch", CR.checks(-1, 950.0, [], 1000.0, None))
+
+    def test_next_level_already_passed(self):
+        self.assertIn("target_passed", CR.checks(1, 950.0, [1040.0], 1000.0, 1050.0))
+
+    def test_no_invalidation(self):
+        self.assertIn("no_invalidation", CR.checks(1, None, [], 1000.0, None))
+
+
+class Readings(unittest.TestCase):
+    def assert_consistent(self, r, rows):
+        last = rows[-1].close
+        if r["invalidation"] is not None:
+            for x in r["next"]:
+                self.assertLess((r["invalidation"] - last) * (x - last), 0, r)
+            self.assertEqual(r["trend"], "up" if r["invalidation"] < last else "down", r)
+        self.assertEqual(r["status"], "AMBIGUOUS" if r["reasons"] else "PRIMARY")
+
+    def test_last_wave_beyond_the_previous_wave_is_complete_or_extending(self):
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=False, inval=1040)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
+                     (8, 1095, 1085, 1090)])
+        r = CR.build(td(cur), rows, P)
+        self.assertEqual(r["wave"]["label"], "C")
+        self.assertEqual(r["wave"]["state"], "complete_or_extending")
+        self.assertIn("complete_or_extending", r["reasons"])
+        self.assertEqual(r["deciding_level"], 1100.0)                 # beyond it: extending
+        self.assertTrue(all(x > 1100 for x in r["next"]), r["next"])  # nothing already passed
+        self.assert_consistent(r, rows)
+
+    def test_a_correction_points_to_the_next_leg_and_the_trend_beyond_it(self):
+        cur = count("impulse", 1, [(4, 1000), (5, 1080), (6, 1030)], complete=False, inval=1000)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1040, 1030, 1035), (7, 1045, 1035, 1040)])
+        r = CR.build(td(cur), rows, P)
+        self.assertEqual((r["wave"]["label"], r["trend"]), ("2", "up"))   # wave 2 down, the count expects up
+        self.assertNotIn("trend_mismatch", r["reasons"])
+        self.assertTrue(r["next"] and all(x > 1080 for x in r["next"]), r["next"])   # wave 3 levels
+        self.assert_consistent(r, rows)
+
+    def test_a_finished_correction_moves_the_count_to_the_next_wave(self):
+        cur = count("impulse", 1, [(4, 1000), (5, 1080), (6, 1030)], complete=False, inval=1000)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1040, 1030, 1035), (7, 1100, 1090, 1095)])
+        r = CR.build(td(cur), rows, P)
+        self.assertEqual(r["wave"]["label"], "3")
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 0][-3:], ["1", "2", "3?"])
+
+    def test_price_beyond_a_completed_count_extends_its_last_wave(self):
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=True)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
+                     (8, 1120, 1105, 1115)])
+        r = CR.build(td(cur), rows, P)
+        self.assertEqual(r["trend"], "up")
+        self.assertEqual(r["labels"][-1]["price"], 1120)              # the C label moves to the new extreme
+        self.assertEqual(r["wave"]["state"], "complete_or_extending")
+
+    def test_after_a_complete_count_the_reaction_is_read_and_no_child_label_stands(self):
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=True)
+        sub = count("zigzag", -1, [(7, 1100), (8, 1080), (9, 1090), (10, 1070)], complete=False)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
+                     (8, 1085, 1080, 1082), (9, 1090, 1085, 1088), (10, 1075, 1070, 1072)])
+        r = CR.build(td(cur, forming=sub), rows, P)
+        self.assertEqual((r["wave"]["state"], r["trend"], r["invalidation"]), ("complete", "down", 1100.0))
+        self.assertFalse([x for x in r["labels"] if x["degree"] == 1])   # its parent leg has no label yet
+        self.assertTrue(all(x < 1070 for x in r["next"]))                # retracement levels not yet reached
+        self.assert_consistent(r, rows)
+
+    def test_child_labels_only_inside_the_forming_parent_leg(self):
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (9, 1070)], complete=False, inval=1040)
+        sub = count("impulse", 1, [(6, 1040), (7, 1060), (8, 1050), (9, 1070)], complete=False)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1060, 1055, 1058),
+                     (8, 1055, 1050, 1052), (9, 1070, 1062, 1068)])
+        r = CR.build(td(cur, forming=sub), rows, P)
+        zero = [x for x in r["labels"] if x["degree"] == 0]
+        one = [x for x in r["labels"] if x["degree"] == 1]
+        self.assertTrue(one and zero)
+        self.assertEqual([x["label"] for x in one], ["(i)", "(ii)"])     # the shared end keeps the parent's label
+        self.assertTrue(all(6 < x["t"] <= 9 for x in one))                # inside the parent leg B..C
+        self.assertLessEqual(len(r["labels"]), CR.MAX_LABELS)
+
+
+class Combination(unittest.TestCase):
+    def test_a_y_short_of_w_is_ambiguous(self):
+        self.assertEqual(CR._combination(["0", "W", "X", "Y"], [100.0, 130.0, 110.0, 125.0]), ["y_not_beyond_w"])
+        self.assertEqual(CR._combination(["0", "W", "X", "Y"], [100.0, 130.0, 110.0, 140.0]), [])
+        self.assertEqual(CR._combination(["0", "W", "X", "Y", "X", "Z"], [200.0, 170.0, 190.0, 160.0, 175.0, 165.0]),
+                         ["y_not_beyond_w"])                     # Z short of Y (down)
+        self.assertEqual(CR._combination(["0", "A", "B", "C"], [100.0, 130.0, 110.0, 125.0]), [])
+
+    def test_the_reading_lists_the_reason(self):
+        cur = count("double_three", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1070)], complete=True)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1070, 1060, 1065),
+                     (8, 1062, 1055, 1058)])
+        r = CR.build(td(cur), rows, P)
+        self.assertIn("y_not_beyond_w", r["reasons"])
+        self.assertEqual(r["status"], "AMBIGUOUS")
+
+
+class Primary(unittest.TestCase):
+    def test_the_highest_weight_reading_is_primary(self):
+        light = count("zigzag", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=False, weight=30.0)
+        heavy = count("double_three", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=False, weight=70.0,
+                      status="INSUFFICIENT_DATA")
+        out = TD.discrimination([light, heavy], 25.0, P)
+        self.assertEqual(out["primary"]["pattern"], "double_three")
+        self.assertIs(TD._best([light, heavy]), heavy)
+
+
+class FlatB(unittest.TestCase):
+    def test_a_short_b_lowers_the_flat_weight_and_reports_its_percent(self):
+        def flat(status):
+            c = count("flat", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=True)
+            c["guides"] = {"flat_b_min": {"status": status, "retracement": .49}, "other": {"status": PASS}}
+            return c
+        short, _ = raw_weight(flat(WARN), P)
+        same, why = raw_weight(flat(WARN), Policy(flat_short_b_factor=1.0))
+        self.assertAlmostEqual(short, same * P.flat_short_b_factor)
+        self.assertIn("flat B 49% of A", why_text(raw_weight(flat(WARN), P)[1]))
+        self.assertIsNone(raw_weight(flat(PASS), P)[1]["short_b"])
+
+    def test_the_reading_reports_b_percent(self):
+        cur = count("flat", -1, [(4, 1000), (5, 900), (6, 950), (7, 880)], complete=False, inval=1000)
+        self.assertEqual(CR._b_pct(cur), 50.0)
+
+
+class WholePath(unittest.TestCase):
+    # A higher high first, a five down from it (two degrees), then a zigzag up whose C is still forming.
+    PATH = NB.path([1000, (1200, "C", 1), (900, "M", 2), (1000, "M", 1), (950, "C", 1), (1030, "M", 0)])
+
+    def test_largest_first_and_every_child_has_a_parent(self):
+        rows = NB.bars(self.PATH)
+        r = CR.readings({"x": rows})["x"]
+        zero = [x for x in r["labels"] if x["degree"] == 0]
+        self.assertTrue(zero, "the largest structure is labelled")
+        one = [x for x in r["labels"] if x["degree"] == 1]
+        if one:
+            self.assertGreaterEqual(min(x["t"] for x in one), sorted(x["t"] for x in zero)[-2])
+        self.assertEqual(r["status"], "AMBIGUOUS" if r["reasons"] else "PRIMARY")
+
+    def test_no_look_ahead(self):
+        rows = NB.bars(self.PATH)
+        cut = rows[len(rows) * 3 // 4]["t"]
+        a = CR.readings({"x": rows}, cutoff=cut)
+        b = CR.readings({"x": [r for r in rows if r["t"] <= cut]})
+        self.assertEqual(a, b)
+
+    def test_the_larger_timeframe_is_the_smaller_ones_context(self):
+        rows = NB.bars(self.PATH)
+        slow = NB.bars(self.PATH, step=4 * NB.STEP)
+        out = CR.readings({"small": rows, "big": slow})
+        self.assertEqual((out["small"]["context"] or {}).get("timeframe"), "big")
+        self.assertIsNone(out["big"]["context"])
+
+
+if __name__ == "__main__":
+    unittest.main()
