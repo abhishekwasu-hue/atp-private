@@ -32,10 +32,10 @@ class Frame:
 
 def _ts(x) -> datetime:
     if isinstance(x, datetime):
-        return x if x.tzinfo else x.replace(tzinfo=UTC)  # noqa: FURB162
+        return x if x.tzinfo else x.replace(tzinfo=UTC)
     if isinstance(x, (int, float)):
         return datetime.fromtimestamp(float(x), UTC)
-    return datetime.fromisoformat(str(x).replace("Z", "+00:00"))
+    return datetime.fromisoformat(str(x))
 
 
 def wilder_rsi(closes: list[float], period: int) -> list[float | None]:
