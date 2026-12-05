@@ -1,6 +1,8 @@
 """Projected prices and pre-entry plans. Lifecycle uses separately validated events."""
 from market import fibonacci
+from ew_types import B_BANDS, RATIOS as M5
 
+# Legacy global list (kept for reference only; no projection group reads it since order 1 M5 / INT-b, v0.19.0).
 RATIOS = (.382,.5,.618,.786,1,1.272,1.618,2,2.618)
 # C projections reported for every count (on-chart or off-chart), from that count's own anchors.
 C_RATIOS = (.618,1,1.618)
@@ -11,6 +13,55 @@ C_RATIOS = (.618,1,1.618)
 # v0.9.2: the wave-5 group uses the same book set as ew_fib: .382 / .618 x net(1..3) and 1.618 x net(1..3) for an
 # extended wave 5 (VG p.272); 1.0 / .618 x wave 1 when wave 3 is extended.
 MEASUREMENT_RATIOS = {"EXTENSION_VG_NET_1_3":(.382,.618,1.618),"EXTENSION_SAN_WAVE_1":(1.0,.618)}
+
+
+def book_ratios(name, role, kind):
+    """Order 1 M5 / INT-b: the book's own ratio set per wave role (ew_types.RATIOS, spec sections 4.1-4.3), never a
+    global list. Returns [(ratio, condition or None)]. Zigzag B is the book's band by B's form (table 4.2, B_BANDS):
+    its edges, each with the forms it bounds, since B's form is not known from the anchors."""
+    if kind in MEASUREMENT_RATIOS:
+        return [(r,None) for r in MEASUREMENT_RATIOS[kind]]
+    sets = {"2":M5["retrace_w2"],"3":M5["w3_of_w1"],"4":M5["retrace_w4"]}
+    if role in sets:
+        return [(r,None) for r in sets[role]]
+    flat = "flat" in name
+    if role=="C":
+        if name=="zigzag":
+            return [(r,None) for r in M5["zigzag_c_of_a"]]
+        if flat:
+            # regular flat A ~ B ~ C (C = 1.0 x A); expanded flat C = 1.618 x A; a running flat has no book multiple.
+            if "running" in name:
+                return []
+            if "regular" in name:
+                return [(1.0,"regular flat")]
+            if "expanded" in name:
+                return [(r,"expanded flat") for r in M5["flat_c_of_a"]]
+            return [(1.0,"regular flat")]+[(r,"expanded flat") for r in M5["flat_c_of_a"]]
+        return []
+    if role=="B":
+        if name=="zigzag":
+            edges = {}
+            for form,(low,high) in B_BANDS.items():
+                for edge in (low,high):
+                    edges.setdefault(edge,[]).append(f"{form} {low:g}-{high:g}")
+            return [(r,"B band if B is a "+" / ".join(edges[r])) for r in edges]
+        if flat:
+            return [(1.0,"regular flat B ~ A")]                 # expanded B = 1.236 / 1.382: _book_variants
+    return []
+
+
+def _book_levels(role, points, ratios, timeframe):
+    """market.fibonacci's shape and anchor checks, for the given book ratios only."""
+    template = fibonacci(role,*points,timeframe=timeframe)[0]
+    a,b = points[0],points[1]
+    c = points[2] if len(points)==3 else None
+    out = []
+    for r,condition in sorted(ratios,key=lambda x:x[0]):
+        level = dict(template,ratio=r,price=b[1]-r*(b[1]-a[1]) if c is None else c[1]+r*(b[1]-a[1]))
+        if condition:
+            level["condition"] = condition
+        out.append(level)
+    return out
 
 
 def projections(count, timeframe, *, observed=(), approximate=False):
@@ -58,9 +109,7 @@ def projections(count, timeframe, *, observed=(), approximate=False):
         # through it is not a retroactive invalidation of a completed count.
         frozen = bool(count.get("invalidation") is not None)
         eligible_bars = [b for b in observed if b.t>points[-1][0]]
-        for level in fibonacci(role,*points,timeframe=timeframe):
-            if level["ratio"] not in MEASUREMENT_RATIOS.get(kind,RATIOS):
-                continue
+        for level in _book_levels(role,points,book_ratios(name,role,kind),timeframe):
             invalidated = frozen and any(
                 (b.high>invalidation if count.get("next_bias")=="BEARISH" else b.low<invalidation)
                 for b in eligible_bars if b.t>count.get("detected_at",points[-1][0])) if count.get("next_bias") in ("BEARISH","BULLISH") else False
@@ -297,12 +346,16 @@ def engine_lines(plan, engine):
     for c in engine.get("clusters",[])[:3]:
         lines.append(f'- Fibonacci cluster: {_fmt(c["low"])}–{_fmt(c["high"])} ({c["count"]} स्वतंत्र मोजमापे)')
     if not engine.get("clusters"):
-        lines.append("- Fibonacci cluster: cluster_tolerance सेट नाही, म्हणून cluster मोजले नाहीत.")
+        tol = (engine.get("policy") or {}).get("cluster_tolerance")
+        lines.append("- Fibonacci cluster: cluster_tolerance सेट नाही, म्हणून cluster मोजले नाहीत." if tol is None else
+                     f"- Fibonacci cluster: cluster_tolerance {tol:.0%} वर एकही cluster नाही (किमान 3 पातळ्या, 2 स्वतंत्र swings).")
     for w in engine.get("warnings",[]):
         lines.append(f"- Flag: {w}")
     for tag in engine.get("confirmations",[]):
         if tag.get("pair"):
-            lines.append(f'- RSI {tag["pair"]} ({tag["count"]}): {tag.get("type")}')
+            period = (f' · RSI period {tag["rsi_period"]}' + (" (input)" if tag.get("rsi_period_source")=="INPUT"
+                      else " (code default; dashboard value input मध्ये नाही)")) if tag.get("rsi_period") else ""
+            lines.append(f'- RSI {tag["pair"]} ({tag["count"]}): {tag.get("type")}{period}')
     lines.append("")
     return lines
 

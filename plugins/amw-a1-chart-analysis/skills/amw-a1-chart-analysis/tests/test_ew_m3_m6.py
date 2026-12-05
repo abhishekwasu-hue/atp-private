@@ -166,10 +166,14 @@ class ReviewProbes(unittest.TestCase):
         self.assertEqual(out["rules"]["diagonal_geometry"], FAIL)
 
     def test_expanding_diagonal_not_failed_on_wave4_territory(self):
+        """Not failed on wave-4 territory (the diagonal's own rule), but prompt 9 E1 (EWP-M2, ordered for impulses AND
+        diagonals) now discards it: wave 4 (9 -> 1) retraces more than all of wave 3 (2 -> 9). The old third assertion
+        (status not FAIL) was the pre-order-8 outcome; it is replaced by the new rule's exact outcome (OPEN_QUESTIONS
+        Q58), the first two assertions are unchanged."""
         out = evaluate("ending", [0, 4, 2, 9, 1, 13], times=[0, 4, 6, 12, 18, 26], position="5")
         self.assertNotIn("wave_4_territory", out["rules"])
         self.assertEqual(out["subtype"], "ending_expanding")
-        self.assertNotEqual(out["status"], FAIL)
+        self.assertEqual((out["status"], out["failed_ids"], out["rules"]["wave_4_vs_wave_3"]), (FAIL, ["EWP-M2"], FAIL))
 
     def test_flat_b_85_percent_is_warn_not_fail(self):
         out = evaluate("flat", [100, 90, 98.5, 88], complete=True, subdivisions=(3, 3, 5))

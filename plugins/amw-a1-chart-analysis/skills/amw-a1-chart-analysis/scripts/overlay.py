@@ -204,7 +204,15 @@ def render(source, destination, spec):
     # Zones first: a zone's translucent fill replaces (does not blend with) the pixels under it on this one ink layer,
     # so a zone drawn after a line erased the line (the primary count vanished under the prompt 7 time box).
     # Labels are still placed in the callers' item order (index n), so the zone order never costs a count label its spot.
-    ordered = sorted(enumerate(spec.get("items",[])),key=lambda e: 0 if e[1].get("shape")=="zone" else 1)
+    ordered = sorted(enumerate(spec.get("items",[])),key=lambda e: 0 if e[1].get("shape") in ("zone","vband") else 1)
+    candle_x = [x for t,x in xs if not spec.get("right_t") or t != spec["right_t"]]
+    gaps = sorted(b-a for a,b in zip(candle_x,candle_x[1:]))
+    pitch = gaps[len(gaps)//2] if gaps else 0
+
+    def bar_x(j):
+        """Prompt 7 L2: x of bar position j on this chart; right of the last candle by the chart's median bar pitch."""
+        n = len(candle_x)
+        return candle_x[j] if j < n else candle_x[-1]+(j-(n-1))*pitch
     for n,item in ordered:
         category = item["layer"]
         if not shown(category):
@@ -216,6 +224,21 @@ def render(source, destination, spec):
             continue
         if item.get("shape")=="note":
             notes.append((item,color))
+            legend.add(category)
+            continue
+        if item.get("shape")=="vband":
+            # Prompt 7 L2: a time window as a light vertical band over the full plot height, labelled by its ratio.
+            j0,j1 = item["bars"]
+            if not candle_x or j0 >= len(candle_x) and not pitch:
+                continue
+            a,c = bar_x(j0),bar_x(j1)
+            if a > x1 or c < x0:
+                continue
+            a,c = max(a,x0),min(c,x1)
+            top = legend_bottom+2 if legend_bottom > y0+4 else y0   # below the colour key: the fill would erase it
+            draw.rectangle((a,top,c,y1),fill=color+"1f",outline=color+"80",width=1)
+            if item.get("label"):
+                pending_labels.append((n,item["label"],(a+c)//2,top+4,color,small,False))
             legend.add(category)
             continue
         pts = [coordinates(t,p) for t,p in item["points"]]
@@ -242,7 +265,7 @@ def render(source, destination, spec):
         else:
             x,y = pts[-1]
             draw.ellipse((x-4,y-4,x+4,y+4),outline=color,width=2,
-                         fill=None if item.get("provisional") else color)
+                         fill=None if item.get("provisional") or item.get("hollow") else color)
         if item.get("label"):
             at = pts[0] if item.get("label_at")=="start" else pts[-1]
             pending_labels.append((n,item["label"],*at,color,small if item.get("small") else None,bool(item.get("boxed"))))

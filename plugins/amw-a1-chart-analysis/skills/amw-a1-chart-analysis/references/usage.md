@@ -49,8 +49,65 @@ Optional `forms` lists verified subwave pattern names (e.g. A, B, C forms) and e
 arithmetic scale): impulse 2-4 base + parallel (P3, or P1 when wave 3 is very steep); diagonal 1-3 / 2-4 with the
 contracting check; zigzag A-B base + end-A parallel; triangle A-C / B-D with its type. Flats and combinations:
 "no book channel for this form". `elliott.lines_log` lists each relabel's removed / built lines. Channel targets
-join the clusters (source "channel"). Line events are guide evidence or existing setup triggers (S3, S11, S13),
+join the clusters (source "channel") and the live target zone as a member (Q47); the report has one Marathi table per
+count (`ew_lines.marathi_section`). S3 has one definition (`ew_lines.s3_offset`). Line events are guide evidence or existing setup triggers (S3, S11, S13),
 never a discard. Thresholds: OPEN_QUESTIONS Q30-Q35.
+
+### Time analysis (v0.12.0, completed v0.17.0)
+
+A correction may complete in price, in time or both; time evidence is a guide (it changes scores, weights and
+scenarios, never discards a count and never triggers an entry). Time is a bar count only (bar index distance; screenshot:
+the candle-column order, blank x-space is no bar; a duration over an estimated candle is APPROXIMATE). Each count's
+`time` holds per-leg bars / velocity, PR and TR of waves 2 / 4 / B and the whole correction with their character
+(PRICE / TIME / HYBRID / INCOMPLETE?), windows .382-2.618, alternate time projections (`atp`), overbalance, degree
+breaks with their relabel attempt (`degree_relabel`) and the book's bar-count projections. Guides: `time_depth*`,
+`time_form`, `time_alternation`, `time_overbalance`, `time_divider`, `time_degree`. `elliott.full.time_live` is the
+forming correction (bars elapsed, TR, next window ahead, character). Charts: time boxes "PR | TR | character" and
+windows as light vertical bands labelled by ratio. Thresholds: OPEN_QUESTIONS Q28, Q48-Q50.
+
+### Orders 5-8 final gap items (v0.20.0)
+
+Group run (order 5 S1 / S2 / L1): `ew_engine.run_group({name: (bars, data)}, data)` or `analyze.py input.json --group
+--marathi` with `{"instruments": {name: {"bars": [...] | "csv": path, own settings}}, "ew_policy": {"instrument_groups":
+{group: [names]}}}`: each instrument is read by the full engine; each group of at least two gets the Comparison section
+(position, pattern, depth, character, weight, invalidation) in every member's Marathi tables. Different character is
+never a reject; direction is context unless `compare_direction_scored`. Wider view (K-J): input `wider_bars` (earlier
+closed bars) -> the chart is read with them added; `wider_view` and the Marathi "Wider view" table log how each label of
+the visible-bars count reads now. Order 8: matrix depth / PR / velocity and the whole-correction time measure end at the
+orthodox end of a complete correction (E6, `ew_ewp.measure_point`); a wave-2 zigzag row gets the F6 guide against wave
+1's own wave (ii) (`lesser_second_wave`); a triangle count's time report has its apex window (F8); golden division also
+from wave 4's read extreme (F10); commodity: a wave-4 triangle expects an extended fifth (F11 / F14), and the five's
+placement says whether it made a new extreme (phases may overlap, context only); `full.after_motive` labels a five
+after a complete impulse "A or 1" and the three after it "B" (K-E4, EWP-C0). Defaults: OPEN_QUESTIONS Q67-Q72.
+
+### Orders 1-3 gap items (v0.19.0)
+
+Rules: I-R4 on read leg forms (`subdivision_forms`), every complete correction nets a retracement (`correction_net_retracement`,
+M3-NET). Plans (`advance_plans.projections`) use the book set per wave role only (Q63). Triangle thrust: an E that is itself
+a triangle is measured on the larger triangle (`ew_fib.triangle_thrust_for`, `nested_e`). Clusters count source swings
+(Q61). `elliott.management[].tighten_triggers`: tighten triggers (a)(b)(c)(d)(f) detected from closed bars / counts after
+a TRIGGERED setup's trigger bar (Q60). RSI tags carry `rsi_period` / `rsi_period_source` (Q65). Screenshot bundles add
+`elliott_engine` (M4 score, M6 rank, M5 levels, M7 setups on the recorded counts; approximate, provisional).
+Defaults: OPEN_QUESTIONS Q60-Q66.
+
+### Frost & Prechter additions (v0.18.0, prompt 9)
+
+Source: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...); the Gorman & Kennedy spec stays the
+base (all-zigzag leading diagonal valid, D-R6; never a wave-2 triangle, T-R1; never an X triangle in a double three,
+C-R3). Code: `scripts/ew_ewp.py`, rules in `ew_rules.py`. RULES (FAIL with ID, EQUAL-AT-LIMIT band as prompt 6 N2):
+E1 EWP-M2 (`wave_4_vs_wave_3`, impulse and diagonal), E2 EWP-M3 (`wave_3_progress`), E3 EWP-M4 (`wave_3_not_shortest`
+in points + `wave_3_not_shortest_pct`; one PASS one FAIL = SPLIT: kept, `count.split`, weight x `split_penalty`),
+E4 EWP-C0 (`correction_not_a_five` for a five in a corrective position; `elliott.full.five_position` places a complete
+five in the next larger reading before any trend call), E5 EWP-K2 (`one_zigzag_at_most`), E6 orthodox ends (`count.pivots`
+with price, role and `non_orthodox_extreme`; drawn hollow). GUIDES (weight only, keys start with the F-item and EWP id,
+numbers in the why text): F1 relabel 1-2, i-ii (`ewp_relabel`), F2 extension expectations, F3 position / type
+frequencies (a running flat is never the primary while another count passes), F4 diagonal vs 1-2 series, F5 alternation
+inside corrections, F6 depth refinements, F7 double zigzag vs combination, F8 equality in bars and triangle apex window,
+F9 wave count, F10 ratio anchors (golden division, sharp retracements, Y = W, w4 vs w2; they join the clusters,
+`elliott.ewp_levels`), F11 a-leg thrust (`elliott.thrust_a_leg`) and prolonged fifth, F12 targets monitor
+(`elliott.full.target_monitor`; RECHECK re-ranks), F13 A decides the form, F14 `instrument_class` commodity. Not
+included (Q-EWP-D): the 1-3 / wave-2 channel, scale switching, volume, news / breadth personality, calendar time.
+Thresholds: OPEN_QUESTIONS Q51-Q58.
 
 ### Elliott engine (v0.9.0)
 
