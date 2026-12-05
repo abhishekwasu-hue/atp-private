@@ -18,7 +18,7 @@ def _image(data: bytes, media_type: str) -> dict:
 
 
 def content(files: VisionFiles, instrument: str, charts: list[tuple[str, bytes]], tables: list[str], *,
-            trading_tf: str, rsi_period: int | None) -> list[dict]:
+            trading_tf: str, rsi_period: int | None, inputs: list[str] | None = None) -> list[dict]:
     out: list[dict] = []
     for ref in files.references:
         out.append({"type": "text", "text": f"Reference {ref.name} (style only)"})
@@ -28,6 +28,8 @@ def content(files: VisionFiles, instrument: str, charts: list[tuple[str, bytes]]
         out.append({"type": "text", "text": f"Image {n}: {instrument} {tf}"})
         out.append(_image(png, "image/png"))
     out.append({"type": "text", "text": "\n\n".join(tables)})
+    for block in inputs or []:                                # order 15: chain, settings, horizon, track record (data)
+        out.append({"type": "text", "text": block})
     rsi = (f"The owner's RSI period is {rsi_period}; the RSI column is in the tables." if rsi_period
            else "The owner's RSI setting was not available: report divergence as \"not checked\".")
     shown = ", ".join(tf for tf, _ in charts)

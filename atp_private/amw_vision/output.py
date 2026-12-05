@@ -9,6 +9,12 @@ STATUS = ("OK", "AMBIGUOUS", "UNVERIFIED")
 BUDGET = {"labels": 20, "zones": 2, "levels": 6, "lines": 3}
 LEVEL_KINDS = ("invalidation", "deciding", "projection")
 AT = ("high", "low")
+ACTIONS = ("TRADE_NOW", "WAIT", "NO_TRADE")
+PLAN_TYPES = ("A", "B")
+OPTION_KEYS = ("structure", "legs", "net_per_lot", "lots", "net_total", "max_profit", "max_loss", "breakeven", "rr",
+               "sold_delta", "sold_distance", "stop", "chart_exit", "expiry_fit", "alternates", "inputs")
+PLAN_KEYS = ("type", "setup_id", "side", "area", "trigger", "invalidation", "projections", "bar_window", "horizon_fit",
+             "Q4_status", "missing_step", "option")
 
 
 def _num(x) -> bool:
@@ -30,6 +36,11 @@ def check(obj) -> list[str]:
     q = obj.get("q")
     if not isinstance(q, dict) or any(k not in q for k in ("Q1", "Q2", "Q3", "Q4", "Q5", "Q6")):
         e.append("q must hold Q1-Q6")
+    else:
+        e += _plans(q)
+    e += _decision(obj)
+    if not isinstance(obj.get("self_review"), (str, dict, list)) or not obj.get("self_review"):
+        e.append("self_review must be given")
     if not isinstance(obj.get("report_mr"), str) or not obj["report_mr"].strip():
         e.append("report_mr must be a non-empty string")
     draw = obj.get("draw")
@@ -56,6 +67,61 @@ def check(obj) -> list[str]:
         for i, x in enumerate(d.get("levels") or []):
             if not isinstance(x, dict) or not _num(x.get("price")) or x.get("kind") not in LEVEL_KINDS:
                 e.append(f"draw.{tf}.levels[{i}] needs kind ({'|'.join(LEVEL_KINDS)}) and price")
+    return e
+
+
+def _decision(obj: dict) -> list[str]:
+    d = obj.get("decision")
+    if not isinstance(d, dict):
+        return ["decision must be {action, plan_ref, confidence_pct, wrong_if, ready_condition}"]
+    e = []
+    if d.get("action") not in ACTIONS:
+        e.append(f"decision.action must be one of {', '.join(ACTIONS)}")
+    if not _num(d.get("confidence_pct")):
+        e.append("decision.confidence_pct must be a number")
+    for k in ("plan_ref", "wrong_if", "ready_condition"):
+        if k not in d:
+            e.append(f"decision.{k} must be present (null when not used)")
+    if d.get("action") == "WAIT" and not d.get("ready_condition"):
+        e.append("decision.ready_condition is needed for WAIT")
+    return e
+
+
+def _plans(q: dict) -> list[str]:
+    e = []
+    if "plan_invalidation" not in q:
+        e.append("q.plan_invalidation must be present ({price, basis})")
+    plans = q.get("plans")
+    if not isinstance(plans, list):
+        return e + ["q.plans must be a list"]
+    for i, p in enumerate(plans):
+        if not isinstance(p, dict):
+            e.append(f"q.plans[{i}] must be an object")
+            continue
+        miss = [k for k in PLAN_KEYS if k not in p]
+        if miss:
+            e.append(f"q.plans[{i}] misses {', '.join(miss)}")
+        if p.get("type") not in PLAN_TYPES:
+            e.append(f"q.plans[{i}].type must be A or B")
+        a = p.get("area")
+        if not isinstance(a, dict) or not _num(a.get("low")) or not _num(a.get("high")):
+            e.append(f"q.plans[{i}].area needs low, high")
+        o = p.get("option")
+        if not isinstance(o, dict):
+            e.append(f"q.plans[{i}].option must be an object")
+            continue
+        miss = [k for k in OPTION_KEYS if k not in o]
+        if miss:
+            e.append(f"q.plans[{i}].option misses {', '.join(miss)}")
+        legs = o.get("legs")
+        if not isinstance(legs, list) or not legs:
+            e.append(f"q.plans[{i}].option.legs must be a non-empty list")
+            continue
+        for j, g in enumerate(legs):
+            if not isinstance(g, dict) or str(g.get("action", "")).upper() not in ("BUY", "SELL") or \
+                    str(g.get("type", "")).upper() not in ("CE", "PE", "CALL", "PUT") or not _num(g.get("strike")) \
+                    or not _num(g.get("price")):
+                e.append(f"q.plans[{i}].option.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike, price")
     return e
 
 

@@ -88,16 +88,26 @@ def _fmt(x: float) -> str:
     return f"{x:.2f}"
 
 
+def gap_bars(frame: Frame) -> set[int]:
+    """Order 15 data 2: bars with open = high = low = close (zero range) are feed gaps, flagged, never sent as real bars."""
+    return {b["bar"] for b in frame.bars if b["open"] == b["high"] == b["low"] == b["close"]}
+
+
 def table(frame: Frame, instrument: str) -> str:
     rsi = frame.rsi_period is not None
     head = f"OHLC table: {instrument} {frame.tf} (bars 0-{len(frame.bars) - 1}"
     head += f"; bar {len(frame.bars) - 1} is live, still forming)" if frame.live else "; all bars closed)"
-    cols = "bar,open,high,low,close" + (f",rsi{frame.rsi_period}" if rsi else "")
+    gaps = gap_bars(frame)
+    if gaps:
+        head += (f"; {len(gaps)} bar(s) marked gap = O=H=L=C, zero range: a feed gap, not a real bar; do not read "
+                 "structure or prices from them")
+    cols = "bar,open,high,low,close" + (f",rsi{frame.rsi_period}" if rsi else "") + ",flag"
     lines = [head, cols]
     for b in frame.bars:
         cells = [str(b["bar"]), _fmt(b["open"]), _fmt(b["high"]), _fmt(b["low"]), _fmt(b["close"])]
         if rsi:
             cells.append("" if b["rsi"] is None else f"{b['rsi']:.1f}")
+        cells.append("gap" if b["bar"] in gaps else "")
         lines.append(",".join(cells))
     return "\n".join(lines)
 

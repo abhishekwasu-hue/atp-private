@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "AMW_VISION_DIR"
-PROMPT = Path("prompts") / "system_ew_v1.md"
+PROMPT = "system_ew_v1.4.md"        # order 15: the runtime prompt file in <AMW_VISION_DIR>/prompts/
 REFS = Path("references")
 _VERSION = re.compile(r"prompt_version:\s*([\w.-]+)")
 _REF_ROW = re.compile(r"^\|\s*(R\d+)\s*\|\s*([^|]+?\.(?:png|jpe?g|webp))\s*\|", re.IGNORECASE | re.MULTILINE)
@@ -43,9 +43,9 @@ def folder(path: str | os.PathLike | None = None) -> Path:
     return p
 
 
-def load(path: str | os.PathLike | None = None) -> VisionFiles:
+def load(path: str | os.PathLike | None = None, prompt: str = PROMPT) -> VisionFiles:
     base = folder(path)
-    prompt_file = base / PROMPT
+    prompt_file = base / "prompts" / prompt
     if not prompt_file.is_file():
         raise Unavailable("runtime prompt not found")
     text = prompt_file.read_text(encoding="utf-8")
