@@ -65,6 +65,31 @@ breaks with their relabel attempt (`degree_relabel`) and the book's bar-count pr
 forming correction (bars elapsed, TR, next window ahead, character). Charts: time boxes "PR | TR | character" and
 windows as light vertical bands labelled by ratio. Thresholds: OPEN_QUESTIONS Q28, Q48-Q50.
 
+### Orders 5-8 final gap items (v0.20.0)
+
+Group run (order 5 S1 / S2 / L1): `ew_engine.run_group({name: (bars, data)}, data)` or `analyze.py input.json --group
+--marathi` with `{"instruments": {name: {"bars": [...] | "csv": path, own settings}}, "ew_policy": {"instrument_groups":
+{group: [names]}}}`: each instrument is read by the full engine; each group of at least two gets the Comparison section
+(position, pattern, depth, character, weight, invalidation) in every member's Marathi tables. Different character is
+never a reject; direction is context unless `compare_direction_scored`. Wider view (K-J): input `wider_bars` (earlier
+closed bars) -> the chart is read with them added; `wider_view` and the Marathi "Wider view" table log how each label of
+the visible-bars count reads now. Order 8: matrix depth / PR / velocity and the whole-correction time measure end at the
+orthodox end of a complete correction (E6, `ew_ewp.measure_point`); a wave-2 zigzag row gets the F6 guide against wave
+1's own wave (ii) (`lesser_second_wave`); a triangle count's time report has its apex window (F8); golden division also
+from wave 4's read extreme (F10); commodity: a wave-4 triangle expects an extended fifth (F11 / F14), and the five's
+placement says whether it made a new extreme (phases may overlap, context only); `full.after_motive` labels a five
+after a complete impulse "A or 1" and the three after it "B" (K-E4, EWP-C0). Defaults: OPEN_QUESTIONS Q67-Q72.
+
+### Orders 1-3 gap items (v0.19.0)
+
+Rules: I-R4 on read leg forms (`subdivision_forms`), every complete correction nets a retracement (`correction_net_retracement`,
+M3-NET). Plans (`advance_plans.projections`) use the book set per wave role only (Q63). Triangle thrust: an E that is itself
+a triangle is measured on the larger triangle (`ew_fib.triangle_thrust_for`, `nested_e`). Clusters count source swings
+(Q61). `elliott.management[].tighten_triggers`: tighten triggers (a)(b)(c)(d)(f) detected from closed bars / counts after
+a TRIGGERED setup's trigger bar (Q60). RSI tags carry `rsi_period` / `rsi_period_source` (Q65). Screenshot bundles add
+`elliott_engine` (M4 score, M6 rank, M5 levels, M7 setups on the recorded counts; approximate, provisional).
+Defaults: OPEN_QUESTIONS Q60-Q66.
+
 ### Frost & Prechter additions (v0.18.0, prompt 9)
 
 Source: trade-data `research/books/notes/notes_EWP_FrostPrechter.md` (IDs EWP-...); the Gorman & Kennedy spec stays the

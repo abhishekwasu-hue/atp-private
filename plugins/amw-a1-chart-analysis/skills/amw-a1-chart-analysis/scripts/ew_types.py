@@ -217,6 +217,40 @@ class Policy:
     instrument_class: str = "index"
     few_overlaps: int = 1
     combination_sideways: float = .382
+    # Prompt 9 K-E4 in the engine (ew_ewp.after_motive, OPEN_QUESTIONS Q67): the three that follows the five must end
+    # at one of the `after_motive_newest` newest swings of the reading (the moves after a motive are read at the end of
+    # the chart, where the labels are used).
+    after_motive_newest: int = 2
+    # Prompt 10/11 S1 (golden harness, OPEN_QUESTIONS Q73-Q88). CP2: the top two counts are shown as a pair with the
+    # deciding level when their weights differ by at most `alternate_margin` (weight points, 0-100 scale).
+    alternate_margin: float = 15.0
+    # GT4: a label matches when its x is within `golden_x_tol` of the image width and its price within the case's read
+    # tolerance (`golden_price_tol` x the chart's price span when the expected file gives none). `golden_alt_rank` =
+    # how many ranked counts below the primary count as "alternate" for ALT_MATCH.
+    golden_x_tol: float = .05
+    golden_price_tol: float = .03
+    golden_alt_rank: int = 3
+    # RG: a drop of more than `regression_tol` (fraction of cases) overall or per pattern type blocks the merge.
+    regression_tol: float = .05
+    # GT3 book-chart extraction: dark ink = grey level <= `golden_ink_level`; an annotation colour = channel spread >=
+    # `golden_colour_spread`; a grid row / column = ink over >= `golden_grid_share` of the plot; the axis fit must leave
+    # every tick within `golden_axis_residual` px; log scale is taken when its residual is below `golden_semilog_ratio` x
+    # the linear one; the chart is OHLC bars when blank columns split the ink into >= `golden_min_bars` groups; a line
+    # chart is sampled every `golden_line_step_px` px; extraction fails below `golden_min_bars` bars or when more than
+    # `golden_max_gap_share` of the plot width has no price (masked or blank); OCR runs at `golden_ocr_scale` x.
+    golden_ink_level: int = 200
+    golden_colour_spread: int = 60
+    golden_grid_share: float = .35
+    golden_axis_residual: float = 2.5
+    golden_semilog_ratio: float = .5
+    golden_min_bars: int = 12
+    golden_line_step_px: int = 4
+    golden_max_gap_share: float = .35
+    golden_ocr_scale: int = 3
+    golden_ocr_max_px: int = 1800     # the OCR copy is at most this wide (large prints are not upscaled further)
+    golden_speck_px: int = 4          # 8-connected ink specks this small are grid dots, not bars / curve
+    golden_tick_max_px: int = 7       # a thin stroke longer than this across is a printed line, not an open / close tick
+    golden_ocr_conf: float = 70.0     # an OCR word masks the plot only at this confidence (junk reads of bars are low)
 
     def __post_init__(self):
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
@@ -241,8 +275,16 @@ class Policy:
             raise ValueError("Invalid matrix / comparison policy")
         if self.instrument_class not in ("index", "commodity") or not 0 < self.split_penalty <= 1 \
                 or not 0 <= self.equal_band < 1 or self.slowdown_ratio <= 0 or self.target_overshoot < 0 \
-                or self.few_overlaps < 0 or self.combination_sideways < 0:
+                or self.few_overlaps < 0 or self.combination_sideways < 0 or self.after_motive_newest < 1:
             raise ValueError("Invalid prompt 9 (EWP) policy")
+        if self.alternate_margin < 0 or not 0 < self.golden_x_tol < 1 or not 0 < self.golden_price_tol < 1 \
+                or self.golden_alt_rank < 1 or not 0 <= self.regression_tol < 1 or not 0 < self.golden_ink_level < 255 \
+                or not 0 < self.golden_colour_spread < 255 or not 0 < self.golden_grid_share <= 1 \
+                or self.golden_axis_residual <= 0 or not 0 < self.golden_semilog_ratio <= 1 or self.golden_min_bars < 3 \
+                or self.golden_line_step_px < 1 or not 0 <= self.golden_max_gap_share < 1 or self.golden_ocr_scale < 1 \
+                or self.golden_ocr_max_px < 100 \
+                or not 0 <= self.golden_ocr_conf <= 100 or self.golden_speck_px < 0 or self.golden_tick_max_px < 1:
+            raise ValueError("Invalid golden-harness policy")
         lo, hi = self.price_label_height_px
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
                 or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
@@ -270,6 +312,13 @@ class Policy:
         if shot.get("approximate_bars"):
             values.setdefault("approximate_bars", tuple(shot["approximate_bars"]))
         return cls(**values)
+
+    @staticmethod
+    def rsi_period_source(data: dict | None) -> str:
+        """Order 1 Q3: INPUT when the analysis input carries the user's `rsi_period` (top level or `ew_policy`), else
+        DEFAULT (the plugin's code default, which is not the dashboard value; owner rule A.2)."""
+        data = data or {}
+        return "INPUT" if "rsi_period" in data or "rsi_period" in (data.get("ew_policy") or {}) else "DEFAULT"
 
     def as_dict(self) -> dict:
         return asdict(self)

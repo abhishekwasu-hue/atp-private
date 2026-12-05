@@ -145,13 +145,16 @@ def extension(p: Sequence[float], subwaves: dict, policy: Policy) -> dict:
         return _g(INSUFFICIENT, reason="needs a complete five-wave count")
     lens = _lens(p)
     motive = {1: lens[0], 3: lens[2], 5: lens[4]}
-    found, methods = [], {}
+    found, methods, basis = [], {}, {}
     for k, lk in motive.items():
         others = max(v for j, v in motive.items() if j != k)
         sub = [a[1] for a in subwaves.get(k, [])] if subwaves else []
         smax = _sub_motive_max(sub)
         if smax is not None:
             methods[k] = "BOOK"
+            # Order 1 M6 (spec 5): the comparison is between wave k's own motive subwaves (one degree lower) and the
+            # other motive waves of this impulse, which are the next-higher degree relative to those subwaves.
+            basis[k] = {"subwave_max": smax, "next_higher_degree_max": others}
             if smax >= others:
                 found.append(k)
         else:
@@ -159,7 +162,7 @@ def extension(p: Sequence[float], subwaves: dict, policy: Policy) -> dict:
             if lk >= policy.extension_ratio_fallback * others:
                 found.append(k)
     return _g(PASS if len(found) == 1 else WARN, extended=found[0] if len(found) == 1 else None, candidates=found,
-              method=methods, source=SOURCE)
+              method=methods, degree_basis=basis, source=SOURCE)
 
 
 def _about(a: float, b: float, tol: float) -> bool:
@@ -523,6 +526,12 @@ def time_guides(count: dict, fam: str, p, x, policy: Policy, lower: dict) -> dic
         if count.get("pattern") == "ending" and len(p) >= 6:     # T8: the reversal after an ENDING diagonal
             rep["diagonal_reversal"] = T.diagonal_reversal(x[0], x[5])
     elif len(p) >= 3:                                         # zigzag / flat / combination / triangle: B (or X) vs A
+        if "triangle" in str(count.get("pattern")) and len(p) >= 5 and None not in x[:len(p)]:
+            # Prompt 9 F8: the bar where the A-C and B-D lines meet, as a time window (prompt 7 T1 band). Report only.
+            from ew_ewp import triangle_apex
+            apex = triangle_apex(list(zip(x, p)), policy)
+            if apex:
+                rep["apex"] = apex
         b = T.retracements(p[0], p[1], p[2], x[0], x[1], x[2])
         rep["B"] = flag({**b, "character": T.character(b["pr"], b["tr"], policy),
                          "windows": T.windows(x[1], b["bars_wave"], policy),
@@ -531,7 +540,10 @@ def time_guides(count: dict, fam: str, p, x, policy: Policy, lower: dict) -> dic
         prior = lower.get("prior_motive")                     # (prices, indices) of the wave this count corrects
         if prior and len(p) >= 2:
             (pp0, pp1), (ii0, ii1) = prior
-            extreme = min(p) if pp1 > pp0 else max(p)
+            # Prompt 9 E6: to the correction's orthodox end (the extreme so far while its last leg is still forming).
+            from ew_ewp import measure_point
+            extreme = measure_point({"anchors": [(i, v) for i, v in enumerate(p)]}, 1 if pp0 > pp1 else -1,
+                                    complete=not forming)[1]
             whole = T.retracements(pp0, pp1, extreme, ii0, ii1, x[-1])
             ch = T.character(whole["pr"], whole["tr"], policy)
             rep["correction"] = {**whole, "character": ch, "windows": T.windows(ii1, whole["bars_wave"], policy),

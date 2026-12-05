@@ -435,6 +435,33 @@ def replay(data, cutoffs):
         yield snapshot
 
 
+def group_bars(spec):
+    """Closed bars of one instrument of a group run: `bars` (list of t/open/high/low/close) or `csv` (a file with
+    those columns)."""
+    if "bars" in spec:
+        return spec["bars"]
+    import csv
+    with open(spec["csv"],encoding="utf8") as handle:
+        return [{k:(int(float(v)) if k=="t" else float(v)) for k,v in row.items() if k in ("t","open","high","low","close")}
+                for row in csv.DictReader(handle)]
+
+
+def group_report(data,marathi=True):
+    """Prompt 6 S1 / S2 / L1: {"instruments": {name: {"bars" | "csv", ...its own settings}}, "ew_policy":
+    {"instrument_groups": {group: [names]}, ...}, "as_of": optional closed-bar cutoff} -> one engine run of all of them
+    (ew_engine.run_group); Marathi tables per instrument, each with its group's Comparison section."""
+    from ew_engine import run_group
+    instruments = {name:(group_bars(spec),{k:v for k,v in spec.items() if k not in ("bars","csv")})
+                   for name,spec in data["instruments"].items()}
+    got = run_group(instruments,{k:v for k,v in data.items() if k!="instruments"},data.get("as_of"))
+    if not marathi:
+        return json.dumps({"comparisons":got["comparisons"],
+                           "marathi":{n:(r.get("full") or {}).get("marathi") for n,r in got["reports"].items()}},
+                          default=str,ensure_ascii=False,indent=2)
+    return "\n\n".join(f"# {name}\n{(rep.get('full') or {}).get('marathi') or rep.get('warnings')}"
+                        for name,rep in got["reports"].items())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input",type=Path)
@@ -445,8 +472,14 @@ def main():
     parser.add_argument("--signals",action="store_true",help="Emit validated analytical signal JSON")
     parser.add_argument("--marathi",action="store_true")
     parser.add_argument("--replay",type=int,nargs="+",help="Evaluate sorted Unix close timestamps")
+    parser.add_argument("--group",action="store_true",
+                        help="Related instruments in one Elliott run (ew_policy.instrument_groups): Marathi tables with "
+                             "the Comparison section")
     args = parser.parse_args()
     data = json.loads(args.input.read_text(encoding="utf8"))
+    if args.group:
+        print(group_report(data,args.marathi))
+        return
     if args.chart_output:
         from auto_chart import run as chart_run
         print(json.dumps(chart_run(data,args.chart_output),default=str,ensure_ascii=False,indent=1))

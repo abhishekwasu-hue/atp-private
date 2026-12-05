@@ -111,6 +111,43 @@ def record_count(count_id, hypothesis, pattern, order, valid, price, displayed, 
     return count,None
 
 
+def engine_context(selected, policy=None):
+    """Order 1 INT-c: M4-M7 on the recorded screenshot counts (the same anchor sets as the M3 records above).
+    M4 guide score (no bars: bar-based guides are INSUFFICIENT_DATA), M6 rank / agreement / post-mortem flags, M5 levels
+    of the next leg, M7 setup levels (no bars: states stay ARMED / INSUFFICIENT). Prices are screenshot estimates and
+    every count stays provisional; structural context only (no order, size or R:R)."""
+    from ew_counts import guide_scores, post_mortem, rank, score_guides
+    from ew_engine import count_levels
+    from ew_setups import setups
+    from ew_types import Policy
+    policy = policy or Policy()
+    pool = []
+    for c in selected:
+        a = c["anchors"]
+        inv = c.get("invalidation_price")
+        count = {"pattern":c["pattern"],"subtype":None,"direction":1 if a[1][1]>a[0][1] else -1,
+                 "anchors":[(x,p,x) for x,p in a],"status":c["status"],"rules":dict(c["rules"]),"guides":{},
+                 "position":None,"live_limits":[],"warnings":[],"count_id":c["count_id"],"degree":"middle",
+                 "invalidation":None if inv is None else
+                 {"price":inv,"scope":"USER" if c.get("invalidation") is not None else "WAVE_RULE"}}
+        book,_ = guide_scores(count,[],policy)
+        m3 = {k:{"MET":"PASS","DEVIATES":"WARN"}.get(v,v) for k,v in (c.get("guidelines") or {}).items()}
+        count["guides"] = {**m3,**book}
+        count["score"],count["score_detail"] = score_guides(count["guides"])
+        count["warnings"] = post_mortem(count)
+        pool.append(count)
+    ranked = rank(pool,policy=policy)
+    primary,alternate = ranked["primary"],ranked["alternate"]
+    levels = count_levels(primary)+[dict(lv,alternate=True) for lv in count_levels(alternate)]
+    found = setups(primary,policy,alternate=alternate,targets=[l for l in levels if not l.get("alternate")],
+                   alternate_targets=[l for l in levels if l.get("alternate")]) if primary else []
+    view = lambda c: None if c is None else {k:c.get(k) for k in ("count_id","pattern","status","score",
+                                                                   "score_detail","invalidation","warnings")}
+    return {"primary":view(primary),"alternate":view(alternate),"agreement":ranked["agreement"],
+            "dual_plan":ranked["dual_plan"],"levels":levels,"setups":found,"approximate":True,"provisional":True,
+            "execution_eligible":False}
+
+
 def chart_references(anchors, valid, price, displayed, definitions, wave_roles, timeframe):
     """Visible-chart references with an explicit selection rule. Raw labels are shown only when explained."""
     rows = sorted((a for a in anchors if a["label"] in valid),key=lambda a:a["pixel"][0])
@@ -479,6 +516,7 @@ def bundle(config, destination):
               "primary_hypothesis":primary["pattern"] if primary else None,
               "primary_count":primary,"alternate_counts":alternates,"rejected_alternates":rejected_alternates,
               "wave_projections":wave_projections,"chart_levels":chart_levels,"advance_plans":advance,
+              "elliott_engine":engine_context(selected),
               "chart_references":references,"views":files,"drawn_labels":drawn,"execution_enabled":False,
               "signals":validate_signals(signals)}
     (destination / f'{config["file_prefix"]}_Report.json').write_text(

@@ -133,11 +133,39 @@ def labels_after_motive(moves: Sequence[int]) -> dict:
             "id": "EWP-C0", "reason": "a three may be the complete correction (corrective form)"}
 
 
-def five_position(count: dict | None, larger: Sequence[dict] | None) -> dict | None:
+def phase_overlap(count: dict, larger: dict, k: int, policy: Policy | None = None) -> dict:
+    """F14: does the five (leg k of the larger count) end beyond the end of the larger count's previous leg in the same
+    direction (a new high / low)? "Bull and bear phases may overlap (a complete five need not make a new high)" for
+    Policy.instrument_class "commodity". Context only: the order gives it no weight, and no rule demands a new
+    extreme, so nothing is discarded or re-weighted by it."""
+    a = larger["anchors"]
+    if k < 3:
+        return {"new_extreme": None, "note": "no previous same-direction leg in the larger reading"}
+    d = 1 if count["anchors"][-1][1] > count["anchors"][0][1] else -1
+    prev = float(a[k - 2][1])
+    new = d * (float(count["anchors"][-1][1]) - prev) > 0
+    out = {"new_extreme": new, "previous_end": prev}
+    if not new:
+        commodity = policy is not None and policy.instrument_class == "commodity"
+        out["note"] = ("F14 commodity: bull and bear phases may overlap - a complete five need not make a new extreme"
+                       if commodity else "no new extreme beyond the previous same-direction leg (the larger reading "
+                                         "decides)")
+    return out
+
+
+def five_position(count: dict | None, larger: Sequence[dict] | None, policy: Policy | None = None) -> dict | None:
     """E4: a five-wave count may state the larger trend only after its position in the next larger reading is checked
-    (prompt 6 G2). Returns None for a count that is not a complete five."""
+    (prompt 6 G2). Returns None for a count that is not a complete five. F14: the placement also says whether the
+    five made a new extreme beyond the larger count's previous same-direction leg (phase_overlap)."""
     if not count or not is_motive(count.get("pattern")) or len(count.get("anchors") or []) != 6:
         return None
+    got = _five_position(count, larger)
+    if got.get("_larger") is not None:
+        got["phase"] = phase_overlap(count, got["_larger"], got["_k"], policy)
+    return {k: v for k, v in got.items() if not k.startswith("_")}
+
+
+def _five_position(count: dict, larger: Sequence[dict] | None) -> dict:
     a0, a1 = count["anchors"][0][0], count["anchors"][-1][0]
     for c in larger or []:
         if c.get("status") == FAIL:
@@ -146,22 +174,74 @@ def five_position(count: dict | None, larger: Sequence[dict] | None) -> dict | N
         for k, (t0, t1) in enumerate(zip(times, times[1:]), start=1):
             if t0 != a0 or t1 != a1:
                 continue
-            last = k == len(times) - 1
-            if is_corrective(c["pattern"]):
-                if last:
-                    return {"id": "EWP-C0", "role": f"last leg of a larger {c['pattern']}", "trend_call":
-                            "LARGER_READING_DECIDES", "correction_complete": "YES (larger degree)",
-                            "note": "the five ends a larger correction: no new trend from it alone"}
-                return {"id": "EWP-C0", "role": f"leg {k} of a larger {c['pattern']}", "trend_call": "LARGER_READING_DECIDES",
-                        "correction_complete": "NO"}
-            if last:
-                return {"id": "EWP-C0", "role": f"wave {k} (last) of a larger {c['pattern']}",
-                        "trend_call": "LARGER_READING_DECIDES", "correction_complete": "NO",
-                        "note": "a five can be the last leg of a larger structure"}
-            return {"id": "EWP-C0", "role": f"wave {k} of a larger {c['pattern']}", "trend_call": "ALLOWED",
-                    "correction_complete": "NO"}
+            return {**_placed(c, k, len(times)), "_larger": c, "_k": k}
     return {"id": "EWP-C0", "role": "A or 1 (not placed in the larger reading)", "trend_call": "NOT_UNTIL_NESTED",
             "correction_complete": "NO"}
+
+
+def _placed(c: dict, k: int, n_times: int) -> dict:
+    """E4: the five as leg k of the larger count c (n_times anchors)."""
+    last = k == n_times - 1
+    if is_corrective(c["pattern"]):
+        if last:
+            return {"id": "EWP-C0", "role": f"last leg of a larger {c['pattern']}", "trend_call":
+                    "LARGER_READING_DECIDES", "correction_complete": "YES (larger degree)",
+                    "note": "the five ends a larger correction: no new trend from it alone"}
+        return {"id": "EWP-C0", "role": f"leg {k} of a larger {c['pattern']}", "trend_call": "LARGER_READING_DECIDES",
+                "correction_complete": "NO"}
+    if last:
+        return {"id": "EWP-C0", "role": f"wave {k} (last) of a larger {c['pattern']}",
+                "trend_call": "LARGER_READING_DECIDES", "correction_complete": "NO",
+                "note": "a five can be the last leg of a larger structure"}
+    return {"id": "EWP-C0", "role": f"wave {k} of a larger {c['pattern']}", "trend_call": "ALLOWED",
+            "correction_complete": "NO"}
+
+
+def after_motive(swings: Sequence, policy: Policy, newest: int | None = None) -> dict | None:
+    """E4 / K-E4 in the engine: the moves after a complete motive move, read on one reading's swings with the book's
+    rules (ew_compose.Composer, the same judge as the counts): a complete impulse, then a five against it (impulse /
+    leading diagonal, the "A" position) and then a three (any corrective form, the B-of-a-zigzag position) that ends
+    at one of the `newest` newest swings (default Policy.after_motive_newest). The five is "A or 1" (never a complete
+    correction) and the three is "B" (labels_after_motive, EWP-C0). The shortest such legs are taken (the lowest
+    degree that reads), searched from the newest swing back. None when no such sequence reads. Closed swings only."""
+    from ew_compose import CORR, MOT, Composer
+    sw = list(swings)
+    n = len(sw)
+    if n < 14:
+        return None
+    newest = int(policy.after_motive_newest if newest is None else newest)
+    comp = Composer(sw, policy)
+    depth = max(1, int(policy.max_compose_depth))
+    cap = int(policy.compose_max_legs)
+    for k in range(n - 1, max(n - 1 - newest, 12), -1):
+        for j in range(k - 3, 9, -2):
+            if k - j > cap:
+                break
+            three = comp.reading(j, k, CORR, "ZZ_B", depth)
+            if three is None:
+                continue
+            for i in range(j - 5, 4, -2):
+                if j - i > cap:
+                    break
+                five = comp.reading(i, j, MOT, "A", depth)
+                if five is None:
+                    continue
+                for h in range(i - 5, -1, -2):
+                    if i - h > cap:
+                        break
+                    motive = comp.reading(h, i, MOT, "3", depth)
+                    if motive is None:
+                        continue
+                    lab = labels_after_motive([5, 3])
+                    px = lambda r: [float(a[1]) for a in r["anchors"]]          # noqa: E731
+                    return {"id": "EWP-C0", "motive": {"pattern": motive["pattern"], "prices": px(motive),
+                                                       "t": (sw[h].t, sw[i].t)},
+                            "five": {"pattern": five["pattern"], "prices": px(five), "t": (sw[i].t, sw[j].t),
+                                     "label": lab["labels"][0]},
+                            "three": {"pattern": three["pattern"], "prices": px(three), "t": (sw[j].t, sw[k].t),
+                                      "label": lab["labels"][1]},
+                            "correction_complete": lab["correction_complete"], "reason": lab["reason"]}
+    return None
 
 
 # ---- E6: orthodox ends --------------------------------------------------------------------------------------------
@@ -201,6 +281,27 @@ def orthodox_end(count: dict) -> tuple[int, float] | None:
 def depth_from_orthodox(motive_start: float, orthodox_top: float, correction_end: float) -> float:
     """E6 / K-E6: the correction's depth as a fraction of the motive, measured from the motive's orthodox end."""
     return abs(orthodox_top - correction_end) / abs(orthodox_top - motive_start)
+
+
+def measure_point(count: dict, d: int, complete: bool = True) -> tuple[int, float] | None:
+    """E6: the (t, price) a measurement of this structure ends at (its depth, retracement, time span, velocity). Once
+    the structure is complete: its orthodox end (orthodox_end) - never a non-orthodox price extreme (a combination's W
+    end beyond Y's end, a triangle's A end, a running flat's A end). While its last leg is still forming there is no
+    orthodox end yet (orthodox_pivots judges only the start side then): the extreme so far in its direction d."""
+    if complete:
+        return orthodox_end(count)
+    a = count.get("anchors") or []
+    if not a:
+        return None
+    k = max(range(len(a)), key=lambda i: (d * float(a[i][1]), -i))
+    return (a[k][0], float(a[k][1]))
+
+
+def signed_depth(prior: tuple[float, float], end: float) -> float:
+    """E6: depth_from_orthodox of a correction ending at `end` against the corrected wave prior = (start, orthodox
+    end); negative when the correction ended beyond the corrected wave's end (it did not retrace it)."""
+    dep = depth_from_orthodox(prior[0], prior[1], end)
+    return dep if (prior[1] - prior[0]) * (prior[1] - end) >= 0 else -dep
 
 
 # ---- F1 (EWP-M9): relabel a failing impulse as 1-2, i-ii -----------------------------------------------------------
@@ -423,8 +524,25 @@ def depth_refinement(pattern: str, corr_end: float, impulse: Sequence[float] | N
         ok = d * (corr_end - far) >= -tol
         return _g(PASS if ok else WARN, "F6", None, f"end {corr_end:g} vs fourth area edge {far:g}", target=far)
     if str(position) == "2" and name.endswith("zigzag"):
-        return _g(INSUFFICIENT, "F6", None, reason="lesser-degree second wave not read")
+        # The third refinement is judged where the wave-2 zigzag and the wave it corrects are both known: on the
+        # reading-matrix rows of a wave-2 span (lesser_second_wave via ew_matrix, with wave 1's own wave (ii)).
+        return _g(INSUFFICIENT, "F6", None, reason="judged on the wave-2 matrix rows (lesser_second_wave)")
     return _g(INSUFFICIENT, "F6", None, reason="no refinement applies")
+
+
+def lesser_second_wave(form: str, corr_end: float, corrected: tuple[float, float], ii_end: float | None,
+                       policy: Policy) -> dict:
+    """F6 (third refinement): a zigzag that is a second wave may reach the second-wave area of lesser degree - the end
+    of wave (ii) inside the wave it corrects (`ii_end`, read from that wave's own five subwaves). PASS when the zigzag's
+    end reaches that area (short of it by at most Policy.fib_fit_tolerance x the corrected wave, or beyond it), WARN
+    when it stops short. Other forms / no (ii) read: INSUFFICIENT (not weighed)."""
+    if ii_end is None or not str(form).endswith("zigzag") or policy.fib_fit_tolerance is None \
+            or corrected[0] == corrected[1]:
+        return _g(INSUFFICIENT, "F6", None, reason="not a wave-2 zigzag with the lesser wave (ii) read")
+    d = 1 if corrected[1] > corrected[0] else -1
+    tol = policy.fib_fit_tolerance * abs(corrected[1] - corrected[0])
+    ok = d * (ii_end - corr_end) >= -tol
+    return _g(PASS if ok else WARN, "F6", None, f"end {corr_end:g} vs lesser wave-2 end {ii_end:g}", target=ii_end)
 
 
 def dz_vs_combination(pattern: str, p: Sequence[float], prior: tuple[float, float] | None, policy: Policy) -> dict:
@@ -559,6 +677,14 @@ def golden_division(p0: float, p3: float, p4: float, d: int, extended5: bool | N
     return out
 
 
+def wave4_extreme(count: dict, d: int) -> float | None:
+    """F10: wave 4's extreme dividing point - the farthest price against the trend d inside wave 4's own read
+    subdivision (e.g. a wave-4 triangle's A end, a running flat's A end, a combination's W end). None when wave 4's
+    subdivision was not read (never assumed); golden_division skips it when it equals wave 4's end."""
+    run = [float(a[1]) for a in (leg_forms(count).get(4) or {}).get("anchors") or []]
+    return min(run, key=lambda v: d * v) if len(run) >= 3 else None
+
+
 def wave1_extended_division(p0: float, p2: float, d: int) -> list[dict]:
     """F10: wave 1 extended -> wave 2 divides the impulse at the golden section (0->2 = .618 of the total)."""
     total = abs(p2 - p0) / .618
@@ -592,9 +718,11 @@ def thrust_a_leg(a_start: float, a_end: float, e_end: float) -> dict:
     return lv
 
 
-def prolonged_fifth(pattern: str, p: Sequence[float], legs: dict) -> dict:
+def prolonged_fifth(pattern: str, p: Sequence[float], legs: dict, policy: Policy | None = None) -> dict:
     """F11: after a wave-4 triangle, a fifth that passes the a-leg thrust target signals a prolonged fifth (an extended
-    5 more likely)."""
+    5 more likely): PASS when the label agrees with the price (passed = extended 5, short = not extended). F14: for
+    Policy.instrument_class "commodity" a wave-4 triangle points to an extended fifth INSTEAD of a short thrust, so a
+    short thrust is a WARN there (PASS only for an extended fifth that passed the thrust)."""
     tri = legs.get(4) or {}
     run = [float(a[1]) for a in tri.get("anchors") or []]
     if "triangle" not in str(tri.get("pattern") or "") or len(run) < 6 or len(p) < 6:
@@ -603,6 +731,9 @@ def prolonged_fifth(pattern: str, p: Sequence[float], legs: dict) -> dict:
     d = 1 if p[5] > p[4] else -1
     passed = d * (p[5] - target) > 0
     ext = pattern == "extended_5"
+    if policy is not None and policy.instrument_class == "commodity":
+        return _g(PASS if passed and ext else WARN, "F11", "EWP-T5", f"w5 end {p[5]:g} vs thrust {target:g}, "
+                  "commodity: extended fifth expected", prolonged=passed, commodity=True)
     return _g(PASS if passed == ext else WARN, "F11", "EWP-T5", f"w5 end {p[5]:g} vs thrust {target:g}",
               prolonged=passed)
 
@@ -644,7 +775,7 @@ def count_guides(count: dict, fam: str, p: Sequence[float], x: Sequence[int | No
         g.update(position_form(pattern, subtype, legs, extended))
         g[KEYS["F8"]] = time_equality(p, x, extended, policy)
         g[KEYS["F10"]] = w4_vs_w2(p, policy)
-        g[KEYS["F11"]] = prolonged_fifth(pattern, p, legs)
+        g[KEYS["F11"]] = prolonged_fifth(pattern, p, legs, policy)
         com = commodity_guide(pattern, extended, legs, policy)
         if com:
             g[KEYS["F14"]] = com
@@ -698,10 +829,11 @@ def extra_levels(count: dict | None, policy: Policy | None = None) -> list[dict]
             out += sharp_retracements(p[0], p[1], d, "wave 2")
         if n == 5:
             ext5 = True if pattern == "extended_5" else False if pattern in ("extended_1", "extended_3") else None
+            x4 = wave4_extreme(count, d)                 # F10: the dividing point also at wave 4's extreme
             if ext5 is None:
-                out += golden_division(p[0], p[3], p[4], d, False) + golden_division(p[0], p[3], p[4], d, True)
+                out += golden_division(p[0], p[3], p[4], d, False, x4) + golden_division(p[0], p[3], p[4], d, True, x4)
             else:
-                out += golden_division(p[0], p[3], p[4], d, ext5)
+                out += golden_division(p[0], p[3], p[4], d, ext5, x4)
             if pattern == "extended_1":
                 out += wave1_extended_division(p[0], p[2], d)
             if policy.instrument_class == "commodity":

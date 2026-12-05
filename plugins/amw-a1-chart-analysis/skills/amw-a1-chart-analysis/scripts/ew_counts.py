@@ -315,6 +315,23 @@ def breached(count: dict, price: float) -> bool:
     return side * count["direction"] * (price - inv["price"]) > 0
 
 
+def extension_degree_check(count: dict) -> dict | None:
+    """Order 1 M6 post-mortem basis (spec 5: "an 'extension' whose subwaves are not larger than the next-higher-degree
+    waves"): for an extended_k count read by its own subwaves (BOOK method), the largest motive subwave of wave k
+    against the longest other motive wave of the impulse (next-higher degree relative to the subwaves).
+    None when the extension was not read from subwaves (FALLBACK or no extension guide)."""
+    if not str(count.get("pattern", "")).startswith("extended_"):
+        return None
+    k = int(count["pattern"][-1])
+    ext = (count.get("guides") or {}).get("extension")
+    ext = ext if isinstance(ext, dict) else {}
+    row = (ext.get("degree_basis") or {}).get(k)
+    if (ext.get("method") or {}).get(k) != "BOOK" or not row:
+        return None
+    return {"wave": k, "subwave_max": row["subwave_max"], "next_higher_degree_max": row["next_higher_degree_max"],
+            "larger": row["subwave_max"] >= row["next_higher_degree_max"]}
+
+
 def post_mortem(count: dict, forms=None) -> list[str]:
     """Book post-mortem flags (section 5), as warnings only."""
     warnings = []
