@@ -24,9 +24,13 @@ When the user uploads a chart image, do not stop at a visual read.
 The plugin then works out the rest itself:
 - It finds every candle from its colours.
 - It runs the full engine: the owner's zone policy, broken-zone states (spring / flip / dead, swap levels), structure across the whole chart, Elliott counts with the book projections, and A1 discovery.
-- It draws each layer on the original image.
+- It draws ONE chart on the original image (`*_Chart.png`): wave labels by degree (yellow larger, violet forming), book
+  channel lines, retracement / target levels right of the last bar, invalidation and confirmation lines, at most two zones,
+  and a short panel below the chart.
 
-Show the layer PNGs first (Structure, Zones, Waves, Setup), then the Marathi summary `*_MR.md`. The Combined view can be crowded.
+Show the one chart, then the Marathi report `*_MR.md` (tables only). The old layer PNGs (Structure, Zones, Waves, Setup,
+Fibonacci, Combined, Annotated) are produced only with `"debug_layers": true` in the config (tests / debugging); never
+show them to the user.
 
 Always say these limits:
 - prices are screenshot estimates (± about one pixel);
@@ -72,7 +76,7 @@ Lead with a short Marathi decision and the exact next observable confirmation. B
 
 Read [V2 evidence and execution](references/v2.md). Use the executable evidence before describing a count. For each material provisional label, give its proposed role, visible internal pivots, candidate subdivision pattern, passed and unverified rules, alternative, and the next observed confirmation or invalidation. Use explicit states and omit bare question marks. Explain independently why B could be a correction. A three-leg silhouette does not establish a Zigzag or a Flat.
 
-Present Swing and Intraday separately, with their own context, refined area, trigger, retest, structural stop, opposing clearance, T1–T3 and reward/risk where measurable. Mark missing execution timeframes and keep each plan at WAIT until its own evidence is sufficient. Select or omit targets based on actual structure. Provide up to three original PNG views for wave structure, reversals and execution as warranted. Use conditional styling for projections. Read the chart across its full visible history before selecting setups.
+Present Swing and Intraday separately, with their own context, refined area, trigger, retest, structural stop, opposing clearance, T1–T3 and reward/risk where measurable. Mark missing execution timeframes and keep each plan at WAIT until its own evidence is sufficient. Select or omit targets based on actual structure. Show the one chart (`*_Chart.png`) for a screenshot, then the Marathi report. Use conditional styling for projections. Read the chart across its full visible history before selecting setups.
 
 ## Trade opportunity contract
 
@@ -84,7 +88,7 @@ For actual candle data, prefer `python scripts/analyze.py input.json --ohlc-outp
 
 ## Evidence views are part of the analysis output
 
-For screenshots, prepare the wick-checked evidence config and call `python scripts/analyze.py config.json --screenshot-output output`. This generates separate Wave, Fibonacci, Structure, Demand–Supply, Intraday and Swing PNGs, plus validated analytical records. Calibrate linear or logarithmic scale from readable ticks before computing approximate levels. List any output layer blocked by input quality. Attach the verified outputs, and explain what is conditional. For OHLC use `--ohlc-output` to emit derived views with the report.
+For screenshots, prepare the wick-checked evidence config and call `python scripts/analyze.py config.json --screenshot-output output`. This generates the one chart (`*_Chart.png`) plus validated analytical records; show the one chart, then the Marathi report (the separate Wave, Fibonacci, Structure, Demand–Supply, Intraday and Swing PNGs only with `"debug_layers": true`). Calibrate linear or logarithmic scale from readable ticks before computing approximate levels. List any output layer blocked by input quality. Attach the verified outputs, and explain what is conditional. For OHLC use `--ohlc-output` to emit derived views with the report.
 
 When a readable clean screenshot shows a recognizable base and departure, pass verified `visual_zones` to the screenshot runner so the user can see potential Demand and Supply rectangles. Follow [chart review](references/chart-review.md). Read the [original Elliott Wave source study](references/market-structure-study.md) for mandatory rules, pattern conventions and subdivisions before interpreting wave labels.
 

@@ -1,5 +1,23 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.22.0: prompt 12, screenshot extraction, top-down degrees, one chart
+
+- X1 `digitize.extract_candles`: bar pitch from the image (periodogram with harmonics up to 6x), split of touching
+  candles (never a merge), rejection of non-candle objects (header / legend text, price / High / Low / last-price tags,
+  buttons, icons, drawn lines incl. dashed lines in a candle colour), sanity checks X1-PITCH / X1-MIN-CANDLES /
+  X1-BARS (bars hidden behind chart text are not counted missing) / X1-HIGH-TAG / X1-LOW-TAG / X1-LAST-IN-RANGE /
+  X1-LAST-CANDLE; FAILED = no wave count, the report says why; `extraction_proof` image (config `extraction_proof`).
+  `auto_chart.run` uses it; a refined price axis that breaks the scale keeps the read anchors.
+- X2 / X3 `ew_topdown`: readings by swing size (fractions of range, ATR multiples) x bar width, candidates over the
+  whole visible series, largest -> following -> forming structure, NEST-1 degree boundary, position of a five,
+  higher-timeframe context (`ew_engine.run_timeframes`), AMBIGUOUS with the deciding level, guide "why" table.
+  The largest five on mixed-size waves stays open (OPEN_QUESTIONS Q93).
+- X4 `one_chart`: ONE chart per analysis with the panel below (at most 7 lines), labels coloured by degree, levels right
+  of the last bar, no HH / HL, at most 20 labels / 6 levels, no white or bordered label boxes (pixel check); one label
+  per pivot (the forming leg's start under the larger degree's label); Marathi report in the order's sequence (count
+  direction in words, readings with their anchors, the guide table as columns). Old layer PNGs only with `debug_layers`.
+- Fixes: a count rule / status EQUAL_AT_LIMIT or SPLIT no longer breaks the legacy report path (`analyze`, `waves`).
+
 ## 0.21.1: CP1 book prior counts grouped library entries
 
 - `ew_decide.book_prior`: an entry with `count` (CP1 part B groups engine non-matches per form pair) counts as that many

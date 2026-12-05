@@ -174,7 +174,8 @@ def _ka_screenshot(tmp: Path, *, label_price=None):
             ImageDraw.Draw(im).rectangle((axis_box[0], y - 8, axis_box[2], y + 8), fill=BULL)
             im.save(src)
     cfg = {"source": str(src), "instrument": "K-A", "timeframe": "30m", "plot": spec["plot"],
-           "price_axis": sorted(spec["price_axis"]), "axis_box": axis_box, "last_candle_closed": True}
+           "price_axis": sorted(spec["price_axis"]), "axis_box": axis_box, "last_candle_closed": True,
+           "debug_layers": True}                                        # prompt 12 X4.0: the old layer PNGs
     return cfg, rows, spec
 
 
@@ -426,7 +427,7 @@ class KEPrivate(unittest.TestCase):
         import json
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as tmp:
-            report = run({**cfg, "source": str(src)}, Path(tmp))
+            report = run({**cfg, "source": str(src), "debug_layers": True}, Path(tmp))
         self.assertEqual(report["engine_primary"]["pattern"], "flat")
 
     def test_ke_bars_from_trade_data(self):
