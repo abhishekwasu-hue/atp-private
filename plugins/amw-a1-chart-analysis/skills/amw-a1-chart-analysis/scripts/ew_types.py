@@ -251,6 +251,18 @@ class Policy:
     golden_speck_px: int = 4          # 8-connected ink specks this small are grid dots, not bars / curve
     golden_tick_max_px: int = 7       # a thin stroke longer than this across is a printed line, not an open / close tick
     golden_ocr_conf: float = 70.0     # an OCR word masks the plot only at this confidence (junk reads of bars are low)
+    # Prompt 12 X2 / X3 (ew_topdown, OPEN_QUESTIONS Q89-Q92): readings by price-swing size - `swing_fractions` of the
+    # visible price range and `swing_atr_multiples` x the mean true range, each with every reading_thresholds bar width;
+    # at most `max_candidates` counts are judged per top-down reading (largest reading / span first, never by recency);
+    # `whole_series`: screenshot mode - the main M2 windows (ew_patterns; composed windows unchanged) cover the whole series
+    # (set by data["source"] == "screenshot"); `topdown`: run the top-down reading in ew_engine.run;
+    # `nest_rejected_max`: NEST-1 rejects listed in the report.
+    swing_fractions: tuple = (.015, .03, .06, .12)
+    swing_atr_multiples: tuple = (2.0, 4.0, 8.0, 16.0)
+    max_candidates: int = 1500
+    whole_series: bool = False
+    topdown: bool = True
+    nest_rejected_max: int = 20
 
     def __post_init__(self):
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
@@ -285,6 +297,10 @@ class Policy:
                 or self.golden_ocr_max_px < 100 \
                 or not 0 <= self.golden_ocr_conf <= 100 or self.golden_speck_px < 0 or self.golden_tick_max_px < 1:
             raise ValueError("Invalid golden-harness policy")
+        if len({float(f) for f in self.swing_fractions}) < 4 or any(not 0 < float(f) < 1 for f in self.swing_fractions) \
+                or any(float(m) <= 0 for m in self.swing_atr_multiples) or self.max_candidates < 1 \
+                or self.nest_rejected_max < 0:
+            raise ValueError("Invalid prompt 12 top-down policy")
         lo, hi = self.price_label_height_px
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
                 or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
@@ -309,6 +325,8 @@ class Policy:
         shot = data.get("ew_screenshot") or {}
         if shot.get("price_tolerance") is not None:
             values.setdefault("rule_tolerance", float(shot["price_tolerance"]))
+        if data.get("source") == "screenshot":
+            values.setdefault("whole_series", True)
         if shot.get("approximate_bars"):
             values.setdefault("approximate_bars", tuple(shot["approximate_bars"]))
         return cls(**values)

@@ -4,7 +4,8 @@ Windows of consecutive alternating middle-degree pivots are turned into counts (
   4 anchors: zigzag, flat, double_zigzag (W-X-Y), double_three (W-X-Y)
   6 anchors: impulse, extended_1, extended_3, extended_5, truncated, leading, ending, triangle,
              triple_zigzag (W-X-Y-X-Z), triple_three (W-X-Y-X-Z)
-For each size, the last `policy.candidate_windows` windows ending at the newest pivots are used. The direction
+For each size, the last `policy.candidate_windows` windows ending at the newest pivots are used (screenshot mode,
+Policy.whole_series: every window end, bounded by Policy.max_candidates by price extent - prompt 12 X2.1). The direction
 comes from the window itself (d = direction of its first leg), so up and down structures are both produced.
 Every anchor is a confirmed pivot with known <= cutoff (C1).
 
@@ -63,8 +64,20 @@ def candidates(pivots_middle: Sequence[Pivot], policy: Policy, *, validate: Vali
     """
     swings = _usable(pivots_middle, cutoff)
     n_windows = max(0, int(policy.candidate_windows))
+    backs = list(range(n_windows))
+    if getattr(policy, "whole_series", False):
+        # Prompt 12 X2.1 (screenshot mode): every window end of the whole series. The work is bounded by
+        # Policy.max_candidates counts: the windows are then taken by price extent (largest first), never by recency.
+        backs = list(range(len(swings)))
+        per_end = sum(len(v) for v in PATTERNS_BY_SIZE.values())
+        if len(backs) * per_end > int(policy.max_candidates):
+            def extent(back):
+                seg = [p.price for p in swings[max(0, len(swings) - back - 6):len(swings) - back]]
+                return -(max(seg) - min(seg)) if seg else 0.0
+            keep = max(1, int(policy.max_candidates) // per_end)
+            backs = sorted([0] + sorted(backs[1:], key=lambda b: (extent(b), b))[:keep - 1])
     out: list[dict] = []
-    for back in range(n_windows):
+    for back in backs:
         end = len(swings) - back
         sizes = sorted(set(PATTERNS_BY_SIZE) | (set(IN_PROGRESS) if back == 0 else set()))
         for size in sizes:
