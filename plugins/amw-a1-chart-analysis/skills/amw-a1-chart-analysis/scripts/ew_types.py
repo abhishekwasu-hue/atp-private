@@ -18,6 +18,8 @@ PASS, FAIL, PENDING, INSUFFICIENT = "PASS", "FAIL", "PENDING", "INSUFFICIENT_DAT
 WARN = "WARN"
 # Prompt 6 N2: a rule level met within Policy.rule_tolerance - kept, flagged, weight reduced (never a FAIL).
 EQUAL_AT_LIMIT = "EQUAL_AT_LIMIT"
+# Prompt 9 E3 (EWP-M4): wave 3 shortest in points but not in percent (or the reverse) - kept, flagged, weight reduced.
+SPLIT = "SPLIT"
 HIGH, LOW = "HIGH", "LOW"
 
 # Book ratio sets per use (App. A); no global list (review L2).
@@ -58,10 +60,22 @@ class Pivot:
         return 1 if self.kind == HIGH else -1
 
 
-# Prompt 6 N4: guide weights (a guide not named weighs 1.0). The book does not quantify its emphasis, so every guide
-# starts equal (OPEN_QUESTIONS Q23); the calibration store (ew_likelihood) re-weights them from measured hit-rates, and
-# the owner may set them here. Calibration never touches a rule.
+# Prompt 6 N4: guide weights (a guide not named weighs 1.0). The calibration store (ew_likelihood) re-weights them from
+# measured hit-rates, and the owner may set them (Policy.guide_weights). Calibration never touches a rule.
 GUIDE_WEIGHTS: dict = {}
+# Prompt 6 N4 "book emphasis": the emphasis word the book notes attach to each guide (notes_VisualGuideEW_IMPLEMENTATION
+# guide tables: I-G4, Z-G1, Z-G4, ZZ-G1 / C-R3, F-G1, F-G2, D-R2). The book gives words, not numbers: the weight of each
+# word is Policy.emphasis_weights (OPEN_QUESTIONS Q42). A guide without an emphasis word weighs 1.0.
+GUIDE_EMPHASIS: dict = {
+    "c_beyond_a": "almost always",            # Z-G1
+    "wave_4_overlaps_wave_1": "almost always",  # D-R2 (a guide in the book's own words)
+    "slope_w2_vs_w1": "usually",              # I-G4
+    "X_usually_zigzag": "usually",            # ZZ-G1 / C-R3
+    "flat_b_min": "usually",                  # F-G1
+    "flat_B_at_least_flat_min": "usually",    # F-G1 (the M3 copy)
+    "slope_c_vs_a": "usually",                # F-G2
+    "channel_break": "often",                 # Z-G4
+}
 
 @dataclass
 class Policy:
@@ -115,6 +129,9 @@ class Policy:
     degree_ratio: float = 1 / 3
     overbalance_factor: float = 0.75
     time_scenario_factor: float = 1.25
+    # Prompt 7 T0 (screenshot mode, data not a threshold): bar times whose candle column the screenshot could not read
+    # cleanly (touching candles split at the thinnest column, digitize "split"); a duration over one is APPROXIMATE.
+    approximate_bars: tuple = ()
     # Owner Q27: the most finer-degree legs one count may span when every leg is read at one finer pivot set.
     finer_max_legs: int = 25          # T10: the scenario a forming correction's time evidence favours
     rule_tolerance: float = 0.0
@@ -130,6 +147,31 @@ class Policy:
     # cases per pattern / position before a measured hit-rate is reported or used to re-weight guides.
     guide_weights: dict = field(default_factory=lambda: dict(GUIDE_WEIGHTS))
     min_calibration_cases: int = 20
+    # N4: the weight of each book emphasis word (GUIDE_EMPHASIS); used while `guide_weights` is empty (an owner-supplied
+    # `guide_weights` replaces them). `calibration_store`: the JSON-lines file of resolved counts (None = no store); the
+    # engine reads its re-weighted guides and its hit-rate report, and records each count it sees resolved.
+    emphasis_weights: dict = field(default_factory=lambda: {"almost always": 1.0, "usually": 1.0, "often": 1.0})
+    calibration_store: str | None = None
+    # C-4 (prompt 6 gaps, OPEN_QUESTIONS Q42): the cross-check's named numbers. `ranking_top`: how many leaders must keep
+    # their order for "ranking unchanged" (Q2); pooled weight = mean share x (support_floor + (1 - support_floor) x
+    # support); `nesting_factor`: weight cut of a count not nested in the larger reading when `nesting_reject` is off;
+    # `falsified_factor`: weight cut per reading / alternate that falsifies the leader (Q1).
+    ranking_top: int = 3
+    support_floor: float = .5
+    nesting_factor: float = .5
+    falsified_factor: float = .5
+    # G2: a reading's count that does not fit as one leg of a rule-passing count of the next larger reading is not
+    # accepted (it leaves the pooled ranking); off = it stays with its weight x nesting_factor.
+    nesting_reject: bool = True
+    # H1 / H2: how many pooled counts (higher-degree contexts) and how many spans in all get a reading matrix.
+    matrix_contexts: int = 4
+    matrix_max_spans: int = 12
+    # S1 / S2: related instruments analysed in one run ({group: [instrument, ...]}); direction agreement is context
+    # only unless `compare_direction_scored` is on - then a count whose direction disagrees with the group's majority
+    # has its weight multiplied by `direction_disagree_factor`.
+    instrument_groups: dict = field(default_factory=dict)
+    compare_direction_scored: bool = False
+    direction_disagree_factor: float = .5
     # M3 / M4 tolerances (existing plugin values: equal_tolerance .02, flat_min .90)
     equal_tolerance: float = .02          # "about equal / about the same level", as a fraction of the reference leg
     flat_min: float = .90                 # flat B retracement guideline
@@ -163,6 +205,52 @@ class Policy:
     control_mid: float = .50              # book: a close above 50% means bears were not in control
     # M10
     expiry_buffer_bars: int | None = None
+    # Prompt 9 (Frost & Prechter, OPEN_QUESTIONS Q51-Q57): E3 a SPLIT "wave 3 shortest" (points vs percent) multiplies the
+    # weight by `split_penalty`; F2 / F8 "about equal" = within `equal_band` of the larger; F4 the fifth subwave is "slower"
+    # than the third at a speed ratio <= `slowdown_ratio`; F12 a target exceeded by more than `target_overshoot` x its
+    # base reruns the cross-check; F14 `instrument_class` index | commodity; F9 "few overlaps" = at most `few_overlaps`;
+    # F7 Y "continues sideways" when its end is not beyond W's end by more than `combination_sideways` x W.
+    split_penalty: float = .5
+    equal_band: float = .10
+    slowdown_ratio: float = 1.0
+    target_overshoot: float = .25
+    instrument_class: str = "index"
+    few_overlaps: int = 1
+    combination_sideways: float = .382
+    # Prompt 9 K-E4 in the engine (ew_ewp.after_motive, OPEN_QUESTIONS Q67): the three that follows the five must end
+    # at one of the `after_motive_newest` newest swings of the reading (the moves after a motive are read at the end of
+    # the chart, where the labels are used).
+    after_motive_newest: int = 2
+    # Prompt 10/11 S1 (golden harness, OPEN_QUESTIONS Q73-Q88). CP2: the top two counts are shown as a pair with the
+    # deciding level when their weights differ by at most `alternate_margin` (weight points, 0-100 scale).
+    alternate_margin: float = 15.0
+    # GT4: a label matches when its x is within `golden_x_tol` of the image width and its price within the case's read
+    # tolerance (`golden_price_tol` x the chart's price span when the expected file gives none). `golden_alt_rank` =
+    # how many ranked counts below the primary count as "alternate" for ALT_MATCH.
+    golden_x_tol: float = .05
+    golden_price_tol: float = .03
+    golden_alt_rank: int = 3
+    # RG: a drop of more than `regression_tol` (fraction of cases) overall or per pattern type blocks the merge.
+    regression_tol: float = .05
+    # GT3 book-chart extraction: dark ink = grey level <= `golden_ink_level`; an annotation colour = channel spread >=
+    # `golden_colour_spread`; a grid row / column = ink over >= `golden_grid_share` of the plot; the axis fit must leave
+    # every tick within `golden_axis_residual` px; log scale is taken when its residual is below `golden_semilog_ratio` x
+    # the linear one; the chart is OHLC bars when blank columns split the ink into >= `golden_min_bars` groups; a line
+    # chart is sampled every `golden_line_step_px` px; extraction fails below `golden_min_bars` bars or when more than
+    # `golden_max_gap_share` of the plot width has no price (masked or blank); OCR runs at `golden_ocr_scale` x.
+    golden_ink_level: int = 200
+    golden_colour_spread: int = 60
+    golden_grid_share: float = .35
+    golden_axis_residual: float = 2.5
+    golden_semilog_ratio: float = .5
+    golden_min_bars: int = 12
+    golden_line_step_px: int = 4
+    golden_max_gap_share: float = .35
+    golden_ocr_scale: int = 3
+    golden_ocr_max_px: int = 1800     # the OCR copy is at most this wide (large prints are not upscaled further)
+    golden_speck_px: int = 4          # 8-connected ink specks this small are grid dots, not bars / curve
+    golden_tick_max_px: int = 7       # a thin stroke longer than this across is a printed line, not an open / close tick
+    golden_ocr_conf: float = 70.0     # an OCR word masks the plot only at this confidence (junk reads of bars are low)
 
     def __post_init__(self):
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
@@ -174,12 +262,29 @@ class Policy:
             raise ValueError("Invalid composition / relabel policy")
         if not 0 < self.flat_min <= 1 or not 0 <= self.equal_tolerance < 1:
             raise ValueError("Invalid wave policy")
-        if len(self.reading_thresholds) < 1 or any(int(w) < 1 for w in self.reading_thresholds) \
-                or self.stable_passes < 2 or self.max_passes < self.stable_passes:
+        # G1: at least three pivot readings (small to large).
+        if len({int(w) for w in self.reading_thresholds}) < 3 or any(int(w) < 1 for w in self.reading_thresholds) \
+                or self.stable_passes < 2 or self.max_passes < self.stable_passes or self.ranking_top < 1:
             raise ValueError("Invalid readings policy")
         if self.rule_tolerance < 0 or not 0 < self.at_limit_factor <= 1 or self.min_calibration_cases < 1 \
-                or any(float(w) < 0 for w in self.guide_weights.values()):
+                or any(float(w) < 0 for w in self.guide_weights.values()) \
+                or any(float(w) < 0 for w in self.emphasis_weights.values()) or not 0 <= self.support_floor <= 1 \
+                or not 0 < self.nesting_factor <= 1 or not 0 < self.falsified_factor <= 1:
             raise ValueError("Invalid likelihood policy")
+        if self.matrix_contexts < 1 or self.matrix_max_spans < 1 or not 0 < self.direction_disagree_factor <= 1:
+            raise ValueError("Invalid matrix / comparison policy")
+        if self.instrument_class not in ("index", "commodity") or not 0 < self.split_penalty <= 1 \
+                or not 0 <= self.equal_band < 1 or self.slowdown_ratio <= 0 or self.target_overshoot < 0 \
+                or self.few_overlaps < 0 or self.combination_sideways < 0 or self.after_motive_newest < 1:
+            raise ValueError("Invalid prompt 9 (EWP) policy")
+        if self.alternate_margin < 0 or not 0 < self.golden_x_tol < 1 or not 0 < self.golden_price_tol < 1 \
+                or self.golden_alt_rank < 1 or not 0 <= self.regression_tol < 1 or not 0 < self.golden_ink_level < 255 \
+                or not 0 < self.golden_colour_spread < 255 or not 0 < self.golden_grid_share <= 1 \
+                or self.golden_axis_residual <= 0 or not 0 < self.golden_semilog_ratio <= 1 or self.golden_min_bars < 3 \
+                or self.golden_line_step_px < 1 or not 0 <= self.golden_max_gap_share < 1 or self.golden_ocr_scale < 1 \
+                or self.golden_ocr_max_px < 100 \
+                or not 0 <= self.golden_ocr_conf <= 100 or self.golden_speck_px < 0 or self.golden_tick_max_px < 1:
+            raise ValueError("Invalid golden-harness policy")
         lo, hi = self.price_label_height_px
         if not 0 < self.price_label_min_fill <= 1 or not 0 < lo <= hi or self.flat_c_regular_tolerance < 0 \
                 or self.annotation_min_width < 1 or any(not 0 < float(r) < 1 for r in self.prior_retracements):
@@ -199,10 +304,30 @@ class Policy:
                 values.setdefault(key, policy[key])
         if "rsi_period" in data:
             values.setdefault("rsi_period", data["rsi_period"])
+        # Prompt 6 N2: in screenshot mode the rule tolerance band is the pixel tolerance converted to price
+        # (`ew_screenshot.price_tolerance`, set by auto_chart), unless the input sets its own `rule_tolerance`.
+        shot = data.get("ew_screenshot") or {}
+        if shot.get("price_tolerance") is not None:
+            values.setdefault("rule_tolerance", float(shot["price_tolerance"]))
+        if shot.get("approximate_bars"):
+            values.setdefault("approximate_bars", tuple(shot["approximate_bars"]))
         return cls(**values)
+
+    @staticmethod
+    def rsi_period_source(data: dict | None) -> str:
+        """Order 1 Q3: INPUT when the analysis input carries the user's `rsi_period` (top level or `ew_policy`), else
+        DEFAULT (the plugin's code default, which is not the dashboard value; owner rule A.2)."""
+        data = data or {}
+        return "INPUT" if "rsi_period" in data or "rsi_period" in (data.get("ew_policy") or {}) else "DEFAULT"
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+    def effective_guide_weights(self) -> dict:
+        """N4: the owner's `guide_weights` when set, else the book-emphasis weights (GUIDE_EMPHASIS x emphasis_weights)."""
+        if self.guide_weights:
+            return dict(self.guide_weights)
+        return {name: float(self.emphasis_weights.get(word, 1.0)) for name, word in GUIDE_EMPHASIS.items()}
 
 
 # ---- geometry (prices directionalized by d = +1 up / -1 down) -------------------------------------------
@@ -238,7 +363,7 @@ def project(anchor: float, d: int, ratio: float, base: float) -> float:
 
 
 def worst(statuses) -> str:
-    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS (EQUAL_AT_LIMIT counts as PASS;
+    """Count status from rule statuses: FAIL > PENDING > INSUFFICIENT_DATA > PASS (EQUAL_AT_LIMIT and SPLIT count as PASS;
     the count carries it in `at_limit` and its weight is reduced, prompt 6 N2)."""
     values = list(statuses)
     for s in (FAIL, PENDING, INSUFFICIENT):

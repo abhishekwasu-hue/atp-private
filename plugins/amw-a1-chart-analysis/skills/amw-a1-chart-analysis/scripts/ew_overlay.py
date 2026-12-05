@@ -153,11 +153,29 @@ def status_lines(engine: dict, status: dict | None = None) -> list[str]:
                      f"{rep.get('bars_wave')} bars) | {rep.get('character') or '-'}")
     if (p or {}).get("time", {}).get("overbalanced"):
         lines.append("  OVERBALANCED in time and price: the larger trend may be changing")
-    for br in ((p or {}).get("time") or {}).get("degree_breaks", [])[:1]:
-        lines.append(f"  degree break: legs {br['legs'][0]}-{br['legs'][1]} ({br['bars'][0]} / {br['bars'][1]} bars)")
+    tm = (p or {}).get("time") or {}
+    for br, rl in list(zip(tm.get("degree_breaks", []), tm.get("degree_relabel") or [{}] * 9))[:1]:
+        lines.append(f"  degree break: legs {br['legs'][0]}-{br['legs'][1]} ({br['bars'][0]} / {br['bars'][1]} bars)"
+                     + (f" -> {rl['note']}" if rl.get("note") else ""))
+    tl = full.get("time_live") or {}
+    if tl.get("bars_elapsed") is not None:                                               # prompt 7 T10
+        nw = tl.get("next_window") or {}
+        lines.append(f"TIME live wave {tl.get('position')}: {tl['bars_elapsed']} bars | PR {tl.get('pr')} | TR "
+                     f"{tl.get('tr')} | {tl.get('character') or '-'}"
+                     + (f" | next {nw['ratio']:g} in {nw['bar'] - tl['last_bar']:+g} bars" if nw and
+                        tl.get("last_bar") is not None else ""))
+    if tm.get("wave5_projection"):                                                       # prompt 7 T8
+        lines.append("  wave-5 bars (book): " + ", ".join(f"{w['ratio']:g} = {w['bars']:g}" for w in tm["wave5_projection"]))
     zone = (engine.get("live") or {}).get("zone") or {}
     if zone.get("low") is not None:                                                      # prompt 6 L2: target zone
         lines.append(f"TARGET ZONE: {_px(zone['low'])}-{_px(zone['high'])} ({', '.join(zone.get('members', []))})")
+    live = engine.get("live") or {}
+    stale = [x["name"] for x in live.get("projections") or [] if x["state"] == "STALE"]
+    if stale:                                                                            # prompt 6 L2 / I2
+        nxt = live.get("next_projection")
+        lines.append(f"STALE targets: {', '.join(stale[:3])}" + (f" · next {nxt['name']} {_px(nxt['price'])}" if nxt else ""))
+    for pl in live.get("plans") or []:                                                   # prompt 6 J1 / J2
+        lines.append(f"PLAN {pl['degree']}: {pl['state']} ({pl['structure']})")
     status = status or {}
     pending = status.get("pending") or []
     lines.append(f"STATUS: {status.get('status', 'WAIT')}" + (f" - pending: {', '.join(pending[:4])}" if pending else ""))
@@ -282,11 +300,15 @@ def wave_items(engine: dict, *, seen_times, price_lo: float, price_hi: float, ri
             add(layer, anchors[-2:], shape="line", style=style, projected=True)
         names = _labels(count["pattern"])
         tag = "alt " if alt else ""
+        # Prompt 9 OUT-2 / E6: a price extreme that is not an orthodox end (e.g. wave 3 above a truncated 5, an expanded
+        # flat's B) is drawn with a hollow marker and tagged; orthodox ends keep the filled marker.
+        extreme = {pv["t"] for pv in count.get("pivots") or [] if pv.get("non_orthodox_extreme")}
         for k, (label, anchor) in enumerate(zip(names, anchors[1:]), start=1):
             mark = "?" if forming and k == len(anchors) - 1 else ""
             check = " (unverified)" if anchor[0] in unverified else ""
-            add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}{check}",
-                provisional=bool(mark or check), style=style, boxed=not alt)
+            ext = " (extreme, not orthodox)" if anchor[0] in extreme else ""
+            add(layer, [anchor], label=f"{tag}{label}{mark} {_px(anchor[1])}{ext}{check}",
+                provisional=bool(mark or check), hollow=anchor[0] in extreme, style=style, boxed=not alt)
         add(layer, [anchors[0]], label=f"{tag}(0) {_px(anchors[0][1])} {count_name(count)}", style=style, boxed=not alt)
         if not alt:
             for leg in count.get("composition") or []:
@@ -344,12 +366,35 @@ def extra_items(engine: dict, add, right) -> None:
         if w:
             add("Elliott Wave", [(w["from_t"], w["low"]), (right, w["high"])], shape="zone", style="Watch",
                 label=f'WATCH (not an entry) {_px(w["low"])}-{_px(w["high"])}', small=True)
+    live_items(engine, add, right)
     p = engine.get("primary") or {}
     if p.get("anchors"):
         t0 = p["anchors"][0][0]
         for r in engine.get("retracements") or []:
             add("Elliott Wave", [(t0, r["price"]), (right, r["price"])], shape="line", projected=True, thin=True,
                 style="Retracement", label=f'{r["ratio"]:g} {_px(r["price"])}', label_at="start", small=True)
+
+
+def live_items(engine: dict, add, right) -> None:
+    """Prompt 6 L2 (engine["live"], ew_full.live_state): the target zone box labelled with its contributing
+    measurements, the projections already crossed drawn grey ("stale"), and - when the chart's own primary has no
+    sub-count - the forming leg's sub-count in the lower-degree style."""
+    live = engine.get("live") or {}
+    z = live.get("zone") or {}
+    if z.get("low") is not None and live.get("zone_from_t") is not None:
+        add("Fibonacci", [(live["zone_from_t"], z["low"]), (right, z["high"])], shape="zone", projected=True,
+            style="Fib cluster", label=f'TARGET ZONE {_px(z["low"])}-{_px(z["high"])}: ' + " | ".join(z.get("members", [])))
+    t0 = live.get("from_t")
+    for pr in [x for x in live.get("projections") or [] if x["state"] == "STALE"][:4]:
+        if t0 is not None:
+            add("Fibonacci", [(t0, pr["price"]), (right, pr["price"])], shape="line", projected=True, thin=True,
+                style="Stale", label=f'stale {pr["name"]} {_px(pr["price"])}', label_at="start", small=True)
+    sub = live.get("sub_count")
+    if sub and not engine.get("sub_count") and sub.get("rules") != "FAIL":
+        pts = [tuple(sub["start"])] + [(t, p) for t, p, _ in sub["labels"]]
+        add("Elliott Wave", pts, shape="line", style="Subwave", thin=True)
+        for t, p, lab in sub["labels"]:
+            add("Elliott Wave", [(t, p)], label=f"{lab} {_px(p)}", style="Subwave", small=True, boxed=True)
 
 
 def last_correction(count: dict | None) -> tuple[int, dict] | None:
@@ -380,23 +425,33 @@ def time_items(count: dict | None, seen) -> list[dict]:
     times = sorted(seen)
     if wave[1][0] in times:
         i_end = times.index(wave[1][0])
-        lo, hi = min(wave[0][1], corr[1][1]), max(wave[0][1], wave[1][1])
         for w in rep.get("windows") or []:
             centre = i_end + int(round(w["ratio"] * (rep.get("bars_wave") or 0)))
             half = int(round(w["half"]))
             j0, j1 = centre - half, centre + half
-            if 0 <= j0 and j1 < len(times):
-                items.append({"layer": "Elliott Wave", "shape": "zone", "style": "Time window", "thin": True,
-                              "points": [(times[j0], lo), (times[j1], hi)], "label": f'{w["ratio"]:g}'})
+            if j1 < 0:
+                continue
+            # L2: a light vertical band over the full plot height, labelled with the ratio only (no dates). Bands right
+            # of the last drawn bar are placed by the chart's own bar spacing (overlay "vband"); a band that would
+            # fall outside the plot is not drawn (the live next window is in the status panel's TIME line).
+            items.append({"layer": "Elliott Wave", "shape": "vband", "style": "Time window", "thin": True,
+                          "points": [], "bars": (max(0, j0), j1), "label": f'{w["ratio"]:g}',
+                          "ahead": j1 >= len(times)})
     return items
 
 
 def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None = None) -> list[dict]:
     """Overlay items for one chart. Only candles and prices this chart shows are used (the caller fits them)."""
     times = sorted(t for t, _ in spec["time_axis"])
-    if not times or not engine or not engine.get("primary"):
+    if not times or not engine:
         return []
     lo, hi = spec["price_axis"][0][0], spec["price_axis"][-1][0]
+    if not engine.get("primary"):
+        # Prompt 6 L2: the full engine's live state (target zone, stale targets, forming sub-count) belongs to the
+        # verified readings primary; it is drawn with the status panel even when the chart's own primary is missing.
+        if not engine.get("live"):
+            return []
+        return wave_items(engine, seen_times=times, price_lo=lo, price_hi=hi, right=times[-1], status=status)
     right = times[-1]
     seen = set(times)
     out: list[dict] = wave_items(engine, seen_times=times, price_lo=lo, price_hi=hi, right=right, status=status)
@@ -428,8 +483,13 @@ def items(engine: dict, spec: dict, *, max_levels: int = 6, status: dict | None 
     for ch in engine.get("channels", []):
         # Prompt 8 CH-OUT: base lines solid, parallels dashed; the line's value at the last bar printed at its end.
         value = f' {ch["value_last"]:,.2f}' if ch.get("value_last") is not None else ""
-        add("Channels", ch["points"], shape="line", projected=bool(ch.get("projected")), label=ch["name"] + value,
-            light_from=ch.get("light_from"),
+        pts, light = list(ch["points"]), ch.get("light_from")
+        if ch.get("next_value") is not None and pts and right > pts[-1][0]:
+            # CH-OUT: the part right of the last closed bar (the chart's next-bar slot) is projected: drawn lighter.
+            pts.append((right, ch["next_value"]))
+            light = len(pts) - 2 if light is None else light
+        add("Channels", pts, shape="line", projected=bool(ch.get("projected")), label=ch["name"] + value,
+            light_from=light,
             style="Alternate Wave Count" if ch.get("alternate") else "Channel")
     th = engine.get("thrust")
     if th:
