@@ -425,7 +425,7 @@ def bar_pitch(ink, plot, policy=None):
     best_power,best = refine(max(coarse)[1])
     pitch,share = best,1.0
     bases = [best]+([best/(best-1)] if best < 3 else [])
-    for k in (2,3,4):
+    for k in (2,3,4,5,6):
         for b in bases:
             if k*b > hi*1.02 or k*b < lo:
                 continue
@@ -784,6 +784,21 @@ def read_chart_tags(image, plot, *, axis_box=None, policy=None, words=None):
     return out
 
 
+def _dash_components(boxes, policy):
+    """X1.2: indices of the components of drawn horizontal dashed lines - at least Policy.extract_dash_min components
+    with the same top and bottom pixel rows (+-1 px) and the same width (+-1 px), each wider than tall; real candles do
+    not repeat one box."""
+    drop = set()
+    for i,(x0,y0,x1,y1) in enumerate(boxes):
+        if x1-x0 < 1 or y1-y0 > x1-x0:
+            continue                                         # a dash is wider than tall (a wick piece is not)
+        near = [j for j,(a0,b0,a1,b1) in enumerate(boxes)
+                if abs(b0-y0) <= 1 and abs(b1-y1) <= 1 and abs((a1-a0)-(x1-x0)) <= 1]
+        if len(near) >= int(policy.extract_dash_min):
+            drop |= set(near)
+    return drop
+
+
 def extract_candles(image_path, plot, price_axis, *, scale="linear", colours=None, bull=None, tolerance=70,
                     policy=None, axis_box=None, last_price=None, latest_shown=None, tags=None, ocr=True, words=None):
     """Prompt 12, PART X1: candles read from a screenshot with the bar pitch, object rejection and sanity checks.
@@ -801,7 +816,7 @@ def extract_candles(image_path, plot, price_axis, *, scale="linear", colours=Non
       candles       [{x, x_range, pixels{high,low,open,close}, open, high, low, close, rising, approximate, split}]
       colours, bull_colour, median_width, price_resolution, note      (as digitize())
       pitch         {"pitch" px per bar, "power_share", "strength", "method"} or None
-      bars          {"extracted", "expected_from_span", "pane_width_bars", "max_width_pitch"}
+      bars          {"extracted", "expected_from_span", "pane_width_bars", "max_width_pitch", "hidden_behind_objects"}
       checks        [{"id", "status" PASS | FAIL | NOT_CHECKED, "expected", "found", "tolerance", "detail"}], ids
                     X1-PITCH, X1-MIN-CANDLES, X1-BARS, X1-HIGH-TAG, X1-LOW-TAG, X1-LAST-IN-RANGE, X1-LAST-CANDLE
       rejected      [{"kind" line | speck | tag | box | glyph | header | footer | isolated | off_series, "box", "reason"}]
@@ -843,6 +858,17 @@ def extract_candles(image_path, plot, price_axis, *, scale="linear", colours=Non
     # The pitch is read from components of at least 2 x extract_speck_px pixels (anti-aliased text leaves 1-2 px specks
     # that would add an edge pattern of their own).
     all_comps = _components(ink)
+    boxes = [_bbox(c) for c in all_comps]
+    dashes = _dash_components(boxes,policy)
+    if dashes:
+        gone = [boxes[i] for i in sorted(dashes)]
+        rejected.append({"kind":"line","box":[min(b[0] for b in gone),min(b[1] for b in gone),max(b[2] for b in gone),
+                                              max(b[3] for b in gone)],
+                         "reason":f"{len(gone)} dashes of a drawn horizontal line (same rows and width)"})
+        for i in dashes:
+            for q in all_comps[i]:
+                ink.pop(q,None)
+        all_comps = [c for i,c in enumerate(all_comps) if i not in dashes]
     solid = 2*policy.extract_speck_px
     est = bar_pitch({p:ink[p] for comp in all_comps if len(comp) >= solid for p in comp},plot,policy)
     cands, specks = [], 0
@@ -921,14 +947,22 @@ def extract_candles(image_path, plot, price_axis, *, scale="linear", colours=Non
     if est and n >= 2:
         pitch = est["pitch"]
         expected = (xs[-1]-xs[0])/pitch+1
+        # Bars hidden behind a rejected object (legend / header text, an icon, a tag) are not visible, not missing: a
+        # gap between two candles that such an object's columns overlap is taken out of the expected count.
+        covers = [r["box"] for r in rejected if r.get("box") and r["kind"] in ("tag","box","glyph","header")]
+        hidden = 0.0
+        for a,b in zip(xs,xs[1:]):
+            if b-a > 1.5*pitch and any(bx[0] <= b and bx[2] >= a for bx in covers):
+                hidden += (b-a)/pitch-1
+        expected -= hidden
         widths = [c["x_range"][1]-c["x_range"][0]+1 for c in candles]
         bars.update(expected_from_span=round(expected,1),pane_width_bars=round((x1-x0+1)/pitch,1),
-                    max_width_pitch=round(max(widths)/pitch,2))
+                    max_width_pitch=round(max(widths)/pitch,2),hidden_behind_objects=round(hidden,1))
         dev = abs(n-expected)/expected
         check("X1-BARS","PASS" if dev <= policy.extract_bar_count_tolerance else "FAIL",
               f"{n} candles vs {expected:.1f} expected from their span / pitch ({dev:.1%} apart, limit "
-              f"{policy.extract_bar_count_tolerance:.0%})",expected=round(expected,1),found=n,
-              tol=policy.extract_bar_count_tolerance)
+              f"{policy.extract_bar_count_tolerance:.0%}; {hidden:.0f} bars hidden behind chart text / icons)",
+              expected=round(expected,1),found=n,tol=policy.extract_bar_count_tolerance)
     else:
         check("X1-BARS","NOT_CHECKED","no pitch or fewer than two candles")
     # The chart's own labels.

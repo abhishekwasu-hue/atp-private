@@ -78,7 +78,7 @@ def legacy_count(c, internal, policy):
     known = max(a[2] for a in anchors)
     return {"internal_waves":wave_evidence(anchors,[p for p in internal if p.known<=known],c["pattern"],policy),
             "pattern":pattern,"rules":{k:_legacy_result(v) for k,v in c["rules"].items()},
-            "b_retracement":c.get("b_retracement"),"guidelines":guides,"status":Result(c["status"]),
+            "b_retracement":c.get("b_retracement"),"guidelines":guides,"status":_legacy_result(c["status"]),
             "anchors":anchors,"detected_at":known,"degree":None,"pivot_degree":c.get("degree"),"next_bias":None,"invalidation":None,
             "current_wave":None,"wave_invalidation":c.get("invalidation"),"live_limits":c.get("live_limits",[]),
             "score":c.get("score",0),"score_detail":c.get("score_detail"),"direction":c["direction"],

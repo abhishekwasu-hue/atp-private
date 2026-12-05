@@ -212,6 +212,19 @@ def wave_structures(engine: dict, geom: Geometry | None = None) -> list[dict]:
     return out[:2]
 
 
+def _one_label_per_pivot(structures: list[dict]) -> list[dict]:
+    """A pivot labelled by the larger degree keeps that one label: the forming degree's label at the same bar (its start,
+    which is the larger wave's end) is not drawn again on top of it."""
+    larger = {lab["t"] for s in structures if s["role"] == "larger" for lab in s["labels"]}
+    out = []
+    for s in structures:
+        if s["role"] == "forming":
+            s = dict(s, labels=[lab for lab in s["labels"] if lab["t"] not in larger])
+        if s["labels"]:
+            out.append(s)
+    return out
+
+
 def _current_extreme(geom: Geometry, after_t, rising: bool):
     """The forming leg's current extreme: the highest high (rising) / lowest low after the previous label's bar."""
     bars = [b for t, b in sorted(geom.bars.items()) if after_t < t <= geom.last_t]
@@ -387,7 +400,7 @@ def _struct_text(s: dict | None) -> str | None:
         return None
     labs = " ".join(f'{x["label"]} {_px(float(x["price"]))}' for x in s["labels"] if x.get("price") is not None)
     state = "complete" if s.get("complete", True) else "forming"
-    return f'{str(s.get("pattern") or "-").replace("_", " ")} {s.get("direction") or ""} {labs} ({state})'.replace("  ", " ")
+    return f'{str(s.get("pattern") or "-").replace("_", " ")} {_dir_word(s.get("direction"))} {labs} ({state})'.replace("  ", " ")
 
 
 def discrimination_text(engine: dict) -> str | None:
@@ -635,7 +648,7 @@ def render_one_chart(source, destination, engine: dict, chart: dict, extras: dic
         record["levels"].append({"kind": lv["kind"], "price": lv["price"], "y": y, "x0": lv["x0"], "x1": lv["x1"],
                                  "text": lv["text"]})
     # pivot candles the labels must not cover
-    wl = wave_labels(wave_structures(engine, geom), geom)
+    wl = wave_labels(_one_label_per_pivot(wave_structures(engine, geom)), geom)
     pivots = [geom.candle_box(x["t"], x["price"]) for x in wl]
     record["pivot_boxes"] = pivots
     max_labels = _policy_value(policy, "max_chart_labels", 20)
@@ -933,8 +946,17 @@ def _struct_rows(s: dict | None) -> list[list]:
     if not s:
         return [["—", "—", "—", "—", "—"]]
     labs = " · ".join(f'{x["label"]} {_px(float(x["price"]))}' for x in s.get("labels") or [] if x.get("price") is not None)
-    return [[str(s.get("pattern") or "—").replace("_", " "), s.get("direction") or "—", s.get("degree", "—"), labs,
+    return [[str(s.get("pattern") or "—").replace("_", " "), _dir_word(s.get("direction"), mr=True) or "—", s.get("degree", "—"), labs,
              "पूर्ण" if s.get("complete", True) else "चालू (forming)"]]
+
+
+def _dir_word(d, mr: bool = False) -> str:
+    """A count direction (+1 / -1) as a word: up / down (Marathi in the report)."""
+    try:
+        v = float(d)
+    except (TypeError, ValueError):
+        return ""
+    return ("वर" if v > 0 else "खाली") if mr else ("up" if v > 0 else "down")
 
 
 def marathi_report(engine: dict, extras: dict | None = None) -> str:
@@ -954,9 +976,10 @@ def marathi_report(engine: dict, extras: dict | None = None) -> str:
                                                    ["भावाचा स्रोत", extras.get("last_price_source") or "शेवटची बंद candle"]])
     pooled = full.get("pooled") or []
     L += ["", "## 2. Readings आणि सहमती"] + _table(
-        ["Pattern", "Weight %", "Readings"],
-        [[str(x.get("pattern")).replace("_", " "), x.get("weight"), ", ".join(str(r) for r in x.get("readings") or [])]
-         for x in pooled[:4]] or [["—", "—", "—"]])
+        ["Pattern", "Anchors", "Weight %", "Readings"],
+        [[str(x.get("pattern")).replace("_", " "), " · ".join(_px(float(a)) for a in x.get("anchors") or []) or None,
+          x.get("weight"), ", ".join(str(r) for r in x.get("readings") or [])]
+         for x in pooled[:4]] or [["—", "—", "—", "—"]])
     L += _table(["सहमती", "स्थिती"], [[full.get("agreement"), full.get("status")]])
     L += ["", "## 3. सर्वात मोठी रचना (largest structure)"] + _table(
         ["Pattern", "दिशा", "Degree", "Labels", "स्थिती"], _struct_rows(td.get("largest")))
@@ -1000,7 +1023,11 @@ def marathi_report(engine: dict, extras: dict | None = None) -> str:
         ["भूमिका", "Pattern", "Position", "Weight %"], prow or [["—"] * 4])
     L += _table(["Deciding level", "Feature", "निवडतो"], deciding)
     if why:
-        L += _table(["का (why)"], [[w] for w in why[:5]])
+        if all(isinstance(w, dict) for w in why):
+            L += _table(["Guide", "Primary", "Alternate"],
+                        [[str(w.get("guide")).replace("_", " "), w.get("primary"), w.get("alternate")] for w in why[:8]])
+        else:
+            L += _table(["का (why)"], [[w] for w in why[:5]])
     sub = td.get("forming")
     if sub:
         L += ["", "## 7. चालू leg चा sub-count"] + _table(["Pattern", "दिशा", "Degree", "Labels", "स्थिती"], _struct_rows(sub))

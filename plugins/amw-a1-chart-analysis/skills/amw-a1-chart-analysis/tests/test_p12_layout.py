@@ -323,5 +323,19 @@ class MarathiReport(unittest.TestCase):
         self.assertIn("| Sell | WAIT |", sec)
 
 
+class OneLabelPerPivot(unittest.TestCase):
+    def test_the_forming_start_is_not_drawn_over_the_larger_label(self):
+        structs = [{"role": "larger", "labels": [{"label": "0", "t": 1, "price": 10.0}, {"label": "C", "t": 5, "price": 20.0}]},
+                   {"role": "forming", "labels": [{"label": "0", "t": 5, "price": 20.0}, {"label": "1", "t": 7, "price": 15.0}]}]
+        got = OC._one_label_per_pivot(structs)
+        self.assertEqual([lab["label"] for lab in got[1]["labels"]], ["1"])
+        self.assertEqual(len(structs[1]["labels"]), 2)                     # the input (panel text) is unchanged
+
+    def test_directions_are_words(self):
+        self.assertEqual(OC._dir_word(-1), "down")
+        self.assertEqual(OC._dir_word(1, mr=True), "वर")
+        self.assertEqual(OC._dir_word(None), "")
+
+
 if __name__ == "__main__":
     unittest.main()

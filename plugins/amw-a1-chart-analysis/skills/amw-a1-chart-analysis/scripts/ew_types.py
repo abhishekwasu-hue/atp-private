@@ -292,6 +292,9 @@ class Policy:
     extract_link_bars: float = 2.5
     extract_link_gap_ranges: float = 1.5
     extract_min_chain: int = 3
+    # X1.2 drawn lines: at least this many components with the SAME top and bottom pixel rows (+-1) and the same width
+    # are the dashes of a drawn horizontal line (a price / alert line in a candle colour), never candles.
+    extract_dash_min: int = 6
     # X1.3 sanity checks: prices within `extract_price_tolerance_px` x the price resolution of the chart's High / Low tags
     # and last-price label; bar count within `extract_bar_count_tolerance` of span / pitch; at least
     # `extract_min_candles` candles.
@@ -344,7 +347,7 @@ class Policy:
                 or not 0 < self.extract_harmonic_share <= 1 or self.header_gap < 0 \
                 or not 0 < self.extract_glyph_share <= 1 or not 0 < self.extract_tag_fill <= 1 \
                 or self.extract_speck_px < 0 or self.extract_link_bars < 1 or self.extract_link_gap_ranges <= 0 \
-                or self.extract_min_chain < 1 or self.extract_join_gap_px < 0 \
+                or self.extract_min_chain < 1 or self.extract_dash_min < 2 or self.extract_join_gap_px < 0 \
                 or not 0 <= self.extract_chroma_share <= 1 or not 0 < self.extract_hue_diff <= 180 \
                 or self.extract_price_tolerance_px <= 0 or not 0 < self.extract_bar_count_tolerance < 1 \
                 or self.extract_min_candles < 2:

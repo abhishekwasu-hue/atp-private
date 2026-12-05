@@ -24,7 +24,7 @@ import json
 from pathlib import Path
 
 from advance_plans import projections
-from digitize import digitize
+from digitize import digitize  # noqa: F401  (kept for callers importing it from here)
 from market import alternating, closed_bars, pivots
 from ohlc_pipeline import MINUTES, ZONE_POLICY, discover
 from overlay import concept_style, price_mapping, render
@@ -260,9 +260,24 @@ def run(config, destination):
     if config.get("axis_box"):
         # Prompt 4, E1: the read tick values are snapped to their label text in the axis strip (exact pixel rows).
         from digitize import refine_axis
-        config = {**config,"price_axis":refine_axis(config["source"],config["axis_box"],config["price_axis"])}
-    digitized = digitize(config["source"],plot,config["price_axis"],scale=scale,
-                         colours=config.get("colours"),bull=config.get("bull"))
+        refined = refine_axis(config["source"],config["axis_box"],config["price_axis"])
+        try:
+            price_mapping(refined,scale)
+            config = {**config,"price_axis":refined}
+        except ValueError:
+            pass                        # a snap that breaks the axis scale (a label row missed) keeps the read anchors
+    # Prompt 12 X1: candles with the bar pitch, non-candle objects rejected and the sanity checks (extract_candles);
+    # a FAILED extraction gives no wave count (X1.3) - the report says why.
+    from digitize import extract_candles, extraction_proof
+    prefix = config.get("file_prefix","Chart")
+    digitized = extract_candles(config["source"],plot,config["price_axis"],scale=scale,colours=config.get("colours"),
+                                bull=config.get("bull"),axis_box=config.get("axis_box"),
+                                last_price=config.get("last_price_label"),latest_shown=config.get("latest_shown"),
+                                tags=config.get("tags"),ocr=bool(config.get("ocr",True)))
+    if config.get("extraction_proof") or config.get("debug_layers"):
+        extraction_proof(config["source"],digitized,destination/f"{prefix}_Extract.png")
+    if digitized.get("status") == "FAILED":
+        return _extraction_failed(config,digitized,destination,prefix,tf)
     detected = None
     if config.get("last_price_label") is None:
         detected = detect_last_price(config,digitized)                     # B7: read from the axis pixels
@@ -324,7 +339,6 @@ def run(config, destination):
     spec = {"plot":[plot[0],plot[1],max(plot[2],right_x),plot[3]],"time_axis":time_axis,
             "price_axis":on_pane if len(on_pane) >= 3 else config["price_axis"],"scale":scale,"omit_crowded_labels":True,"legend":"concepts",
             "reserve_last_bars":3,"right_t":right_t}
-    prefix = config.get("file_prefix","Chart")
     files,drawn = {},{}
     debug = bool(config.get("debug_layers",False))
     # Prompt 12 X4.0: ONE chart for the user (one_chart); the old layer PNGs only behind config "debug_layers".
@@ -380,6 +394,23 @@ def run(config, destination):
     else:
         from one_chart import marathi_report
         (destination/f"{prefix}_MR.md").write_text(marathi_report(engine,one["extras"]),encoding="utf-8")
+    return report
+
+
+def _extraction_failed(config, digitized, destination, prefix, tf):
+    """X1.3: no wave count from a failed extraction; the report and the Marathi note list the failed checks."""
+    failed = [c for c in digitized.get("checks", []) if c.get("status") == "FAIL"]
+    report = {"instrument": config.get("instrument", "Chart"), "timeframe": tf, "source_kind": "SCREENSHOT_DIGITIZED",
+              "status": "EXTRACTION_FAILED", "reasons": digitized.get("reasons", []),
+              "checks": digitized.get("checks", []), "pitch": digitized.get("pitch"), "bars": digitized.get("bars"),
+              "candles_read": len(digitized.get("candles") or []), "views": {}, "execution_enabled": False}
+    (destination/f"{prefix}_Report.json").write_text(json.dumps(report, default=str, indent=1, ensure_ascii=False),
+                                                     encoding="utf-8")
+    lines = [f"# {report['instrument']} {tf}: चार्टमधून कॅन्डल नीट वाचता आल्या नाहीत", "",
+             "म्हणून या चित्रावर वेव्ह काउंट केलेला नाही. कारणे:", "", "| तपासणी | तपशील |", "|---|---|"]
+    lines += [f"| {c['id']} | {c['detail']} |" for c in failed] or ["| - | " + "; ".join(report["reasons"]) + " |"]
+    lines += ["", "पूर्ण (latest bar सह) आणि स्पष्ट स्क्रीनशॉट पाठवा."]
+    (destination/f"{prefix}_MR.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return report
 
 

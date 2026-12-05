@@ -61,7 +61,7 @@ def validate(pattern, prices, *, subdivisions=None, complete=False, position=Non
                     extension_ratio_fallback=extension_ratio)
     out = evaluate(pattern, prices, times=times, complete=complete, subdivisions=subdivisions,
                    position=position, forms=forms, children=children, policy=policy)
-    rules = {LEGACY_NAMES.get(k, k): Result(v) for k, v in out["rules"].items()}
+    rules = {LEGACY_NAMES.get(k, k): (Result(v) if v in Result._value2member_map_ else Result.PASS) for k, v in out["rules"].items()}
     guidelines = {k: GUIDE_WORDS.get(v, v) for k, v in out["guides"].items()
                   if v in GUIDE_WORDS or v == "NOT_YET"}
     return Count(out["subtype"] or pattern, rules, out["b_retracement"], guidelines)
