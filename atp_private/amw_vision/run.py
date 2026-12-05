@@ -22,7 +22,7 @@ class Settings:
     instruments: tuple[str, ...] = ("NIFTY",)                # owner: read NIFTY only (lower cost)
     model: str = MODEL
     effort: str = "high"
-    max_tokens: int = 64000
+    max_tokens: int = 128000                                 # Sonnet output limit; 64000 cut one NIFTY read (V6)
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
 
 
