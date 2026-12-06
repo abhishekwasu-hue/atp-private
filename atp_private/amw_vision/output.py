@@ -11,8 +11,10 @@ LEVEL_KINDS = ("invalidation", "deciding", "projection")
 AT = ("high", "low")
 ACTIONS = ("TRADE_NOW", "WAIT", "NO_TRADE")
 PLAN_TYPES = ("A", "B")
+# prompt v1.5 (order 16): the owner's OPT-FIT method fields
 OPTION_KEYS = ("structure", "legs", "net_per_lot", "lots", "net_total", "max_profit", "max_loss", "breakeven", "rr",
-               "sold_delta", "sold_distance", "stop", "chart_exit", "expiry_fit", "alternates", "inputs")
+               "n_d2", "expected_move", "theta_day", "gamma", "sold_distance", "stop", "chart_invalidation", "expiry_fit",
+               "ranked", "left_out", "inputs")
 PLAN_KEYS = ("type", "setup_id", "side", "area", "trigger", "invalidation", "projections", "bar_window", "horizon_fit",
              "Q4_status", "missing_step", "option")
 
@@ -106,22 +108,33 @@ def _plans(q: dict) -> list[str]:
         a = p.get("area")
         if not isinstance(a, dict) or not _num(a.get("low")) or not _num(a.get("high")):
             e.append(f"q.plans[{i}].area needs low, high")
-        o = p.get("option")
-        if not isinstance(o, dict):
-            e.append(f"q.plans[{i}].option must be an object")
-            continue
-        miss = [k for k in OPTION_KEYS if k not in o]
-        if miss:
-            e.append(f"q.plans[{i}].option misses {', '.join(miss)}")
-        legs = o.get("legs")
-        if not isinstance(legs, list) or not legs:
-            e.append(f"q.plans[{i}].option.legs must be a non-empty list")
-            continue
-        for j, g in enumerate(legs):
-            if not isinstance(g, dict) or str(g.get("action", "")).upper() not in ("BUY", "SELL") or \
-                    str(g.get("type", "")).upper() not in ("CE", "PE", "CALL", "PUT") or not _num(g.get("strike")) \
-                    or not _num(g.get("price")):
-                e.append(f"q.plans[{i}].option.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike, price")
+        e += check_option(p.get("option"), f"q.plans[{i}].option")
+        others = p.get("options")
+        if others is not None:
+            if not isinstance(others, dict):
+                e.append(f"q.plans[{i}].options must be an object (trade instrument -> option)")
+            else:
+                for name, o in others.items():
+                    e += check_option(o, f"q.plans[{i}].options.{name}")
+    return e
+
+
+def check_option(o, where: str) -> list[str]:
+    """Shape errors of one option trade (the read instrument's `option`, or a trade instrument's entry in `options`)."""
+    if not isinstance(o, dict):
+        return [f"{where} must be an object"]
+    e = []
+    miss = [k for k in OPTION_KEYS if k not in o]
+    if miss:
+        e.append(f"{where} misses {', '.join(miss)}")
+    legs = o.get("legs")
+    if not isinstance(legs, list) or not legs:
+        return e + [f"{where}.legs must be a non-empty list"]
+    for j, g in enumerate(legs):
+        if not isinstance(g, dict) or str(g.get("action", "")).upper() not in ("BUY", "SELL") or \
+                str(g.get("type", "")).upper() not in ("CE", "PE", "CALL", "PUT") or not _num(g.get("strike")) \
+                or not _num(g.get("price")):
+            e.append(f"{where}.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike, price")
     return e
 
 

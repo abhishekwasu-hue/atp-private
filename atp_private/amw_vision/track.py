@@ -1,4 +1,8 @@
-"""Order 15 (d): the track record, graded mechanically from closed bars. No judgement: a plan is a direction (from its
+"""Order 16 (replaces order 15 d as the grade): each trade is graded by its OPTION P&L under the owner's own exit
+settings, PAPER-simulated from chain snapshots (grade_option): profit = WIN, loss = LOSS, still open = OPEN. The chart
+result below (grade) stays as a separate column.
+
+Order 15 (d), now the chart-result column: graded mechanically from closed bars. No judgement: a plan is a direction (from its
 first projection against its invalidation), the first projection and the invalidation; the first one touched wins.
 
 - WIN: the first projection is touched before the invalidation.
@@ -95,3 +99,78 @@ def option_pnl(legs: list[dict], quotes: dict, *, lots: int = 1, lot_size: int =
             return None
         total += (float(g["price"]) - exit_) if sell else (exit_ - float(g["price"]))
     return round(total * lots * lot_size, 2)
+
+
+# ---------------------------------------------------------------- order 16: option P&L under the owner's exit settings
+EXIT_KINDS = ("POINTS", "PCT", "RUPEES")
+
+
+def entry_net(legs: list[dict]) -> float:
+    """Net premium per unit at entry (credit > 0)."""
+    return sum(float(g["price"]) * (1 if str(g["action"]).upper() == "SELL" else -1) for g in legs)
+
+
+def _reached(rule: dict | None, pnl_units: float, units: int, premium: float, *, loss: bool) -> bool:
+    """One owner stop / target rule on the structure's P&L. kind POINTS: per unit of net premium; PCT: % of the entry net
+    premium; RUPEES: the whole trade. A rule with no kind or value is not applied."""
+    if not rule or rule.get("kind") not in EXIT_KINDS or rule.get("value") in (None, ""):
+        return False
+    v = float(rule["value"])
+    if rule["kind"] == "POINTS":
+        x, lim = pnl_units, v
+    elif rule["kind"] == "PCT":
+        if premium == 0:
+            return False
+        x, lim = pnl_units, abs(premium) * v / 100.0
+    else:
+        x, lim = pnl_units * units, v
+    return x <= -lim if loss else x >= lim
+
+
+def grade_option(item: dict, snapshots: list[dict], exits: dict | None, *, lots: int, lot_size: int,
+                 expiry_spot: float | None = None) -> dict:
+    """PAPER simulation of one trade from chain snapshots taken after its entry (oldest first), under the owner's exits.
+
+    snapshots: [{"t", "spot", "quotes": {(strike, "CE"|"PE"): {bid, ask, ltp}}}].
+    exits (owner settings, never invented): {"stop": {kind, value} | None, "target": {kind, value} | None,
+      "on_invalidation": bool (his per-deployment switch, default False), "on_target": bool (default False)}.
+    expiry_spot: the settlement price once the expiry has passed (None = not expired).
+    Returns {"outcome": WIN | LOSS | OPEN, "option_pnl" (rupees, last mark when OPEN), "exit_reason", "exit_t"}.
+    A snapshot missing a leg's quote is skipped (not guessed). Profit > 0 = WIN; anything else closed = LOSS."""
+    o = item.get("option") or {}
+    legs = o.get("legs") or []
+    ex = exits or {}
+    units = max(1, int(lots)) * max(1, int(lot_size))
+    prem = entry_net(legs) if legs else 0.0
+    inv = _price(item.get("invalidation"))
+    projs = [x for x in (_price(p) for p in item.get("projections") or []) if x is not None]
+    up = projs[0] > inv if projs and inv is not None else None
+    last = None
+    for snap in snapshots:
+        pnl = option_pnl(legs, snap.get("quotes") or {}, lots=1, lot_size=1)
+        if pnl is None:
+            continue
+        last = (pnl, snap.get("t"))
+        reason = None
+        if _reached(ex.get("stop"), pnl, units, prem, loss=True):
+            reason = "stop-loss (owner setting)"
+        elif _reached(ex.get("target"), pnl, units, prem, loss=False):
+            reason = "target (owner setting)"
+        else:
+            spot = snap.get("spot")
+            if isinstance(spot, (int, float)) and up is not None:
+                if ex.get("on_invalidation") and (spot <= inv if up else spot >= inv):
+                    reason = "chart invalidation (owner switch on)"
+                elif ex.get("on_target") and (spot >= projs[0] if up else spot <= projs[0]):
+                    reason = "chart target (owner switch on)"
+        if reason:
+            rupees = round(pnl * units, 2)
+            return {"outcome": "WIN" if rupees > 0 else "LOSS", "option_pnl": rupees, "exit_reason": reason,
+                    "exit_t": snap.get("t")}
+    if expiry_spot is not None and legs:
+        from .verify import payoff
+        rupees = round(payoff(legs, float(expiry_spot)) * units, 2)
+        return {"outcome": "WIN" if rupees > 0 else "LOSS", "option_pnl": rupees, "exit_reason": "expiry",
+                "exit_t": None}
+    return {"outcome": "OPEN", "option_pnl": None if last is None else round(last[0] * units, 2), "exit_reason": None,
+            "exit_t": None if last is None else last[1]}

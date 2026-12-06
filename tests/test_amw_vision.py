@@ -24,7 +24,7 @@ def vision_dir(tmp: str) -> str:
     base = Path(tmp)
     (base / "prompts").mkdir()
     (base / "references").mkdir()
-    (base / "prompts" / "system_ew_v1.4.md").write_text("<!-- prompt_version: test_v1 | x -->\nplaceholder prompt\n")
+    (base / "prompts" / "system_ew_v1.5.md").write_text("<!-- prompt_version: test_v1 | x -->\nplaceholder prompt\n")
     (base / "references" / "README.md").write_text("| Ref | File |\n|---|---|\n| R2 | b.png | y |\n| R1 | a.png | x |\n")
     for n in ("a.png", "b.png"):
         (base / "references" / n).write_bytes(_png())
@@ -51,8 +51,9 @@ def plan(**over):
                     "legs": [{"action": "SELL", "type": "PE", "strike": 100, "price": 3.0},
                              {"action": "BUY", "type": "PE", "strike": 95, "price": 1.0}],
                     "net_per_lot": 2.0, "lots": 1, "net_total": 2.0, "max_profit": 2.0, "max_loss": 3.0,
-                    "breakeven": 98.0, "rr": "1:1.5", "sold_delta": -0.3, "sold_distance": 1, "stop": "x",
-                    "chart_exit": "close below 98", "expiry_fit": "ok", "alternates": [], "inputs": "chain"}}
+                    "breakeven": 98.0, "rr": "1:1.5", "n_d2": 0.7, "expected_move": 1.2, "theta_day": 0.1, "gamma": 0.01,
+                    "sold_distance": 1, "stop": "x", "chart_invalidation": "98", "expiry_fit": "ok", "ranked": [],
+                    "left_out": [], "inputs": "chain"}}
     p.update(over)
     return p
 

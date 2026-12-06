@@ -23,7 +23,7 @@ class Settings:
     model: str = MODEL
     effort: str = "high"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # order 15: system_ew_v1.4.md
+    prompt: str = files.PROMPT                                # order 16: system_ew_v1.5.md
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
 
 
@@ -53,15 +53,23 @@ def input_blocks(instrument: str, data: dict | None) -> list[str] | None:
     """The order 15 data blocks, or None when the caller gives no data (order 14 runs)."""
     if data is None:
         return None
-    return [inputs.chain_text(instrument, data.get("chain")), inputs.settings_text(data.get("settings")),
-            inputs.horizon_text(data.get("horizon")), inputs.track_text(data.get("track"))]
+    read_last = data.get("read_last") if data.get("read_last") is not None else (data.get("chain") or {}).get("underlying_ltp")
+    return [inputs.chain_text(instrument, data.get("chain")),
+            *inputs.trades_text(instrument, read_last, data.get("trades")),
+            inputs.settings_text(data.get("settings")), inputs.horizon_text(data.get("horizon")),
+            inputs.track_text(data.get("track"))]
 
 
-def check_calcs(obj: dict, chain: dict | None) -> dict[int, list[str]]:
+def check_calcs(obj: dict, chain: dict | None, trades: list[dict] | None = None) -> dict[int, list[str]]:
+    """Calc mismatch lines per plan: the read instrument's option, then each trade instrument's (order 16), each with its
+    own lot size; a trade instrument's lines are prefixed with its name."""
     lot = (chain or {}).get("lot_size")
+    lots_of = {str(t.get("instrument", "")).upper(): (t.get("chain") or {}).get("lot_size") for t in trades or []}
     out = {}
     for i, p in enumerate((obj.get("q") or {}).get("plans") or []):
         lines = verify.mismatches(p.get("option") or {}, lot_size=lot)
+        for name, o in (p.get("options") or {}).items() if isinstance(p.get("options"), dict) else ():
+            lines += [f"{str(name).upper()} {x}" for x in verify.mismatches(o or {}, lot_size=lots_of.get(str(name).upper()))]
         if lines:
             out[i] = lines
     return out
@@ -81,7 +89,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
          data: dict | None = None) -> dict:
     """Returns {"ok", "status", "note", "json", "charts": [(tf, png)], "clean": [(tf, png)], "log", "usage", "cost_usd",
     "seconds", "calls", "prompt_version", "mismatch"}. `data` (order 15, from the caller; data only): {"chain", "settings",
-    "horizon", "track"} - see inputs.py. "mismatch" = {plan index: [calc mismatch lines]}. On failure "ok" is False and "note" is the one-line text for the owner."""
+    "horizon", "track", "trades", "read_last"} - see inputs.py. "mismatch" = {plan index: [calc mismatch lines]}. On failure "ok" is False and "note" is the one-line text for the owner."""
     s = settings or Settings()
     res: dict = {"ok": False, "status": None, "note": None, "json": None, "charts": [], "clean": [], "log": [],
                  "usage": {}, "cost_usd": 0.0, "seconds": 0.0, "calls": 0, "prompt_version": None, "model": s.model, "mismatch": {}}
@@ -142,7 +150,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     res["log"].extend(log)
     res["json"] = obj
     res["status"] = obj["status"]
-    res["mismatch"] = check_calcs(obj, (data or {}).get("chain"))
+    res["mismatch"] = check_calcs(obj, (data or {}).get("chain"), (data or {}).get("trades"))
     res["charts"] = [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj)) for tf in shown]
     res["ok"] = True
     return res

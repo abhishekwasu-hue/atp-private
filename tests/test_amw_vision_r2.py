@@ -98,12 +98,12 @@ class Inputs(unittest.TestCase):
     def test_horizon_and_track_counts(self):
         self.assertEqual(inputs.horizon_text((150, "5m")), "Trade horizon: 150 bars of 5m")
         items = [{"outcome": o, "action": "TRADE_NOW"} for o in ("WIN", "LOSS", "WIN", "EXPIRED", "OPEN")]
-        self.assertEqual(inputs.counts_line(items), "2 / 1 / 1")
+        self.assertEqual(inputs.counts_line(items), "2 W / 1 L / 1 open")      # order 16: W / L / open
         self.assertTrue(inputs.track_text(items).startswith("Track record (last 5"))
 
 
 class Schema(unittest.TestCase):
-    def test_v14_answer_passes(self):
+    def test_v15_answer_passes(self):
         self.assertEqual(output.check(answer()), [])
 
     def test_missing_decision_and_plans_fail(self):
@@ -157,3 +157,64 @@ class Output(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Order16(unittest.TestCase):
+    """Order 16: prompt v1.5 inputs, the SENSEX trade from the NIFTY read, option-P&L grading."""
+
+    def test_volatility_facts_and_events_are_data_or_not_given(self):
+        ch = {"underlying_ltp": 100, "lot_size": 75, "sessions_to_expiry": 3, "rows": [{"strike": 100, "call": {}, "put": {}}],
+              "vol": {"atm_iv": 12.5, "atm_iv_percentile": 40.0, "percentile_sessions": 120, "hv": 10.0, "hv_sessions": 20,
+                      "iv_minus_hv": 2.5, "skew": 1.2, "india_vix": None}, "events": None}
+        t = inputs.chain_text("X", ch)
+        self.assertIn("ATM IV percentile 40 (over 120 recorded sessions)", t)
+        self.assertIn("IV - HV 2.5", t)
+        self.assertIn("India VIX not given", t)
+        self.assertIn("events before expiry: not given", t)
+        self.assertIn("events before expiry: none", inputs.chain_text("X", dict(ch, events=[])))
+
+    def test_owner_settings_include_the_method_settings_as_not_given(self):
+        t = inputs.settings_text({"lots": 2})
+        for k in ("iv_high_threshold: not given", "strike_rule: not given", "allowed_structures: not given", "lots: 2"):
+            self.assertIn(k, t)
+
+    def test_trade_instrument_block_names_both_last_prices_and_its_chain(self):
+        blocks = inputs.trades_text("NIFTY", 25000, [{"instrument": "SENSEX", "last_price": 82000, "chain": None},
+                                                     {"instrument": "NIFTY", "chain": None}])
+        self.assertEqual(len(blocks), 2)                                      # the read instrument is not repeated
+        self.assertIn("SENSEX (from the NIFTY read): last price 82000; NIFTY last price 25000", blocks[0])
+        self.assertIn("plan.options.SENSEX", blocks[0])
+        self.assertIn("Option chain SENSEX: not given", blocks[1])
+
+    def test_a_trade_instruments_option_is_shape_checked_and_calc_checked_with_its_lot_size(self):
+        a = answer()
+        p = a["q"]["plans"][0]
+        p["options"] = {"SENSEX": dict(p["option"])}
+        self.assertEqual(output.check(a), [])
+        p["options"]["SENSEX"] = {"legs": []}
+        self.assertTrue(any("options.SENSEX" in e for e in output.check(a)))
+        p["options"]["SENSEX"] = dict(p["option"], net_per_lot=999.0)
+        from atp_private.amw_vision import run
+        lines = run.check_calcs(a, {"lot_size": 75}, [{"instrument": "SENSEX", "chain": {"lot_size": 20}}])
+        self.assertTrue(any(x.startswith("SENSEX calc mismatch") for x in lines.get(0, [])))
+
+    def test_option_grade_follows_only_the_owner_exits(self):
+        from atp_private.amw_vision import track
+        legs = [{"action": "SELL", "type": "PE", "strike": 100, "price": 10}, {"action": "BUY", "type": "PE", "strike": 90, "price": 4}]
+        item = {"option": {"legs": legs}, "invalidation": 95, "projections": [{"price": 120}]}
+
+        def q(s, b):
+            return {(100.0, "PE"): {"bid": s - .5, "ask": s, "ltp": s}, (90.0, "PE"): {"bid": b, "ask": b + .5, "ltp": b}}
+        snaps = [{"t": 1, "spot": 105, "quotes": q(8, 3)}, {"t": 2, "spot": 94, "quotes": q(14, 6)}]
+        self.assertEqual(track.grade_option(item, snaps, {}, lots=1, lot_size=75)["outcome"], "OPEN")
+        # the chart invalidation closes the trade only with the owner's switch on (order 16 point 5)
+        g = track.grade_option(item, snaps, {"on_invalidation": True}, lots=1, lot_size=75)
+        self.assertEqual((g["outcome"], g["option_pnl"]), ("LOSS", -150.0))
+        g = track.grade_option(item, snaps, {"stop": {"kind": "RUPEES", "value": 100}}, lots=1, lot_size=75)
+        self.assertEqual((g["outcome"], g["exit_reason"]), ("LOSS", "stop-loss (owner setting)"))
+        # +1 per unit (sold 10 bought back at 8, bought 4 sold at 3) >= 10% of the 6 net premium; 1 x 2 lots x 75
+        g = track.grade_option(item, snaps[:1], {"target": {"kind": "PCT", "value": 10}}, lots=2, lot_size=75)
+        self.assertEqual((g["outcome"], g["option_pnl"]), ("WIN", 150.0))
+        self.assertEqual(track.grade_option(item, snaps[:1], {"target": {"kind": "PCT", "value": 50}}, lots=2,
+                                            lot_size=75)["outcome"], "OPEN")
+        self.assertEqual(track.grade_option(item, [], {}, lots=1, lot_size=75, expiry_spot=110)["outcome"], "WIN")
