@@ -25,9 +25,14 @@ def bars(points):
     return [NS(t=t, open=c, high=h, low=lo, close=c) for t, h, lo, c in points]
 
 
-def count(pattern, d, anchors, *, complete, inval=None, weight=50.0, status=PASS):
+def count(pattern, d, anchors, *, complete, inval=None, weight=50.0, status=PASS, subs="book"):
+    """subs="book": every leg read with the form's book subdivision (fix 3 passes); a list: those per-leg wave counts
+    (None = the leg never resolved)."""
     c = new_count(pattern, d, [(t, p, t) for t, p in anchors])
     c.update(complete=complete, weight=weight, status=status)
+    form = TD.SUBDIVISION.get(pattern) or ((3,),) * (len(anchors) - 1)
+    waves = [form[k][0] if k < len(form) else 3 for k in range(len(anchors) - 1)] if subs == "book" else subs
+    c["subdivisions"] = [{"waves": w} if w else "UNVERIFIED" for w in waves]
     if inval is not None:
         c["invalidation"] = {"price": inval}
     return c
@@ -178,6 +183,40 @@ class Origin(unittest.TestCase):
         cut = CR.build(dict(td(cur), origin={"status": "UNVERIFIED", "bars_from_edge": 0}), rows, P)
         self.assertEqual(cut["status"], "UNVERIFIED")
         self.assertEqual(cut["reasons"][0], "origin_not_visible")
+
+
+class Subdivision(unittest.TestCase):
+    """Owner G0 round 2b fix 3."""
+    ANCH = [(4, 1000), (5, 1080), (6, 1040), (7, 1100)]
+
+    def test_a_leg_never_resolved_or_with_the_wrong_waves_is_named(self):
+        self.assertEqual(CR.leg_problems(count("zigzag", 1, self.ANCH, complete=True), forming=False), [])
+        self.assertEqual(CR.leg_problems(count("zigzag", 1, self.ANCH, complete=True, subs=[5, None, 5]), forming=False),
+                         [("unchecked", 1)])
+        self.assertEqual(CR.leg_problems(count("zigzag", 1, self.ANCH, complete=True, subs=[3, 3, 5]), forming=False),
+                         [("subdivision", 0)])
+        self.assertEqual(CR.leg_problems(count("zigzag", 1, self.ANCH, complete=False, subs=[5, 3, None]), forming=True),
+                         [])                                            # the forming leg is still building
+
+    def test_w_and_y_of_a_double_three_must_be_corrective(self):
+        single = count("double_three", 1, self.ANCH, complete=True, subs=[None, 3, 3])     # W a single swing
+        five = count("double_three", 1, self.ANCH, complete=True, subs=[3, 3, 5])          # Y an impulse
+        self.assertEqual(CR.leg_problems(single, forming=False), [("unchecked", 0)])
+        self.assertEqual(CR.leg_problems(five, forming=False), [("subdivision", 2)])
+
+    def test_the_count_whose_legs_pass_is_drawn_first(self):
+        heavy = count("double_three", 1, self.ANCH, complete=True, weight=80.0, subs=[3, 3, 5])
+        light = count("zigzag", 1, self.ANCH, complete=True, weight=40.0)
+        self.assertIs(CR.clean_first([heavy, light])[0], light)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
+                     (8, 1095, 1085, 1090)])
+        r = CR.build(td(heavy), rows, P)
+        self.assertIn("leg_subdivision", r["reasons"])
+        self.assertNotEqual(r["status"], "PRIMARY")
+        u = CR.build(td(count("zigzag", 1, self.ANCH, complete=False, subs=[None, 3, None])), rows, P)
+        self.assertEqual(u["status"], "UNVERIFIED")
+        self.assertIn("leg_unchecked", u["reasons"])
 
 
 class NextOrReason(unittest.TestCase):

@@ -67,6 +67,36 @@ def _labels(count: dict | None, degree: int, *, forming: bool) -> list[dict]:
     return out
 
 
+def leg_problems(count: dict | None, *, forming: bool) -> list[tuple[str, int]]:
+    """Owner G0 round 2b fix 3 (prompt 12 root cause 6): every drawn leg must hold its required inner count (5 or 3, the
+    form's book subdivision, ew_topdown.SUBDIVISION) on the same or a smaller reading. ("unchecked", k): leg k+1 was
+    never resolved into waves (a straight line over an unread range, or a single swing); ("subdivision", k): it reads
+    the wrong number of waves. A forming last leg is still building its inner count and is not judged."""
+    from ew_topdown import SUBDIVISION
+    if not count:
+        return []
+    name = count["pattern"]
+    form = SUBDIVISION.get("impulse" if name in ("extended_1", "extended_3", "extended_5", "truncated") else name)
+    subs = count.get("subdivisions") if isinstance(count.get("subdivisions"), list) else []
+    legs = len(count["anchors"]) - 1 - (1 if forming else 0)
+    out = []
+    for k in range(max(0, legs)):
+        got = subs[k] if k < len(subs) else None
+        waves = got.get("waves") if isinstance(got, dict) else None
+        if waves not in (3, 5):
+            out.append(("unchecked", k))
+        elif form and k < len(form) and waves not in form[k]:
+            out.append(("subdivision", k))
+    return out
+
+
+def clean_first(pool: list) -> list:
+    """Owner G0 round 2b fix 3: a count may be drawn only when its legs hold their inner counts - the counts that pass
+    come first (the highest weight among them is the primary, owner G0 round 1); the rest keep their order after them."""
+    ok = [c for c in pool if c and not leg_problems(c, forming=not c.get("complete"))]
+    return ok + [c for c in pool if not any(c is x for x in ok)]
+
+
 def _b_pct(count: dict | None) -> float | None:
     if not count or "flat" not in str(count.get("pattern")) or len(count.get("anchors") or []) < 3:
         return None
@@ -253,6 +283,14 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
     unverified = (td.get("origin") or {}).get("status") == "UNVERIFIED"
     if unverified:
         reasons = ["origin_not_visible"] + [x for x in reasons if x != "origin_not_visible"]
+    # owner G0 round 2b fix 3: a drawn leg without its required inner count (5 or 3) - never a plain PRIMARY
+    legs = leg_problems(largest, forming=False) + (leg_problems(current, forming=not complete) if current is not largest else [])
+    kinds = {k for k, _ in legs}
+    if "unchecked" in kinds:
+        unverified = True
+        reasons.append("leg_unchecked")
+    if "subdivision" in kinds:
+        reasons.append("leg_subdivision")
     return {"status": "UNVERIFIED" if unverified else ("AMBIGUOUS" if reasons else "PRIMARY"), "trend": "up" if trend > 0 else "down",
             "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"},
             "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
@@ -324,7 +362,8 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
         try:
             from types import SimpleNamespace
             td = TD.analyze(rows, policy, context=context)
-            disc = TD.discrimination(td.get("_pool") or [], float(rows[-1]["close"]), policy)
+            td["_pool"] = clean_first(td.get("_pool") or [])
+            disc = TD.discrimination(td["_pool"], float(rows[-1]["close"]), policy)
             out[tf] = build(td, [SimpleNamespace(**r) for r in rows], policy, disc=disc)
             if td.get("largest"):
                 context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
