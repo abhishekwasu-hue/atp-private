@@ -297,3 +297,64 @@ def test_the_middle_timeframe_is_drawn_from_its_own_bars(frames5):
     assert took < A.TIMEOUT_S / 2, took
     drawn = D.to_drawables(out["items"], NS(Drawable=lambda **k: NS(**k), DrawPoint=lambda **k: NS(**k)), A.TO_ATP)
     assert {d.timeframe for d in drawn} >= {"1h", "15m", "5m"}
+
+
+def _daily(frames):
+    """Daily bars made from the 5 min bars of each session (t = the session's last close)."""
+    days = {}
+    for b in frames["5m"]:
+        days.setdefault(datetime.fromtimestamp(b["t"], IST).date(), []).append(b)
+    return [{"t": v[-1]["t"], "open": v[0]["open"], "high": max(x["high"] for x in v), "low": min(x["low"] for x in v),
+             "close": v[-1]["close"], "volume": None} for _, v in sorted(days.items())]
+
+
+def test_the_daily_is_context_only_for_the_intraday_profile():
+    """Owner G0 round 1, D2: the daily is read for the chart reading (drawn, and the context of 1 hour / 15 min / 5 min);
+    the A1 read and its signals keep the profile's own timeframes."""
+    p = A.Provider(runner=lambda payload: {})
+    assert p.timeframes_for({}) == ("1h", "15m", "5m", "1d")
+    assert p.timeframes_for({"profile": "swing"}) == ("1w", "4h", "1h")
+    t = datetime(2026, 6, 2, 10, 0, tzinfo=UTC)
+    bar = NS(start=t - timedelta(minutes=5), end=t, open=1.0, high=2.0, low=0.5, close=1.5, volume=None)
+    frames = {tf: NS(bars=(bar,)) for tf in ("1h", "15m", "5m", "1d")}
+    req = A.child_request(NS(symbol="SYN", as_of=t, frames=frames, settings={}))
+    assert req["timeframes"] == ["1H", "15m", "5m"] and "1D" not in req["ohlc"]
+    assert list(req["context"]) == ["1D"]
+
+
+def test_every_timeframe_gets_a_chart_reading_from_its_own_bars(frames5):
+    """Owner G0 round 1: one chart reading per timeframe (the daily included), larger first; every label on a closed bar
+    of that timeframe up to as_of; the A1 read is the same with or without the daily."""
+    cutoff = frames5["5m"][-1]["t"]
+    daily = _daily(frames5)[:-1]                              # the running session's daily bar is not closed
+    with_ctx = A.run_child({**_payload(frames5, cutoff), "context": {"1D": daily}})
+    plain = A.run_child(_payload(frames5, cutoff))
+    assert {k: with_ctx[k] for k in ("status", "signal_at", "setup", "zones")} == \
+        {k: plain[k] for k in ("status", "signal_at", "setup", "zones")}
+    got = with_ctx["readings"]
+    assert set(got) >= {"1H", "15m", "5m"}
+    for tf, r in got.items():
+        closes = {b["t"] for b in (daily if tf == "1D" else frames5[tf]) if b["t"] <= cutoff}
+        assert all(x["t"] in closes for x in r["labels"]), tf
+        # owner G0 round 2b fixes 2-3: an origin not visible or a leg without its inner count makes it UNVERIFIED
+        unverified = {"origin_not_visible", "leg_unchecked"} & set(r["reasons"])
+        assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if r["reasons"] else "PRIMARY") \
+            or r["status"] == "NONE"
+        assert r["pending"] in (None, "zone visit", "closed break", "retest close")
+    if "1D" in got and got["1H"]["context"]:
+        assert got["1H"]["context"]["timeframe"] == "1D"
+
+
+def test_readings_map_to_the_contract():
+    from atp_private.amw_a1.readings import to_readings
+    C = NS(ChartReading=lambda **k: NS(**k), CountLabel=lambda **k: NS(**k), KeyPoint=lambda **k: NS(**k))
+    r = {"status": "AMBIGUOUS", "trend": "up", "larger": {"pattern": "zigzag", "direction": "down"},
+         "wave": {"label": "C", "state": "complete_or_extending", "pattern": "zigzag", "b_pct": None},
+         "labels": [{"t": 1_700_000_000, "price": 10.0, "label": "A", "degree": 0}], "invalidation": 9.0,
+         "next": [11.0, 12.0, 13.0], "deciding_level": 10.5, "alternate": {"pattern": "flat", "b_pct": 80.0},
+         "reasons": ["complete_or_extending"], "key_highs": [], "key_lows": [{"t": 1_700_000_000, "price": 9.5}],
+         "context": {"timeframe": "1D", "pattern": "flat", "leg": "B"}, "pending": "zone visit"}
+    (got,) = to_readings({"1H": r, "9X": r}, C, A.TO_ATP)
+    assert (got.timeframe, got.status, got.trend, got.next_levels, got.context_timeframe) == \
+        ("1h", "AMBIGUOUS", "up", (11.0, 12.0), "1d")
+    assert got.labels[0].at == datetime.fromtimestamp(1_700_000_000, UTC) and got.alternate_b_pct == 80.0

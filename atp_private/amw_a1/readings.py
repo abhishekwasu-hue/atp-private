@@ -1,0 +1,54 @@
+"""Owner G0 round 1: the child's chart readings (ew_chart_reading, one per timeframe) -> ATP's optional
+`EngineResult.chart_readings` (contract.ChartReading / CountLabel / KeyPoint). Only a mapping: every label, price and
+status is the plugin's own; nothing is added. A reading the contract refuses is left out (the others stay)."""
+from datetime import UTC, datetime
+
+TREND = ("up", "down")
+
+
+def _at(t):
+    return datetime.fromtimestamp(int(t), UTC)
+
+
+def _num(x):
+    return None if x is None else float(x)
+
+
+def to_readings(readings, contract, to_atp):
+    out = []
+    for tf, r in sorted((readings or {}).items()):
+        if tf not in to_atp or not isinstance(r, dict):
+            continue
+        wave = r.get("wave") or {}
+        larger = r.get("larger") or {}
+        alt = r.get("alternate") or {}
+        ctx = r.get("context") or {}
+        # owner G0 round 2b fix 5: why no next level - passed only to an ATP contract that has the field
+        fields = getattr(contract.ChartReading, "__dataclass_fields__", {})
+        extra = ({"next_note": r.get("next_note")} if r.get("next_note") in ("passed", "none")
+                 and "next_note" in fields else {})
+        area = r.get("area") or {}
+        if area.get("side") in ("demand", "supply") and "area_side" in fields:    # fix 4: the action area
+            extra.update(area_side=area["side"], area_low=_num(area.get("low")), area_high=_num(area.get("high")))
+        try:
+            out.append(contract.ChartReading(
+                timeframe=to_atp[tf], status=str(r.get("status") or "NONE"),
+                trend=r.get("trend") if r.get("trend") in TREND else None,
+                larger_pattern=larger.get("pattern"), larger_direction=larger.get("direction"),
+                larger_timeframe=to_atp[tf] if larger.get("pattern") else None,
+                wave_label=wave.get("label"), wave_state=wave.get("state"), wave_pattern=wave.get("pattern"),
+                b_pct=_num(wave.get("b_pct")),
+                labels=tuple(contract.CountLabel(at=_at(x["t"]), price=float(x["price"]), label=str(x["label"]),
+                                                 degree=int(x["degree"])) for x in r.get("labels") or []),
+                invalidation=_num(r.get("invalidation")),
+                next_levels=tuple(float(x) for x in (r.get("next") or [])[:2]),
+                deciding_level=_num(r.get("deciding_level")),
+                alternate_pattern=alt.get("pattern"), alternate_b_pct=_num(alt.get("b_pct")),
+                reasons=tuple(str(x) for x in r.get("reasons") or ()),
+                key_highs=tuple(contract.KeyPoint(at=_at(x["t"]), price=float(x["price"])) for x in r.get("key_highs") or []),
+                key_lows=tuple(contract.KeyPoint(at=_at(x["t"]), price=float(x["price"])) for x in r.get("key_lows") or []),
+                context_timeframe=to_atp.get(ctx.get("timeframe")) if ctx.get("timeframe") else None,
+                context_pattern=ctx.get("pattern"), context_leg=ctx.get("leg"), pending=r.get("pending"), **extra))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return tuple(out)

@@ -128,6 +128,9 @@ class Policy:
     time_window_frac: float = 0.10
     degree_ratio: float = 1 / 3
     overbalance_factor: float = 0.75
+    # Owner G0 round 1 (prompt 6 H4 flat guide): a flat whose B retraces less than `flat_min` of A has its weight
+    # multiplied by `flat_short_b_factor` (a guide, never a discard); the B % is reported with the reading.
+    flat_short_b_factor: float = 0.75
     time_scenario_factor: float = 1.25
     # Prompt 7 T0 (screenshot mode, data not a threshold): bar times whose candle column the screenshot could not read
     # cleanly (touching candles split at the thinnest column, digitize "split"); a duration over one is APPROXIMATE.

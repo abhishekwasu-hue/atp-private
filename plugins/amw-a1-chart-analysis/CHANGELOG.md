@@ -1,5 +1,23 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.23.0: owner G0 round 1, the chart reading (top-down count, consistency check, highest-weight primary)
+
+- Owner G0 round 2 ("Default yes"): R6 - a W-X-Y(-X-Z) count whose Y (Z) has not gone beyond W's (Y's) end is AMBIGUOUS
+  (reason `y_not_beyond_w`); nothing discarded.
+- `ew_chart_reading` (new): one chart reading per timeframe from the prompt 12 X2 top-down reading - the largest
+  structure labelled first (degree 0), the current count after it, the forming leg's sub-count (degree 1) only inside
+  its labelled parent leg; trend word, invalidation, at most two next levels (the trend wave's own projections not yet
+  reached, a correction's next leg, or after a complete count the prior retracements not yet reached); consistency
+  check (inval_side, trend_mismatch, target_passed, no_invalidation) -> AMBIGUOUS; complete or extending (the last
+  wave beyond the previous wave's end) with the deciding level; key highs / lows; higher-timeframe context.
+  `readings(frames)` reads several timeframes larger first, each the next one's context.
+- `ew_topdown`: the primary / following / forming count is the highest-WEIGHT reading (`_wkey`); each top-down step
+  has its own `max_candidates` budget; the higher timeframe's completed largest structure is judged on the smaller
+  timeframe's own bars and, at the same span, read first (a smaller timeframe never renames the same move).
+- `ew_likelihood`: a flat with B < `flat_min` x A has its weight multiplied by `Policy.flat_short_b_factor` (0.75);
+  the why text gives the B %.
+- `ew_engine.attach_top_down`: report["chart_reading"].
+
 ## 0.22.0: prompt 12, screenshot extraction, top-down degrees, one chart
 
 - X1 `digitize.extract_candles`: bar pitch from the image (periodogram with harmonics up to 6x), split of touching
