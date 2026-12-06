@@ -166,6 +166,20 @@ class Primary(unittest.TestCase):
         self.assertIs(TD._best([light, heavy]), heavy)
 
 
+class Origin(unittest.TestCase):
+    def test_an_origin_not_confirmed_starts_the_count_unverified(self):
+        """Owner G0 round 2b fix 2 (prompt 6 N5)."""
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=False, inval=1040)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
+                     (8, 1095, 1085, 1090)])
+        seen = CR.build(dict(td(cur), origin={"status": "VERIFIED"}), rows, P)
+        self.assertNotEqual(seen["status"], "UNVERIFIED")
+        cut = CR.build(dict(td(cur), origin={"status": "UNVERIFIED", "bars_from_edge": 0}), rows, P)
+        self.assertEqual(cut["status"], "UNVERIFIED")
+        self.assertEqual(cut["reasons"][0], "origin_not_visible")
+
+
 class NextOrReason(unittest.TestCase):
     def test_every_reading_has_next_levels_or_the_reason(self):
         cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=True)

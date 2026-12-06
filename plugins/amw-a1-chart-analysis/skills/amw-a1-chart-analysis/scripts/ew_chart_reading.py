@@ -248,7 +248,12 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
         context = {"timeframe": ctx["timeframe"], "pattern": (nest.get("pattern") if nest.get("nested") else big.get("pattern")),
                    "leg": nest.get("label") if nest.get("nested") else None}
     lg = td.get("largest") or {}
-    return {"status": "AMBIGUOUS" if reasons else "PRIMARY", "trend": "up" if trend > 0 else "down",
+    # owner G0 round 2b fix 2 (prompt 6 N5): a count whose origin is not a confirmed swing extreme of the larger structure
+    # (e.g. at / next to the first bars shown) starts UNVERIFIED - the panel says "origin not visible"
+    unverified = (td.get("origin") or {}).get("status") == "UNVERIFIED"
+    if unverified:
+        reasons = ["origin_not_visible"] + [x for x in reasons if x != "origin_not_visible"]
+    return {"status": "UNVERIFIED" if unverified else ("AMBIGUOUS" if reasons else "PRIMARY"), "trend": "up" if trend > 0 else "down",
             "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"},
             "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
             "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
