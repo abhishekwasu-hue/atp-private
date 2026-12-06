@@ -24,7 +24,7 @@ def vision_dir(tmp: str) -> str:
     base = Path(tmp)
     (base / "prompts").mkdir()
     (base / "references").mkdir()
-    (base / "prompts" / "system_ew_v1.md").write_text("<!-- prompt_version: test_v1 | x -->\nplaceholder prompt\n")
+    (base / "prompts" / "system_ew_v1.5.md").write_text("<!-- prompt_version: test_v1 | x -->\nplaceholder prompt\n")
     (base / "references" / "README.md").write_text("| Ref | File |\n|---|---|\n| R2 | b.png | y |\n| R1 | a.png | x |\n")
     for n in ("a.png", "b.png"):
         (base / "references" / n).write_bytes(_png())
@@ -43,6 +43,21 @@ def candles(n, minutes):
     return out
 
 
+def plan(**over):
+    p = {"type": "A", "setup_id": "S1", "side": "buy", "area": {"low": 99, "high": 100, "basis": "x"},
+         "trigger": "commitment candle", "invalidation": {"price": 98}, "projections": [{"price": 104}, {"price": 106}],
+         "bar_window": "5-12", "horizon_fit": "FITS", "Q4_status": "WAIT", "missing_step": "trigger",
+         "option": {"structure": "bull put spread",
+                    "legs": [{"action": "SELL", "type": "PE", "strike": 100, "price": 3.0},
+                             {"action": "BUY", "type": "PE", "strike": 95, "price": 1.0}],
+                    "net_per_lot": 2.0, "lots": 1, "net_total": 2.0, "max_profit": 2.0, "max_loss": 3.0,
+                    "breakeven": 98.0, "rr": "1:1.5", "n_d2": 0.7, "expected_move": 1.2, "theta_day": 0.1, "gamma": 0.01,
+                    "sold_distance": 1, "stop": "x", "chart_invalidation": "98", "expiry_fit": "ok", "ranked": [],
+                    "left_out": [], "inputs": "chain"}}
+    p.update(over)
+    return p
+
+
 def answer(**over):
     obj = {"status": "OK", "last": {"bar": 9, "price": 101.0, "live": False}, "degrees": {},
            "readings": [{"name": "P1", "pattern": "zigzag", "position": "C", "weight_pct": 60},
@@ -50,7 +65,11 @@ def answer(**over):
            "rejected": [], "time": [],
            "q": {"Q1": "up", "Q2": "C forming", "Q3": {"side": "buyer", "low": 99, "high": 100, "basis": "x"},
                  "Q4": {"status": "WAIT", "missing_step": "commitment candle"}, "Q5": {"price": 98, "basis": "A start"},
-                 "deciding": {"price": 102, "basis": "B end"}, "Q6": [{"price": 104, "basis": "C=A"}]},
+                 "deciding": {"price": 102, "basis": "B end"}, "Q6": [{"price": 104, "basis": "C=A"}],
+                 "plan_invalidation": {"price": 98, "basis": "A start"}, "plans": [plan()]},
+           "decision": {"action": "WAIT", "plan_ref": "A", "confidence_pct": 60, "wrong_if": "below 98",
+                        "ready_condition": "commitment candle in 99-100"},
+           "self_review": "checked",
            "draw": {"1H": {"labels": [{"bar": 2, "at": "high", "text": "A", "degree": "current"},
                                       {"bar": 99, "at": "low", "text": "B", "degree": "current"}],
                            "lines": [], "zones": [{"side": "buyer", "low": 99, "high": 100, "from_bar": 3}],

@@ -32,6 +32,53 @@ def report_html(status: str, report_mr: str) -> str:
     return "\n".join(out)
 
 
+def _v(x) -> str:
+    if isinstance(x, float):
+        return f"{x:,.2f}"
+    if isinstance(x, (list, tuple)):
+        return ", ".join(_v(i) for i in x)
+    if isinstance(x, dict):
+        return "; ".join(f"{k} {_v(v)}" for k, v in x.items() if v not in (None, "", []))
+    return "-" if x in (None, "") else str(x)
+
+
+def head_html(instrument: str, obj: dict, *, track_line: str, margins: dict | None = None,
+              mismatch: dict | None = None) -> str:
+    """Order 15 / 16: line 1 = the decision; line 2 = "Track record (last 20): <w> W / <l> L / <o> open"; then each plan
+    (compact line) and its option trade per trade instrument (legs, the model's numbers, broker margin = data, calc mismatch
+    lines). The model's values are shown as given. margins: {plan index: text} for the read instrument and
+    {"<plan index>:<INSTRUMENT>": text} for a trade instrument."""
+    from .draw import decision_line, plan_line
+    out = [f"<b>{html.escape(instrument)} | {html.escape(decision_line(obj))}</b>",
+           f"Track record (last 20): {html.escape(track_line)}"]
+    for i, p in enumerate((obj.get("q") or {}).get("plans") or []):
+        out.append("")
+        out.append(f"<b>{html.escape(plan_line(p))}</b>")
+        trades = [(instrument.upper(), p.get("option") or {}, (margins or {}).get(i))]
+        others = p.get("options") if isinstance(p.get("options"), dict) else {}
+        trades += [(str(n).upper(), o or {}, (margins or {}).get(f"{i}:{str(n).upper()}")) for n, o in others.items()]
+        for name, o, m in trades:
+            out += _option_lines(name, o, m, label=len(trades) > 1)
+        for line in (mismatch or {}).get(i, []):
+            out.append(f"<b>{html.escape(line)}</b>")
+    return "\n".join(out)
+
+
+def _option_lines(name: str, o: dict, margin: str | None, *, label: bool) -> list[str]:
+    head = f"{name} {_v(o.get('structure'))}: " if label else f"{_v(o.get('structure'))}: "
+    legs = "; ".join(f"{_v(g.get('action'))} {_v(g.get('type'))} {_v(g.get('strike'))} @ {_v(g.get('price'))}"
+                     for g in o.get("legs") or [])
+    out = [html.escape(head + legs),
+           html.escape(" | ".join(f"{k.replace('_', ' ')} {_v(o.get(k))}" for k in
+                                  ("lots", "net_per_lot", "net_total", "max_profit", "max_loss", "breakeven", "rr", "n_d2",
+                                   "expected_move", "theta_day", "gamma", "sold_distance") if o.get(k) not in (None, "")))]
+    for k in ("stop", "chart_invalidation", "expiry_fit"):
+        if o.get(k) not in (None, ""):
+            out.append(html.escape(f"{k.replace('_', ' ')}: {_v(o.get(k))}"))
+    out.append(html.escape(f"Broker margin: {margin if margin else 'not available'}"))
+    return out
+
+
 def split(text: str, limit: int = LIMIT) -> list[str]:
     """Split at line ends; a <pre> block cut in two is closed and reopened, so every part is valid HTML."""
     parts: list[str] = []
@@ -59,7 +106,8 @@ def split(text: str, limit: int = LIMIT) -> list[str]:
     return parts
 
 
-def send(http, token: str, chat_id: str, charts: list[tuple[str, bytes]], status: str, report_mr: str) -> list[dict]:
+def send(http, token: str, chat_id: str, charts: list[tuple[str, bytes]], status: str, report_mr: str,
+         head: str | None = None) -> list[dict]:
     """Album then report. `http` is the caller's httpx-like client (post(url, data=, files=)). Returns the API replies."""
     replies = []
     media = [{"type": "photo", "media": f"attach://c{i}"} for i in range(len(charts))]
@@ -71,7 +119,8 @@ def send(http, token: str, chat_id: str, charts: list[tuple[str, bytes]], status
         r = http.post(API.format(token=token, method="sendMediaGroup"),
                       data={"chat_id": chat_id, "media": json.dumps(media)}, files=files)
     replies.append(r.json())
-    for part in split(report_html(status, report_mr)):
+    body = report_html(status, report_mr)
+    for part in split(f"{head}\n\n{body}" if head else body):
         r = http.post(API.format(token=token, method="sendMessage"),
                       data={"chat_id": chat_id, "text": part, "parse_mode": "HTML", "disable_web_page_preview": "true"})
         replies.append(r.json())
