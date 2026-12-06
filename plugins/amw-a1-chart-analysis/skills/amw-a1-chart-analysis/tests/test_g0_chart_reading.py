@@ -163,6 +163,20 @@ class Primary(unittest.TestCase):
         self.assertIs(TD._best([light, heavy]), heavy)
 
 
+class AlternateDiffers(unittest.TestCase):
+    def test_the_same_pattern_is_never_the_alternate(self):
+        """Owner G0 round 2b fix 5: "triple_three or triple_three" is one reading - the alternate is another pattern."""
+        a = count("double_three", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=False, weight=50.0)
+        b = count("double_three", 1, [(1, 10), (2, 22), (3, 14), (4, 30)], complete=False, weight=49.0)
+        c = count("zigzag", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=False, weight=48.0)
+        out = TD.discrimination([a, b, c], 25.0, P)
+        self.assertEqual(out["primary"]["pattern"], "double_three")
+        self.assertEqual(out["alternate"]["pattern"], "zigzag")
+        alone = TD.discrimination([a, b], 25.0, P)
+        self.assertIsNone(alone["alternate"])
+        self.assertEqual(alone["status"], "PRIMARY")
+
+
 class FlatB(unittest.TestCase):
     def test_a_short_b_lowers_the_flat_weight_and_reports_its_percent(self):
         def flat(status):

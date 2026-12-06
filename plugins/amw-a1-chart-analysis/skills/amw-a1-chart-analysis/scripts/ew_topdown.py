@@ -778,7 +778,8 @@ def discrimination(pool: list[dict], last: float | None, policy: Policy, *, posi
         return None
     live = sorted(live, key=_wkey)                   # owner G0 round 1: the highest weight is the primary
     first = live[0]
-    second = next((c for c in live[1:] if _ckey(c) != _ckey(first)), None)
+    # owner G0 round 2b fix 5: the alternate is a DIFFERENT pattern ("triple_three or triple_three" is one reading, not two)
+    second = next((c for c in live[1:] if _ckey(c) != _ckey(first) and c["pattern"] != first["pattern"]), None)
 
     def view(c):
         return {"pattern": c["pattern"], "position": c.get("position") or position,
