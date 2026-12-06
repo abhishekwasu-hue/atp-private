@@ -336,7 +336,10 @@ def test_every_timeframe_gets_a_chart_reading_from_its_own_bars(frames5):
     for tf, r in got.items():
         closes = {b["t"] for b in (daily if tf == "1D" else frames5[tf]) if b["t"] <= cutoff}
         assert all(x["t"] in closes for x in r["labels"]), tf
-        assert r["status"] == ("AMBIGUOUS" if r["reasons"] else "PRIMARY") or r["status"] == "NONE"
+        # owner G0 round 2b fixes 2-3: an origin not visible or a leg without its inner count makes it UNVERIFIED
+        unverified = {"origin_not_visible", "leg_unchecked"} & set(r["reasons"])
+        assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if r["reasons"] else "PRIMARY") \
+            or r["status"] == "NONE"
         assert r["pending"] in (None, "zone visit", "closed break", "retest close")
     if "1D" in got and got["1H"]["context"]:
         assert got["1H"]["context"]["timeframe"] == "1D"
