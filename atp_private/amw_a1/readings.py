@@ -23,6 +23,9 @@ def to_readings(readings, contract, to_atp):
         larger = r.get("larger") or {}
         alt = r.get("alternate") or {}
         ctx = r.get("context") or {}
+        # owner G0 round 2b fix 5: why no next level - passed only to an ATP contract that has the field
+        extra = ({"next_note": r.get("next_note")} if r.get("next_note") in ("passed", "none")
+                 and "next_note" in getattr(contract.ChartReading, "__dataclass_fields__", {}) else {})
         try:
             out.append(contract.ChartReading(
                 timeframe=to_atp[tf], status=str(r.get("status") or "NONE"),
@@ -41,7 +44,7 @@ def to_readings(readings, contract, to_atp):
                 key_highs=tuple(contract.KeyPoint(at=_at(x["t"]), price=float(x["price"])) for x in r.get("key_highs") or []),
                 key_lows=tuple(contract.KeyPoint(at=_at(x["t"]), price=float(x["price"])) for x in r.get("key_lows") or []),
                 context_timeframe=to_atp.get(ctx.get("timeframe")) if ctx.get("timeframe") else None,
-                context_pattern=ctx.get("pattern"), context_leg=ctx.get("leg"), pending=r.get("pending")))
+                context_pattern=ctx.get("pattern"), context_leg=ctx.get("leg"), pending=r.get("pending"), **extra))
         except (ValueError, TypeError, KeyError):
             continue
     return tuple(out)

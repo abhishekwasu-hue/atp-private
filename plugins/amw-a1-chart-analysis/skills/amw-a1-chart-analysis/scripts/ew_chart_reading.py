@@ -210,6 +210,9 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
         if role_bad and "triangle" not in current["pattern"]:
             reasons.append("trend_mismatch")
     nxt = nxt[:2]
+    # owner G0 round 2b fix 5: no next level is always said with its reason - every book projection of this count is
+    # already passed ("passed"), or the count gives none ("none")
+    next_note = None if nxt else ("passed" if levels else "none")
     wave.update(pattern=current["pattern"], b_pct=_b_pct(current))
     reasons = list(dict.fromkeys(checks(trend, inval, nxt, last, extreme) + reasons + _combination(names, p)))
     alternate = None
@@ -249,7 +252,7 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
             "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"},
             "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
             "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
-            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight")}
+            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note}
 
 
 def _step(rows: list) -> int:

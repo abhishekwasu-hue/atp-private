@@ -79,6 +79,9 @@ class Readings(unittest.TestCase):
         self.assertEqual(r["deciding_level"], 1100.0)                 # beyond it: extending
         self.assertTrue(all(x > 1100 for x in r["next"]), r["next"])  # nothing already passed
         self.assert_consistent(r, rows)
+        # owner G0 round 2b fix 5: next levels or the reason - never neither
+        self.assertEqual(r["next_note"], None if r["next"] else r["next_note"])
+        self.assertTrue(r["next"] or r["next_note"] in ("passed", "none"))
 
     def test_a_correction_points_to_the_next_leg_and_the_trend_beyond_it(self):
         cur = count("impulse", 1, [(4, 1000), (5, 1080), (6, 1030)], complete=False, inval=1000)
@@ -161,6 +164,17 @@ class Primary(unittest.TestCase):
         out = TD.discrimination([light, heavy], 25.0, P)
         self.assertEqual(out["primary"]["pattern"], "double_three")
         self.assertIs(TD._best([light, heavy]), heavy)
+
+
+class NextOrReason(unittest.TestCase):
+    def test_every_reading_has_next_levels_or_the_reason(self):
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=True)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
+                     (8, 1000, 900, 905)])                              # the reaction runs past every retracement level
+        r = CR.build(td(cur), rows, P)
+        self.assertEqual(r["next"], [])
+        self.assertEqual(r["next_note"], "passed")
 
 
 class AlternateDiffers(unittest.TestCase):
