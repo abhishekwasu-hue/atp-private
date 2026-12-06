@@ -101,7 +101,8 @@ def action_area(trend: int | None, inval: float | None, last: float, leg: tuple[
     """Owner G0 round 2b fix 4: the action area - on the trend side only (between the invalidation and the last price),
     built from at least two independent measurements that agree within the typical bar range: (1) a book retracement
     level of the latest leg in the trend direction (Policy.prior_retracements) and (2) a prior swing level (a key
-    high / low). Its width is at least the typical bar range. None when no two measurements agree (no area is shown)."""
+    high / low). The area spans the two measurements (order 16: no minimum width). None when no two measurements
+    agree, or they coincide (no area is shown)."""
     if trend is None or inval is None or leg is None or not rows:
         return None
     tol = typical_range(rows)
@@ -121,10 +122,9 @@ def action_area(trend: int | None, inval: float | None, last: float, leg: tuple[
         return None
     _, f, w = pairs[0]
     low, high = min(f, w), max(f, w)
-    if high - low < tol:
-        mid = (low + high) / 2
-        low, high = mid - tol / 2, mid + tol / 2
-    low, high = max(low, lo_side), min(high, hi_side)      # never beyond the invalidation or the price
+    # order 16 (C12): no minimum width - the area spans the two agreeing measurements
+    if not high > low:
+        return None
     return {"side": "demand" if trend > 0 else "supply", "low": round(low, 2), "high": round(high, 2),
             "measures": ["retracement", "swing"]}
 

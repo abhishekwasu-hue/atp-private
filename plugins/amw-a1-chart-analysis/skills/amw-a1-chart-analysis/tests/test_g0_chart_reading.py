@@ -223,13 +223,15 @@ class ActionArea(unittest.TestCase):
     """Owner G0 round 2b fix 4."""
     ROWS = bars([(t, 1000 + t + 10, 1000 + t - 10, 1000 + t) for t in range(1, 30)])     # typical range 20
 
-    def test_two_measurements_that_agree_make_the_area_with_the_minimum_width(self):
+    def test_two_measurements_that_agree_make_the_area_spanning_them(self):
+        """Order 16 (C12): no minimum width - the area is the two agreeing measurements (the pair nearest the price)."""
         sw = [NS(price=1052.0, kind="HIGH", t=5)]
-        a = CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), sw, self.ROWS, P)      # 50% retracement = 1050
+        a = CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), sw, self.ROWS, P)
         self.assertEqual(a["side"], "demand")
         self.assertEqual(a["measures"], ["retracement", "swing"])
-        self.assertGreaterEqual(a["high"] - a["low"], 20.0 - 1e-9)
-        self.assertTrue(1000.0 < a["low"] < a["high"] < 1100.0)
+        fibs = [1100.0 - 100.0 * float(r) for r in P.prior_retracements]
+        f = min((x for x in fibs if abs(x - 1052.0) <= 20.0), key=lambda x: abs((x + 1052.0) / 2 - 1100.0))
+        self.assertEqual((a["low"], a["high"]), (round(min(f, 1052.0), 2), round(max(f, 1052.0), 2)))
 
     def test_one_measurement_alone_or_the_wrong_side_gives_no_area(self):
         far = [NS(price=1090.0, kind="HIGH", t=5)]                                      # no retracement within 20
