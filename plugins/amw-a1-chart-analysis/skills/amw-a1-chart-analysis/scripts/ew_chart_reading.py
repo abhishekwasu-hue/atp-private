@@ -262,6 +262,47 @@ def _step(rows: list) -> int:
     return gaps[len(gaps) // 2] if gaps else 0
 
 
+SHARED = ("status", "trend", "larger", "wave", "invalidation", "next", "next_note", "deciding_level", "alternate",
+          "reasons", "weight")
+
+
+def _leg_start(top: dict) -> int | None:
+    """The start time of the top count's current leg: the forming wave starts at the label before it; after a completed
+    count the reaction starts at its last label."""
+    zero = sorted((x for x in top.get("labels") or [] if x["degree"] == 0), key=lambda x: x["t"])
+    if not zero:
+        return None
+    forming = (top.get("wave") or {}).get("state") != "complete"
+    return int(zero[-2]["t"]) if forming and len(zero) >= 2 else int(zero[-1]["t"])
+
+
+def one_count(top: dict, top_tf: str, own: dict, first_t: int) -> dict:
+    """Owner G0 round 2b fix 1 - one instrument, one count per degree: a smaller timeframe shows the HIGHEST timeframe's
+    count (its degree-0 labels, trend word, wave, invalidation, next levels, status and reasons) and adds only its own
+    subdivision of the top count's current leg as degree 1. Its own key highs / lows stay. Labels before the smaller
+    chart's first bar are not on that chart and are left out."""
+    start = _leg_start(top)
+    zero = [dict(x) for x in top.get("labels") or [] if x["degree"] == 0 and int(x["t"]) >= first_t]
+    taken = {x["t"] for x in zero}
+    inner = []
+    if start is not None:
+        for x in own.get("labels") or []:
+            if int(x["t"]) <= start or x["t"] in taken:
+                continue
+            text = x["label"]
+            if x["degree"] == 0:
+                mark = text.endswith("?")
+                text = minor(text.rstrip("?")) + ("?" if mark else "")
+            inner.append({"t": int(x["t"]), "price": float(x["price"]), "label": text, "degree": 1})
+    inner = inner[-max(0, MAX_LABELS - len(zero)):] if len(zero) < MAX_LABELS else []
+    labels = sorted(zero[-MAX_LABELS:] + inner, key=lambda x: (x["t"], x["degree"]))
+    out = {k: top.get(k) for k in SHARED}
+    out.update(labels=labels, key_highs=own.get("key_highs") or [], key_lows=own.get("key_lows") or [],
+               context={"timeframe": top_tf, "pattern": (top.get("wave") or {}).get("pattern")
+                        or (top.get("larger") or {}).get("pattern"), "leg": (top.get("wave") or {}).get("label")})
+    return out
+
+
 def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
     """The chart reading of every timeframe in `frames` ({timeframe: closed bars}), larger timeframe first: each one's
     top-down structure is the next smaller one's context (prompt 12 X2.5; owner G0 round 1 D2: the daily count is the
@@ -285,4 +326,10 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
                            "bar_span": _step(rows)}
         except Exception:  # noqa: BLE001, S112 - that timeframe has no reading; the others still have theirs
             continue
+    # owner G0 round 2b fix 1: the highest timeframe with a count is the one count of the instrument
+    top_tf = next((tf for tf in order if tf in out and out[tf].get("labels")), None)
+    if top_tf is not None:
+        for tf in order:
+            if tf != top_tf and tf in out and order.index(tf) > order.index(top_tf):
+                out[tf] = one_count(out[top_tf], top_tf, out[tf], int(rows_of[tf][0]["t"]))
     return out

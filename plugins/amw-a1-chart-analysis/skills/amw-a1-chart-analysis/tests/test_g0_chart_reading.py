@@ -237,5 +237,33 @@ class WholePath(unittest.TestCase):
         self.assertIsNone(out["big"]["context"])
 
 
+    def test_one_instrument_one_count_per_degree(self):
+        """Owner G0 round 2b fix 1: every smaller timeframe shows the highest timeframe's count and trend word."""
+        rows = NB.bars(self.PATH)
+        slow = NB.bars(self.PATH, step=4 * NB.STEP)
+        out = CR.readings({"small": rows, "big": slow})
+        big, small = out["big"], out["small"]
+        for k in CR.SHARED:
+            self.assertEqual(small.get(k), big.get(k), k)
+        first = rows[0]["t"]
+        self.assertEqual([x for x in small["labels"] if x["degree"] == 0],
+                         [x for x in big["labels"] if x["degree"] == 0 and x["t"] >= first])
+        start = CR._leg_start(big)
+        self.assertTrue(all(x["t"] > start for x in small["labels"] if x["degree"] == 1))
+
+    def test_a_label_before_the_first_bar_is_not_on_the_smaller_chart(self):
+        top = {"labels": [{"t": 10, "price": 1.0, "label": "A", "degree": 0},
+                          {"t": 50, "price": 2.0, "label": "B", "degree": 0},
+                          {"t": 90, "price": 1.5, "label": "C?", "degree": 0}],
+               "wave": {"label": "C", "state": "forming", "pattern": "zigzag"}, "trend": "down"}
+        own = {"labels": [{"t": 60, "price": 1.9, "label": "W", "degree": 0},
+                          {"t": 70, "price": 1.95, "label": "X", "degree": 0},
+                          {"t": 40, "price": 1.2, "label": "Y", "degree": 0}], "key_highs": [], "key_lows": []}
+        r = CR.one_count(top, "big", own, first_t=30)
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 0], ["B", "C?"])
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], ["(w)", "(x)"])   # inside leg C only
+        self.assertEqual(r["trend"], "down")
+
+
 if __name__ == "__main__":
     unittest.main()
