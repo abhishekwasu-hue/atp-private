@@ -219,6 +219,33 @@ class Subdivision(unittest.TestCase):
         self.assertIn("leg_unchecked", u["reasons"])
 
 
+class ActionArea(unittest.TestCase):
+    """Owner G0 round 2b fix 4."""
+    ROWS = bars([(t, 1000 + t + 10, 1000 + t - 10, 1000 + t) for t in range(1, 30)])     # typical range 20
+
+    def test_two_measurements_that_agree_make_the_area_with_the_minimum_width(self):
+        sw = [NS(price=1052.0, kind="HIGH", t=5)]
+        a = CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), sw, self.ROWS, P)      # 50% retracement = 1050
+        self.assertEqual(a["side"], "demand")
+        self.assertEqual(a["measures"], ["retracement", "swing"])
+        self.assertGreaterEqual(a["high"] - a["low"], 20.0 - 1e-9)
+        self.assertTrue(1000.0 < a["low"] < a["high"] < 1100.0)
+
+    def test_one_measurement_alone_or_the_wrong_side_gives_no_area(self):
+        far = [NS(price=1090.0, kind="HIGH", t=5)]                                      # no retracement within 20
+        self.assertIsNone(CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), far, self.ROWS, P))
+        above = [NS(price=1150.0, kind="HIGH", t=5)]                                    # beyond the price: not trend side
+        self.assertIsNone(CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), above, self.ROWS, P))
+        self.assertIsNone(CR.action_area(None, 1000.0, 1100.0, (1000.0, 1100.0), far, self.ROWS, P))
+
+    def test_a_smaller_timeframe_keeps_its_area_only_on_the_one_counts_trend_side(self):
+        top = {"labels": [], "trend": "up", "wave": None}
+        own = {"labels": [], "area": {"side": "supply", "low": 1.0, "high": 2.0}, "key_highs": [], "key_lows": []}
+        self.assertIsNone(CR.one_count(top, "big", own, 0)["area"])
+        own["area"]["side"] = "demand"
+        self.assertEqual(CR.one_count(top, "big", own, 0)["area"]["side"], "demand")
+
+
 class NextOrReason(unittest.TestCase):
     def test_every_reading_has_next_levels_or_the_reason(self):
         cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=True)

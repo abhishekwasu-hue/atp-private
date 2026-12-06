@@ -24,8 +24,12 @@ def to_readings(readings, contract, to_atp):
         alt = r.get("alternate") or {}
         ctx = r.get("context") or {}
         # owner G0 round 2b fix 5: why no next level - passed only to an ATP contract that has the field
+        fields = getattr(contract.ChartReading, "__dataclass_fields__", {})
         extra = ({"next_note": r.get("next_note")} if r.get("next_note") in ("passed", "none")
-                 and "next_note" in getattr(contract.ChartReading, "__dataclass_fields__", {}) else {})
+                 and "next_note" in fields else {})
+        area = r.get("area") or {}
+        if area.get("side") in ("demand", "supply") and "area_side" in fields:    # fix 4: the action area
+            extra.update(area_side=area["side"], area_low=_num(area.get("low")), area_high=_num(area.get("high")))
         try:
             out.append(contract.ChartReading(
                 timeframe=to_atp[tf], status=str(r.get("status") or "NONE"),

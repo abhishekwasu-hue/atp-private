@@ -90,6 +90,45 @@ def leg_problems(count: dict | None, *, forming: bool) -> list[tuple[str, int]]:
     return out
 
 
+def typical_range(rows: list) -> float:
+    """The instrument's typical bar range on this timeframe: the median high - low of the bars read."""
+    r = sorted(_f(x, "high") - _f(x, "low") for x in rows)
+    return r[len(r) // 2] if r else 0.0
+
+
+def action_area(trend: int | None, inval: float | None, last: float, leg: tuple[float, float] | None,
+                swings: list, rows: list, policy) -> dict | None:
+    """Owner G0 round 2b fix 4: the action area - on the trend side only (between the invalidation and the last price),
+    built from at least two independent measurements that agree within the typical bar range: (1) a book retracement
+    level of the latest leg in the trend direction (Policy.prior_retracements) and (2) a prior swing level (a key
+    high / low). Its width is at least the typical bar range. None when no two measurements agree (no area is shown)."""
+    if trend is None or inval is None or leg is None or not rows:
+        return None
+    tol = typical_range(rows)
+    if tol <= 0:
+        return None
+    lo_side, hi_side = (min(inval, last), max(inval, last))
+
+    def inside(x):
+        return lo_side < x < hi_side
+    s, e = leg
+    fibs = [e - (e - s) * float(r) for r in policy.prior_retracements]
+    fibs = [x for x in fibs if inside(x)]
+    lv = [float(w.price) for w in swings if inside(float(w.price))]
+    pairs = sorted(((abs(f - w), f, w) for f in fibs for w in lv if abs(f - w) <= tol),
+                   key=lambda x: (abs((x[1] + x[2]) / 2 - last), x[0]))
+    if not pairs:
+        return None
+    _, f, w = pairs[0]
+    low, high = min(f, w), max(f, w)
+    if high - low < tol:
+        mid = (low + high) / 2
+        low, high = mid - tol / 2, mid + tol / 2
+    low, high = max(low, lo_side), min(high, hi_side)      # never beyond the invalidation or the price
+    return {"side": "demand" if trend > 0 else "supply", "low": round(low, 2), "high": round(high, 2),
+            "measures": ["retracement", "swing"]}
+
+
 def clean_first(pool: list) -> list:
     """Owner G0 round 2b fix 3: a count may be drawn only when its legs hold their inner counts - the counts that pass
     come first (the highest weight among them is the primary, owner G0 round 1); the rest keep their order after them."""
@@ -278,6 +317,16 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
         context = {"timeframe": ctx["timeframe"], "pattern": (nest.get("pattern") if nest.get("nested") else big.get("pattern")),
                    "leg": nest.get("label") if nest.get("nested") else None}
     lg = td.get("largest") or {}
+    # the latest leg in the trend direction: the forming wave when it runs with the trend, else the leg it corrects
+    leg = None
+    if trend is not None and len(p) >= 2 and extreme is not None:
+        base = p[-1] if complete else p[-2]                  # after a complete count the reaction starts at its end
+        moving = 1 if extreme > base else -1 if extreme < base else 0
+        if moving == trend:
+            leg = (base, extreme)
+        elif not complete and len(p) >= 3:
+            leg = (p[-3], p[-2])                             # the forming wave corrects the leg before it
+    area = action_area(trend, inval, last, leg, swings, rows, policy)
     # owner G0 round 2b fix 2 (prompt 6 N5): a count whose origin is not a confirmed swing extreme of the larger structure
     # (e.g. at / next to the first bars shown) starts UNVERIFIED - the panel says "origin not visible"
     unverified = (td.get("origin") or {}).get("status") == "UNVERIFIED"
@@ -295,7 +344,7 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
             "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"},
             "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
             "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
-            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note}
+            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note, "area": area}
 
 
 def _step(rows: list) -> int:
@@ -306,7 +355,7 @@ def _step(rows: list) -> int:
 
 
 SHARED = ("status", "trend", "larger", "wave", "invalidation", "next", "next_note", "deciding_level", "alternate",
-          "reasons", "weight")
+          "reasons", "weight")       # the action area is each timeframe's own (its own bars' typical range)
 
 
 def _leg_start(top: dict) -> int | None:
@@ -340,6 +389,9 @@ def one_count(top: dict, top_tf: str, own: dict, first_t: int) -> dict:
     inner = inner[-max(0, MAX_LABELS - len(zero)):] if len(zero) < MAX_LABELS else []
     labels = sorted(zero[-MAX_LABELS:] + inner, key=lambda x: (x["t"], x["degree"]))
     out = {k: top.get(k) for k in SHARED}
+    area = own.get("area")
+    want = {"up": "demand", "down": "supply"}.get(top.get("trend"))
+    out["area"] = area if area and area.get("side") == want else None     # fix 4: the trend side of the ONE count only
     out.update(labels=labels, key_highs=own.get("key_highs") or [], key_lows=own.get("key_lows") or [],
                context={"timeframe": top_tf, "pattern": (top.get("wave") or {}).get("pattern")
                         or (top.get("larger") or {}).get("pattern"), "leg": (top.get("wave") or {}).get("label")})
