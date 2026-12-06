@@ -271,6 +271,32 @@ class AlternateDiffers(unittest.TestCase):
         self.assertEqual(alone["status"], "PRIMARY")
 
 
+    def test_the_alternate_differs_from_the_count_drawn(self):
+        """Owner G0 round 2b fix 5: the drawn count need not be the weighed primary - when the weighed alternate names the
+        drawn form, the alternate shown is the weighed primary; when both name it, there is no alternate."""
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1070, 1060, 1065)])
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1070)], complete=False, inval=1000)
+        view = lambda pattern: {"pattern": pattern, "anchors": [], "weight": 1.0}
+        disc = {"status": "AMBIGUOUS", "primary": view("flat"), "alternate": view("zigzag"), "deciding_level": None}
+        r = CR.build(td(cur), rows, P, disc=disc)
+        self.assertEqual(r["alternate"]["pattern"], "flat")
+        self.assertIn("margin", r["reasons"])
+        one = CR.build(td(cur), rows, P, disc=dict(disc, primary=view("zigzag")))
+        self.assertIsNone(one["alternate"])
+        self.assertNotIn("margin", one["reasons"])
+
+    def test_primary_and_alternate_are_weighed_among_counts_whose_legs_pass(self):
+        """Owner G0 round 2b fix 3: a heavier count with an unresolved leg is not the weighed primary when a clean one
+        exists (discrimination re-orders by weight)."""
+        heavy = count("zigzag", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=False, weight=60.0, subs=[None, 3, 5])
+        clean = count("double_three", 1, [(1, 10), (2, 22), (3, 14), (4, 30)], complete=False, weight=50.0)
+        pool = CR.clean_first([heavy, clean])
+        ok = [c for c in pool if not CR.leg_problems(c, forming=not c.get("complete"))]
+        self.assertEqual(TD.discrimination(ok or pool, 25.0, P)["primary"]["pattern"], "double_three")
+        self.assertEqual(TD.discrimination(pool, 25.0, P)["primary"]["pattern"], "zigzag")     # without the filter
+
+
 class FlatB(unittest.TestCase):
     def test_a_short_b_lowers_the_flat_weight_and_reports_its_percent(self):
         def flat(status):

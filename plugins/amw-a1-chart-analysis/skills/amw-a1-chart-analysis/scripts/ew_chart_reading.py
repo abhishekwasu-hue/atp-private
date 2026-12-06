@@ -285,9 +285,15 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
     wave.update(pattern=current["pattern"], b_pct=_b_pct(current))
     reasons = list(dict.fromkeys(checks(trend, inval, nxt, last, extreme) + reasons + _combination(names, p)))
     alternate = None
-    if disc and disc.get("status") == "AMBIGUOUS":
+    # owner G0 round 2b fix 5: the alternate differs from the count DRAWN (`current`, which need not be the weighed
+    # primary): when the weighed alternate is the drawn form, the other live count is the weighed primary; when both
+    # name the drawn form there is one reading, not two
+    alt = (disc or {}).get("alternate") or {}
+    if alt.get("pattern") == current["pattern"]:
+        prim = (disc or {}).get("primary") or {}
+        alt = prim if prim.get("pattern") != current["pattern"] else {}
+    if disc and disc.get("status") == "AMBIGUOUS" and alt.get("pattern"):
         reasons.insert(0, "margin")
-        alt = disc.get("alternate") or {}
         alternate = {"pattern": alt.get("pattern"), "b_pct": None}
         if alt.get("anchors") and "flat" in str(alt.get("pattern")) and len(alt["anchors"]) >= 3:
             q = alt["anchors"]
@@ -415,7 +421,10 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
             from types import SimpleNamespace
             td = TD.analyze(rows, policy, context=context)
             td["_pool"] = clean_first(td.get("_pool") or [])
-            disc = TD.discrimination(td["_pool"], float(rows[-1]["close"]), policy)
+            # owner G0 round 2b fix 3: the primary and the alternate are weighed among the counts whose legs pass when any
+            # does (discrimination re-orders by weight, so the clean-first order alone would be lost there)
+            clean = [c for c in td["_pool"] if c and not leg_problems(c, forming=not c.get("complete"))]
+            disc = TD.discrimination(clean or td["_pool"], float(rows[-1]["close"]), policy)
             out[tf] = build(td, [SimpleNamespace(**r) for r in rows], policy, disc=disc)
             if td.get("largest"):
                 context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
