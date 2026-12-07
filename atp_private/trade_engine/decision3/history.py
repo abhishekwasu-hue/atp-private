@@ -415,7 +415,7 @@ def level_history_daily(symbol, frames, window_start, log_fn=None):
     """Abhi Z-1t: Daily bars strictly BEFORE the 15M window (`window_start` = its first day) as history for Daily levels (Q40 prior
     levels, Daily trend warm-up) — the same role as live's Upstox Daily (`engine3_live`). frames = DataFrames, older first (a later one
     wins on the same day). NIFTY: holdout-dated rows are allowed ONLY when the whole window is after the holdout end (window_start ≥
-    data_policy.CONTAMINATED_START); otherwise HoldoutError. Every use is logged: "holdout daily bars used as level history: n bars".
+    data_policy.HOLDOUT_END_EXCL); otherwise HoldoutError. Every use is logged: "holdout daily bars used as level history: n bars".
     Returns (daily DataFrame, n holdout bars used)."""
     from atp_private.trade_engine.elliott import data_policy as DP
     ws = pd.Timestamp(window_start).normalize()
@@ -428,7 +428,7 @@ def level_history_daily(symbol, frames, window_start, log_fn=None):
     if is_nifty(symbol):
         hold = d["timestamp"].map(lambda x: DP.period(x) == "HOLDOUT").to_numpy(bool)
         n = int(hold.sum())
-        if n and ws < DP.CONTAMINATED_START:
+        if n and ws < DP.HOLDOUT_END_EXCL:
             raise DP.HoldoutError(f"{symbol}: holdout Daily bars as level history only for a 15M window after the holdout end "
                                   f"(window starts {ws.date()}) — refused")
         if n:
@@ -443,7 +443,7 @@ def read_level_history(path, symbol, window_start):
     here: pass the frame on to `level_history_daily`, which logs the holdout use once for the combined history. Returns the frame."""
     from atp_private.trade_engine.elliott import data_policy as DP
     if os.path.basename(str(path)) in DP.HOLDOUT_FILES and (not is_nifty(symbol) or
-                                                             pd.Timestamp(window_start).normalize() < DP.CONTAMINATED_START):
+                                                             pd.Timestamp(window_start).normalize() < DP.HOLDOUT_END_EXCL):
         raise DP.HoldoutError(f"{os.path.basename(str(path))}: holdout file — only as NIFTY level history for a window after the holdout end")
     return level_history_daily(symbol, [_read(path)], window_start, log_fn=lambda _m: None)[0]
 
