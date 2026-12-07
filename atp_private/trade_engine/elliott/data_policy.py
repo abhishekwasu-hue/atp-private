@@ -29,6 +29,7 @@ CONTAMINATED_END = pd.Timestamp("2026-10-08 23:59:59")
 # सीमा नेहमी exclusive (`< पुढचा दिवस`) — sub-second/तास कुठलाही असला तरी period() आणि check_range() एकच उत्तर देतात
 _VAL_END_X = pd.Timestamp("2026-07-01")
 _HOLDOUT_END_X = pd.Timestamp("2025-01-01")
+HOLDOUT_END_EXCL = _HOLDOUT_END_X                       # holdout चा शेवट (exclusive) — बाहेरच्या modules साठी
 _IS_END_X = pd.Timestamp("2022-01-01")
 _CONT_END_X = pd.Timestamp("2026-10-09")
 
@@ -90,6 +91,9 @@ def filter_allowed(df, purpose="research", col="timestamp"):
 HOLDOUT_FILES = set()
 # Abhi (holdout 2022-2024): no file is holdout-only any more. `nifty50_daily_extension.parquet` (2024-03-28 → 2026-08-20) is read
 # like any file: load_parquet / filter_allowed drop only its 2024 (HOLDOUT) rows. Before: M56 O2 (D4) refused the whole file.
+# Q33 (unchanged): the live NIFTY Daily is NOT filtered — owner decision Q33 (docs/archive/OPEN_QUESTIONS_CLOSED.md: "engine पूर्ण
+#   history वर (warm-up); NIFTY holdout तारखांचा output नाही"; Q39 / Q40): holdout Daily candles are warm-up input only (trend /
+#   protected state); no holdout date reaches an output (history.sealed_fn). Live NIFTY 15M / 5M / 1m are filtered (engine3_live).
 
 
 def load_parquet(path, purpose="research", col="timestamp"):

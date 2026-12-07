@@ -24,7 +24,7 @@ def guard(df, col="timestamp", instrument=None):
     if not INS.holdout(instrument):
         return df
     ts = pd.to_datetime(df[col])
-    bad = ts[(ts >= DP.HOLDOUT_START) & (ts < DP.CONTAMINATED_START)]
+    bad = ts[(ts >= DP.HOLDOUT_START) & (ts < DP.HOLDOUT_END_EXCL)]
     if len(bad):
         raise DP.HoldoutError(f"sealed holdout चे {len(bad)} rows engine मध्ये — परवानगी नाही")
     return df

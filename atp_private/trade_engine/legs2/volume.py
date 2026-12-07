@@ -24,7 +24,7 @@ def _segment(day):
 
 def no_holdout(df):
     ts = pd.to_datetime(df["timestamp"])
-    return df[~((ts >= DP.HOLDOUT_START) & (ts < DP.CONTAMINATED_START))]
+    return df[~((ts >= DP.HOLDOUT_START) & (ts < DP.HOLDOUT_END_EXCL))]
 
 
 def expiry_of(fut):
