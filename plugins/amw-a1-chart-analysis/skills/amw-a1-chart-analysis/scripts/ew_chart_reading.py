@@ -32,6 +32,16 @@ R8 Owner G0 round 4 fix 2: the largest structure is resolved first (ew_topdown.l
    drawn and not used as the larger structure: `unresolved` names the form and each such leg with why, and the count that
    follows it is the working count with its own verification.
 R9 Owner G0 round 4 fix 3: a pattern is drawn with every leg label or not at all (labels are kept / dropped per pattern).
+R10 Owner G0 round 5 fix 1 - the trade side: when Q1 is opposite to the current wave of a corrective count, the panel's
+   invalidation is the Q1-side plan's - the correction's end (beyond it the correction is extending) - on the other
+   side of price from the plan's next levels; the count's own invalidation stays as `count_invalidation` (Details). The
+   R3 checks run on these panel values (failure -> AMBIGUOUS with the reason).
+R11 Owner G0 round 5 fix 2: the move from the correction's end is counted (ew_topdown.after_count: M3 rules,
+   subdivisions, guides, weights), top-down - the first timeframe whose readings give a judged count of 3+ legs, else
+   the bare legs - and stated as `new_move` (the forming wave, each leg's PR / TR). "Complete or extending" stays with
+   its deciding level.
+R12 Owner G0 round 5 fix 3: next levels for the Q1-side plan (plan_levels): the new move's book projections, the whole
+   correction's retracements, previous structure extremes; "none" / "passed" says why there is none.
 Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
 on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
 the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
@@ -258,6 +268,87 @@ def trend_leg(q1: int, anchors: list, rows: list) -> tuple[float, float] | None:
     return None
 
 
+def correction_end(count: dict, anchors: list, rows: list, q1: int) -> tuple[int, float] | None:
+    """R10 (owner G0 round 5 fix 1): when Q1 is opposite to the current wave of a corrective count, the end of that
+    correction so far - (bar time, price) of the current wave's extreme - where the Q1-side plan starts; else None."""
+    if not q1 or len(anchors) < 2 or _family(count.get("pattern")) != "corrective":
+        return None
+    wdir = 1 if float(anchors[-1][1]) > float(anchors[-2][1]) else -1
+    if wdir != -q1:
+        return None
+    got = _extreme_at(rows, int(anchors[-2][0]), wdir)
+    end = (int(anchors[-1][0]), float(anchors[-1][1]))
+    return (int(got[1]), float(got[0])) if got is not None and wdir * (got[0] - end[1]) >= 0 else end
+
+
+def _bar_index(rows: list, t: int) -> int:
+    return next((i for i, r in enumerate(rows) if _t(r) >= t), len(rows) - 1)
+
+
+def new_move(after: dict | None, rows: list, q1: int) -> dict | None:
+    """R11 (owner G0 round 5 fix 2): the count of the move after a correction's end - the forming wave ("4", "B", ...)
+    with each leg's price ratio (PR) and time ratio in bars (TR): a leg with the move against its first leg, a leg
+    against the move against the leg it corrects. The last leg runs to its extreme
+    so far; once price has gone beyond the end of the leg before it the other way, the next leg is forming (as R5 /
+    the forming count in build). None without a leg."""
+    from ew_readings import _label_set
+    if not after or len(after.get("anchors") or []) < 2:
+        return None
+    a = [(int(x[0]), float(x[1])) for x in after["anchors"]]
+    pattern = after.get("pattern")
+    names = _label_set(pattern) if pattern else ["0", "1", "2", "3", "4", "5"]
+    ld = 1 if a[-1][1] > a[-2][1] else -1
+    beyond = _extreme_at(rows, a[-1][0], ld)
+    if beyond is not None and ld * (beyond[0] - a[-1][1]) > 0:
+        a[-1] = (beyond[1], beyond[0])                      # the last leg has gone further: its extreme so far
+    else:
+        nxt = _extreme_at(rows, a[-1][0], -ld)
+        if nxt is not None and len(a) < len(names) and -ld * (nxt[0] - a[-2][1]) > 0:
+            a.append((nxt[1], nxt[0]))                      # beyond the leg before it: the next leg is forming
+    label = names[len(a) - 1] if len(a) - 1 < len(names) else str(len(a) - 1)
+    if not pattern:
+        label = {"1": "1 (or A)", "2": "2 (or B)"}.get(label, label)
+    legs = []
+    for k in range(1, len(a)):
+        txt = f"{names[k] if k < len(names) else k} at {a[k][1]:.2f}"
+        if k >= 2:
+            # a leg with the move is measured against its first leg (3 / 5 / C vs 1 / A), a leg against it against the
+            # leg it corrects (2 / 4 / B)
+            j = 1 if k % 2 == 1 else k - 1
+            prev, cur = abs(a[j][1] - a[j - 1][1]), abs(a[k][1] - a[k - 1][1])
+            tp = max(1, _bar_index(rows, a[j][0]) - _bar_index(rows, a[j - 1][0]))
+            tc = max(1, _bar_index(rows, a[k][0]) - _bar_index(rows, a[k - 1][0]))
+            if prev > 0:
+                txt += f" (PR {cur / prev:.2f} of {names[j] if j < len(names) else j}, TR {tc / tp:.2f})"
+        legs.append(txt)
+    return {"direction": "up" if q1 > 0 else "down", "wave": label, "pattern": pattern, "state": "forming",
+            "legs": legs, "_anchors": a}
+
+
+def plan_levels(move: dict | None, count_anchors: list, end: tuple[int, float], reached: float, q1: int, swings: list,
+                policy) -> tuple[list[float], str | None]:
+    """R12 (owner G0 round 5 fix 3): the Q1-side plan's next levels - the new move's book projections (its forming wave
+    with the trend: that wave's own; a correction inside it: the leg after it, from the correction's extreme), the
+    whole correction's Policy.prior_retracements and the previous structure extremes (the correction's own anchors and
+    the key swings) - beyond the extreme reached since the correction's end, nearest first, at most two. With none:
+    the reason ("passed": all already reached; "none": nothing applies)."""
+    from ew_engine import count_levels
+    levels: list[float] = []
+    if move and move.get("pattern"):
+        a = move["_anchors"]
+        ld = 1 if a[-1][1] > a[-2][1] else -1
+        base = {"pattern": move["pattern"], "direction": q1, "anchors": [(t, p, t) for t, p in (a[:-1] if ld == q1 else a)]}
+        levels += [float(lv["price"]) for lv in count_levels(base) if lv.get("price") is not None]
+    start = float(count_anchors[0][1]) if count_anchors else None
+    if start is not None and q1 * (start - end[1]) > 0:
+        levels += [end[1] + (start - end[1]) * float(r) for r in policy.prior_retracements]
+    levels += [float(x[1]) for x in count_anchors[:-1]]
+    levels += [float(s.price) for s in swings if (s.kind == "HIGH") == (q1 > 0)]
+    cand = sorted({round(x, 2) for x in levels if q1 * (x - end[1]) > 0}, key=lambda x: q1 * x)
+    ahead = [x for x in cand if q1 * (x - reached) > 0]
+    return ahead[:2], (None if ahead else ("passed" if cand else "none"))
+
+
 def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
     """The chart reading of one timeframe from ew_topdown.analyze's output (with its private keys)."""
     from ew_engine import count_levels
@@ -351,7 +442,8 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
     # already passed ("passed"), or the count gives none ("none")
     next_note = None if nxt else ("passed" if levels else "none")
     wave.update(pattern=current["pattern"], b_pct=_b_pct(current))
-    reasons = list(dict.fromkeys(checks(trend, inval, nxt, last, extreme) + reasons + _combination(names, p)))
+    own_checks = checks(trend, inval, nxt, last, extreme)
+    reasons = list(dict.fromkeys(own_checks + reasons + _combination(names, p)))
     alternate = None
     # owner G0 round 2b fix 5: the alternate differs from the count DRAWN (`current`, which need not be the weighed
     # primary): when the weighed alternate is the drawn form, the other live count is the weighed primary; when both
@@ -425,9 +517,11 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
             "unresolved": {"pattern": largest["pattern"], "direction": "up" if _direction(largest) > 0 else "down",
                            "legs": unresolved} if unresolved else None,
             "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
+            "count_invalidation": None, "new_move": None,
             "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
             "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note, "area": area,
-            "_anchors": [(int(x[0]), float(x[1])) for x in a]}
+            "_anchors": [(int(x[0]), float(x[1])) for x in a], "_count_checks": own_checks,
+            "_end": correction_end(current, a, rows, q1)}
 
 
 def _step(rows: list) -> int:
@@ -437,8 +531,8 @@ def _step(rows: list) -> int:
     return gaps[len(gaps) // 2] if gaps else 0
 
 
-SHARED = ("status", "trend", "larger", "unresolved", "wave", "invalidation", "next", "next_note", "deciding_level",
-          "alternate", "reasons", "weight")       # the action area is measured on each timeframe's own bars
+SHARED = ("status", "trend", "larger", "unresolved", "wave", "invalidation", "count_invalidation", "new_move", "next",
+          "next_note", "deciding_level", "alternate", "reasons", "weight")       # the action area is measured on each timeframe's own bars
 MINOR_SETS = (["a", "b", "c"], ["i", "ii", "iii", "iv", "v"], ["w", "x", "y", "x", "z"], ["a", "b", "c", "d", "e"])
 
 
@@ -507,6 +601,62 @@ def one_count(top: dict, top_tf: str, own: dict, first_t: int, span: int = 0, *,
     return out
 
 
+def _end_on(rows: list, end: tuple[int, float], span: int, q1: int) -> int | None:
+    """The bar of a smaller chart inside the larger bar (t - span, t] (t = close time) whose low (Q1 up) / high IS the
+    correction's end price; else that window's extreme bar; None when the window has no bar here."""
+    key = "low" if q1 > 0 else "high"
+    win = [r for r in rows if end[0] - max(1, span) < _t(r) <= end[0]]
+    if not win:
+        return None
+    hit = [r for r in win if _f(r, key) == end[1]]
+    return _t(hit[0] if hit else (min if q1 > 0 else max)(win, key=lambda r: _f(r, key)))
+
+
+def trade_side(top: dict, top_tf: str, order: list, rows_of: dict, swings_of: dict, policy, q1: int) -> None:
+    """R10-R12 (owner G0 round 5 fixes 1-3) on the one count of the instrument: when Q1 is opposite to the current
+    corrective wave, the panel shows the Q1-side plan - invalidation = the correction's end (beyond it the correction is
+    extending), the count's own invalidation kept as `count_invalidation` (Details), the new move from that end counted
+    top-down (the first timeframe whose readings give a judged count of 3+ legs, else the bare legs on the first that
+    has any), the plan's next levels, and the R3 consistency check run on these panel values."""
+    import ew_topdown as TD
+    from types import SimpleNamespace
+    end = top["_end"]
+    span = _step(rows_of[top_tf])
+    move, used, bare = None, None, None
+    for tf in order[order.index(top_tf):]:
+        rows = rows_of.get(tf) or []
+        t = end[0] if tf == top_tf else _end_on(rows, end, span, q1)
+        if t is None or len(rows) < 3:
+            continue
+        try:
+            after = TD.after_count(rows, policy, t, q1)
+        except Exception:  # noqa: BLE001 - that timeframe gives no count of the new move
+            continue
+        got = new_move(after, [SimpleNamespace(**r) for r in rows], q1)
+        if got is None:
+            continue
+        if after.get("pattern"):
+            move, used = got, tf
+            break
+        bare = bare or (got, tf)
+    if move is None and bare is not None:
+        move, used = bare
+    rows = [SimpleNamespace(**r) for r in rows_of[top_tf]]
+    last = _f(rows[-1], "close")
+    far = _extreme_at(rows, end[0], q1)
+    reached = end[1] if far is None or q1 * (far[0] - end[1]) <= 0 else far[0]
+    nxt, note = plan_levels(move, top.get("_anchors") or [], end, max(reached, last) if q1 > 0 else min(reached, last),
+                            q1, swings_of.get(top_tf) or [], policy)
+    kept = [r for r in top.get("reasons") or [] if r not in (top.get("_count_checks") or [])]
+    reasons = list(dict.fromkeys(checks(q1, end[1], nxt, last, reached) + kept))
+    top.update(count_invalidation=top.get("invalidation"), invalidation=round(end[1], 2), next=nxt, next_note=note,
+               new_move=None if move is None else dict({k: v for k, v in move.items() if not k.startswith("_")},
+                                                         timeframe=used),
+               reasons=reasons)
+    if top.get("status") != "UNVERIFIED":
+        top["status"] = "AMBIGUOUS" if set(reasons) - {"largest_unresolved"} else "PRIMARY"
+
+
 def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
     """The chart reading of every timeframe in `frames` ({timeframe: closed bars}), larger timeframe first: each one's
     top-down structure is the next smaller one's context (prompt 12 X2.5; owner G0 round 1 D2: the daily count is the
@@ -540,6 +690,8 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
     if top_tf is not None:
         top = out[top_tf]
         q1 = {"up": 1, "down": -1}.get(top.get("trend"), 0)
+        if top.get("_end") is not None:
+            trade_side(top, top_tf, order, rows_of, swings_of, policy, q1)
         shared = None
         for tf in order:
             if tf != top_tf and tf in out and order.index(tf) > order.index(top_tf):

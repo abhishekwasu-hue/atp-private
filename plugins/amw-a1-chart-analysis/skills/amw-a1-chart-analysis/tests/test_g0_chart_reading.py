@@ -445,5 +445,63 @@ class WholePath(unittest.TestCase):
         self.assertEqual([x["t"] for x in CR._mapped(shared[0], 5, rows)], [58, 68, 88])
 
 
+
+class TradeSide(unittest.TestCase):
+    """Owner G0 round 5 fixes 1-3 (R10-R12): the Q1-side plan after a correction."""
+
+    ROWS = [NS(t=t, open=c, high=h, low=lo, close=c) for t, h, lo, c in
+            ((1, 20, 19, 19.5), (2, 19.6, 12, 12.5), (3, 16, 12.4, 15.5), (4, 15.8, 10, 10.2), (5, 13, 10.1, 12.8),
+             (6, 12.9, 11.2, 11.4), (7, 14.2, 11.3, 14.0), (8, 14.1, 12.6, 12.9))]
+
+    def test_the_correction_end_only_when_q1_is_against_the_corrective_wave(self):
+        zz = {"pattern": "zigzag"}
+        a = [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)]
+        self.assertEqual(CR.correction_end(zz, a, self.ROWS, 1), (4, 10.0))
+        self.assertIsNone(CR.correction_end(zz, a, self.ROWS, -1))          # Q1 with the wave: the count's own plan
+        self.assertIsNone(CR.correction_end({"pattern": "impulse"}, a, self.ROWS, 1))
+        self.assertIsNone(CR.correction_end(zz, a, self.ROWS, 0))
+
+    def test_the_new_move_states_its_wave_with_pr_and_tr(self):
+        got = CR.new_move({"pattern": "impulse", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]}, self.ROWS, 1)
+        # the pullback to 12.6 (bar 8) is not beyond wave 2's end 11.2: wave 3 is still the forming wave (R5)
+        self.assertEqual((got["wave"], got["direction"]), ("3", "up"))
+        self.assertEqual([x.split(" (")[0] for x in got["legs"]], ["1 at 13.00", "2 at 11.20", "3 at 14.20"])
+        self.assertIn("PR 0.60 of 1", got["legs"][1])                          # wave 2 against wave 1
+        self.assertIn("PR 1.00 of 1", got["legs"][2])                          # wave 3 against wave 1 (3.0 / 3.0)
+        four = CR.new_move({"pattern": "impulse", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2), (8, 12.6)]},
+                           self.ROWS, 1)
+        self.assertEqual(four["wave"], "4")
+        self.assertIn("PR 0.53 of 3", four["legs"][3])                         # wave 4 against wave 3
+        bare = CR.new_move({"pattern": None, "anchors": [(4, 10.0), (7, 14.2)]}, self.ROWS, 1)
+        self.assertEqual(bare["wave"], "1 (or A)")                             # no judged count: the bare leg
+        self.assertIsNone(CR.new_move(None, self.ROWS, 1))
+
+    def test_plan_levels_lie_beyond_the_extreme_reached_or_say_why_not(self):
+        pol = Policy()
+        count = [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)]
+        nxt, note = CR.plan_levels(None, count, (4, 10.0), 14.2, 1, [NS(kind="HIGH", price=19.0), NS(kind="LOW", price=9.0)], pol)
+        self.assertEqual((nxt, note), ([15.0, 16.0], None))                  # 50 % of the correction, then B's end
+        self.assertTrue(all(x > 14.2 for x in nxt))
+        nxt, note = CR.plan_levels(None, count, (4, 10.0), 25.0, 1, [], pol)
+        self.assertEqual((nxt, note), ([], "passed"))
+        self.assertEqual(CR.plan_levels(None, [(4, 10.0)], (4, 10.0), 10.0, 1, [], pol), ([], "none"))
+
+    def test_the_panel_shows_the_plan_and_checks_its_own_values(self):
+        rows = [{"t": r.t, "open": r.open, "high": r.high, "low": r.low, "close": r.close} for r in self.ROWS]
+        top = {"status": "AMBIGUOUS", "trend": "up", "invalidation": 20.0, "next": [8.0], "reasons": ["inval_side", "margin"],
+               "_count_checks": ["inval_side"], "_anchors": [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)], "_end": (4, 10.0)}
+        real = TD.after_count
+        TD.after_count = lambda *a, **k: {"pattern": "impulse", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]}
+        try:
+            CR.trade_side(top, "big", ["big"], {"big": rows}, {"big": []}, Policy(), 1)
+        finally:
+            TD.after_count = real
+        self.assertEqual((top["invalidation"], top["count_invalidation"]), (10.0, 20.0))
+        self.assertEqual(top["new_move"]["wave"], "3")
+        self.assertTrue(top["next"] and all(x > 14.2 for x in top["next"]))
+        self.assertNotIn("inval_side", top["reasons"])                          # the count's own check no longer applies
+        self.assertEqual(top["reasons"], ["margin"])
+        self.assertEqual(CR.checks(1, 10.0, [9.0], 12.9, 14.2)[:1], ["inval_side"])  # a failure would be AMBIGUOUS
+
 if __name__ == "__main__":
     unittest.main()

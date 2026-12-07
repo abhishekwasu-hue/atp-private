@@ -35,6 +35,14 @@ def to_readings(readings, contract, to_atp):
         if unres.get("pattern") and "unresolved_pattern" in fields:
             extra.update(unresolved_pattern=str(unres["pattern"]), unresolved_direction=unres.get("direction"),
                          unresolved_legs=tuple(str(x) for x in (unres.get("legs") or [])[:5]))
+        # owner G0 round 5 fixes 1-2: the count's own invalidation (Details) and the move counted from the correction's end
+        if r.get("count_invalidation") is not None and "count_invalidation" in fields:
+            extra["count_invalidation"] = _num(r.get("count_invalidation"))
+        move = r.get("new_move") or {}
+        if move.get("wave") and "move_wave" in fields:
+            extra.update(move_direction=move.get("direction"), move_wave=str(move["wave"])[:12],
+                         move_pattern=move.get("pattern"), move_timeframe=to_atp.get(move.get("timeframe")),
+                         move_legs=tuple(str(x)[:60] for x in (move.get("legs") or [])[:5]))
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
         trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:

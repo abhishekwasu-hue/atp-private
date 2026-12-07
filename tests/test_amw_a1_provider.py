@@ -387,3 +387,26 @@ def test_readings_map_range_and_the_unresolved_largest_where_atp_knows_them():
         ("range", "flat", "up", ("Leg B: 5 waves, needs 3",), ("margin", "largest_unresolved"))
     (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
     assert (old.trend, old.reasons, hasattr(old, "unresolved_pattern")) == (None, ("margin",), False)
+
+
+def test_readings_map_the_trade_side_plan_where_atp_knows_it():
+    """Owner G0 round 5 fixes 1-2: the count's own invalidation and the new move reach an ATP contract with the fields;
+    an older contract gets neither."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "AMBIGUOUS", "trend": "up", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": [], "invalidation": 1.0, "count_invalidation": 2.0,
+         "new_move": {"direction": "up", "wave": "4", "pattern": "impulse", "timeframe": "1H",
+                      "legs": ["1 at 1.50", "2 at 1.20 (PR 0.60 of 1, TR 0.50)"]}}
+
+    class New:
+        class ChartReading(NS):
+            __dataclass_fields__ = {"count_invalidation": None, "move_wave": None}
+        CountLabel = KeyPoint = NS
+
+    class Old:
+        ChartReading = CountLabel = KeyPoint = NS
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert (got.invalidation, got.count_invalidation, got.move_direction, got.move_wave, got.move_pattern,
+            got.move_timeframe, len(got.move_legs)) == (1.0, 2.0, "up", "4", "impulse", A.TO_ATP["1H"], 2)
+    (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
+    assert not hasattr(old, "count_invalidation") and not hasattr(old, "move_wave")

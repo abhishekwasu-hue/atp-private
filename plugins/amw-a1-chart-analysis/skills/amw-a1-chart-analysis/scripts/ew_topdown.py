@@ -720,6 +720,46 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
     return out
 
 
+def after_count(bars, policy: Policy, start_t: int, d: int) -> dict | None:
+    """Owner G0 round 5 fix 2: the count of the move that starts at `start_t` (the end of a completed correction) in
+    direction `d`, on this series' own readings: of the readings where that point is a swing and the first leg after it
+    runs in `d`, the coarsest swing size first (its degree) and, within one size, the bar width that reaches the latest
+    swing (the current position) first; the first with 3+ legs is judged like the
+    forming leg (M3 rules, subdivisions, guides, weights; the best weight wins). With fewer legs on every such reading,
+    the bare legs (`pattern` None). None when no reading has a leg after the point."""
+    from ew_compose import Composer
+    rows = [SimpleNamespace(**b) if isinstance(b, dict) else b for b in bars]
+    rds = readings(rows, policy)
+    if not rds:
+        return None
+    judge = Judge(rows, policy)
+    finest = _finest(rows, policy)
+    order, size_rank = [], {}
+    for k, rd in enumerate(rds):
+        size_rank.setdefault(str(rd["name"]).split(" / ")[0], k)
+        sw = rd["_swings"]
+        idx = [i for i, p in enumerate(sw) if int(p.t) == int(start_t)]
+        if not idx or idx[0] >= len(sw) - 1 or d * (float(sw[idx[0] + 1].price) - float(sw[idx[0]].price)) <= 0:
+            continue
+        order.append((size_rank[str(rd["name"]).split(" / ")[0]], -int(sw[-1].t), k, idx[0]))
+    short = None
+    for _, _, k, s in sorted(order):
+        sw = rds[k]["_swings"]
+        n = len(sw)
+        if n - 1 - s < 3:
+            short = short or {"pattern": None, "anchors": [(p.t, float(p.price), p.t) for p in sw[s:]],
+                              "direction": d, "_reading": rds[k]["name"]}
+            continue
+        lower = (k, [rd["_swings"] for rd in rds[k + 1:]] + [finest])
+        cands = [c for c in span_counts(sw, s, n - 1, policy, judge, lower, Composer(sw, policy), forming=True) if _ok(c)]
+        if cands:
+            _weigh(cands, policy)
+            best = _best(cands)
+            best["_reading"] = rds[k]["name"]
+            return best
+    return short
+
+
 def _weigh(pool: list[dict], policy: Policy) -> None:
     from ew_likelihood import assign
     assign(pool, policy, group=lambda c: 0)
