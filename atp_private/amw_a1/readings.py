@@ -43,6 +43,10 @@ def to_readings(readings, contract, to_atp):
             extra.update(move_direction=move.get("direction"), move_wave=str(move["wave"])[:12],
                          move_pattern=move.get("pattern"), move_timeframe=to_atp.get(move.get("timeframe")),
                          move_legs=tuple(str(x)[:60] for x in (move.get("legs") or [])[:5]))
+        # owner G0 round 6 fix 2: the new move's pivots on this chart (current degree), where ATP draws them
+        if r.get("move_points") and "move_points" in fields:
+            extra["move_points"] = tuple(contract.CountLabel(at=_at(x["t"]), price=float(x["price"]), label=str(x["label"]),
+                                                             degree=1) for x in r["move_points"][:6])
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
         trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:

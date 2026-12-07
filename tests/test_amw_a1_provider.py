@@ -410,3 +410,19 @@ def test_readings_map_the_trade_side_plan_where_atp_knows_it():
             got.move_timeframe, len(got.move_legs)) == (1.0, 2.0, "up", "4", "impulse", A.TO_ATP["1H"], 2)
     (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
     assert not hasattr(old, "count_invalidation") and not hasattr(old, "move_wave")
+
+
+def test_readings_map_the_new_move_points_where_atp_draws_them():
+    """Owner G0 round 6 fix 2: the new move's pivots go to an ATP contract with `move_points` as degree-1 labels."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "PRIMARY", "trend": "up", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": [], "new_move": {"direction": "up", "wave": "3", "pattern": "impulse", "timeframe": "1H", "legs": []},
+         "move_points": [{"t": 1_800_000_000, "price": 1.5, "label": "1"}, {"t": 1_800_003_600, "price": 1.2, "label": "2"}]}
+
+    class New:
+        class ChartReading(NS):
+            __dataclass_fields__ = {"move_wave": None, "move_points": None}
+        CountLabel = KeyPoint = NS
+
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert [(p.label, p.price, p.degree) for p in got.move_points] == [("1", 1.5, 1), ("2", 1.2, 1)]

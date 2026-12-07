@@ -394,13 +394,15 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
                                        "reason": "wave 3 < wave 1: wave 5 may not exceed wave 3 (VG p.32)"})
     if diagonal and n >= 4:
         # Prompt 4, A4: checked as soon as the wave exists. Contracting needs len(w3) < len(w1) and len(w4) < len(w2)
-        # (and len(w5) < len(w3)); expanding needs len(w3) > len(w1). Neither possible -> FAIL.
+        # (and len(w5) < len(w3)); expanding needs len(w3) > len(w1) and len(w4) > len(w2) (and len(w5) > len(w3))
+        # (owner G0 round 6, R-D3: mixed = not a diagonal). Neither possible -> FAIL.
         contracting_ok = L[2] < L[0] and (n < 5 or L[3] < L[1]) and (n < 6 or L[4] < L[2])
-        expanding_ok = L[2] > L[0]
+        expanding_ok = L[2] > L[0] and (n < 5 or L[3] > L[1]) and (n < 6 or L[4] > L[2])
         # Prompt 6 N2: the band applies to the length limits too (margin in price; within it EQUAL-AT-LIMIT).
         c_margin = min([L[0] - L[2]] + ([L[1] - L[3]] if n >= 5 else []) + ([L[2] - L[4]] if n >= 6 else []))
+        e_margin = min([L[2] - L[0]] + ([L[3] - L[1]] if n >= 5 else []) + ([L[4] - L[2]] if n >= 6 else []))
         check("diagonal_lengths", contracting_ok or expanding_ok,
-              margin=max(c_margin, L[2] - L[0]) if policy.rule_tolerance > 0 else None)          # (Q43)
+              margin=max(c_margin, e_margin) if policy.rule_tolerance > 0 else None)          # (Q43)
     if n == 6:
         lengths = (L[0], L[2], L[4])
         if diagonal:

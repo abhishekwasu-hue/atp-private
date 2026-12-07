@@ -503,5 +503,63 @@ class TradeSide(unittest.TestCase):
         self.assertEqual(top["reasons"], ["margin"])
         self.assertEqual(CR.checks(1, 10.0, [9.0], 12.9, 14.2)[:1], ["inval_side"])  # a failure would be AMBIGUOUS
 
+class Round6(unittest.TestCase):
+    """Owner G0 round 6 fixes 1-3 (R13, R14): every rule on the new move (R-D3), its form checks Q1, it is drawn."""
+
+    def test_r_d3_a_mixed_diagonal_fails_and_both_proper_ones_pass(self):
+        from ew_rules import evaluate
+        from ew_types import FAIL, PASS
+        mixed = [0.0, 471.0, 108.0, 995.0, 665.0]               # 3 > 1 but 4 < 2, no 4-1 overlap
+        self.assertEqual(evaluate("leading", mixed)["rules"]["diagonal_lengths"], FAIL)
+        self.assertEqual(evaluate("impulse", mixed)["rules"]["wave_4_territory"], PASS)
+        self.assertEqual(evaluate("leading", [0.0, 100.0, 20.0, 170.0, 80.0])["rules"]["diagonal_lengths"], PASS)  # expanding
+        self.assertEqual(evaluate("leading", [0.0, 200.0, 50.0, 200.0, 120.0])["rules"]["diagonal_lengths"], PASS)  # contracting
+        self.assertEqual(evaluate("leading", [0.0, 100.0, 20.0, 170.0, 110.0])["rules"]["diagonal_lengths"], FAIL)  # 3 > 1, 4 < 2
+
+    def _side(self, after):
+        rows = [{"t": r.t, "open": r.open, "high": r.high, "low": r.low, "close": r.close} for r in TradeSide.ROWS]
+        top = {"status": "PRIMARY", "trend": "up", "invalidation": 20.0, "reasons": [], "_count_checks": [],
+               "deciding_level": None, "_anchors": [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)], "_end": (4, 10.0)}
+        real = TD.after_count
+        TD.after_count = lambda *a, **k: after
+        try:
+            CR.trade_side(top, "big", ["big"], {"big": rows}, {"big": []}, Policy(), 1)
+        finally:
+            TD.after_count = real
+        return top
+
+    def test_a_corrective_new_move_is_counter_trend_evidence(self):
+        top = self._side({"pattern": "double_three", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]})
+        self.assertIn("new_move_corrective", top["reasons"])
+        self.assertEqual((top["status"], top["deciding_level"], top["invalidation"]), ("AMBIGUOUS", 10.0, 10.0))
+        motive_a = [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]
+        motive = self._side({"pattern": "impulse", "anchors": motive_a})
+        self.assertNotIn("new_move_corrective", motive["reasons"])
+        for form in ("leading", "extended_3"):
+            self.assertNotIn("new_move_corrective", self._side({"pattern": form, "anchors": motive_a})["reasons"])
+        self.assertIn("new_move_corrective", self._side({"pattern": "ending", "anchors": motive_a})["reasons"])
+        short = self._side({"pattern": None, "anchors": [(4, 10.0), (7, 14.2)]})
+        self.assertIn("new_move_unreadable", short["reasons"])
+        self.assertNotIn("new_move_corrective", short["reasons"])
+        self.assertEqual(short["status"], "PRIMARY" if set(short["reasons"]) == {"new_move_unreadable"} else "AMBIGUOUS")
+        self.assertIsNone(short["_move"])                          # bare legs are stated, not drawn
+
+    def test_the_new_move_goes_onto_every_chart_that_holds_it_whole(self):
+        small = [{"t": t, "open": 0, "high": h, "low": lo, "close": 0} for t, h, lo in
+                 ((10, 5, 4), (20, 9, 5), (30, 8, 6), (40, 12, 7), (50, 11, 8))]          # 10-unit bars
+        big = [{"t": t, "open": 0, "high": 0, "low": 0, "close": 0} for t in (20, 40, 60)]   # 20-unit bars
+        a = [(10, 4.0), (20, 9.0), (30, 6.0), (40, 12.0)]
+        names = ["0", "1", "2", "3", "4", "5"]
+        self.assertEqual(CR.move_points(a, small, small, names),
+                         [{"t": 20, "price": 9.0, "label": "1"}, {"t": 30, "price": 6.0, "label": "2"},
+                          {"t": 40, "price": 12.0, "label": "3"}])
+        # a larger chart: 2 and 3 close in one bar -> the pattern cannot be drawn whole there
+        self.assertEqual(CR.move_points(a, small, big, names), [])
+        fine = [{"t": t, "open": 0, "high": h, "low": lo, "close": 0} for t, h, lo in
+                ((15, 5, 4), (20, 9, 5), (25, 8, 6.5), (30, 7, 6), (35, 10, 7), (40, 12, 9))]  # 5-unit bars
+        self.assertEqual([p["t"] for p in CR.move_points(a, small, fine, names)], [20, 30, 40])
+        self.assertEqual(CR.move_points(a, small, fine[3:], names), [])               # pivot 1 not on this chart
+
+
 if __name__ == "__main__":
     unittest.main()

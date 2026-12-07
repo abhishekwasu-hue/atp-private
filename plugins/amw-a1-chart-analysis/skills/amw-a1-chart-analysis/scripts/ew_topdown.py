@@ -754,7 +754,11 @@ def after_count(bars, policy: Policy, start_t: int, d: int) -> dict | None:
         cands = [c for c in span_counts(sw, s, n - 1, policy, judge, lower, Composer(sw, policy), forming=True) if _ok(c)]
         if cands:
             _weigh(cands, policy)
-            best = _best(cands)
+            # owner G0 round 6 fix 1: every rule of the main count - the counts whose legs hold their inner counts are
+            # weighed first, as the main count's primary (ew_chart_reading.readings)
+            from ew_chart_reading import leg_problems
+            clean = [c for c in cands if not leg_problems(c, forming=True)]
+            best = _best(clean or cands)
             best["_reading"] = rds[k]["name"]
             return best
     return short

@@ -42,6 +42,11 @@ R11 Owner G0 round 5 fix 2: the move from the correction's end is counted (ew_to
    its deciding level.
 R12 Owner G0 round 5 fix 3: next levels for the Q1-side plan (plan_levels): the new move's book projections, the whole
    correction's retracements, previous structure extremes; "none" / "passed" says why there is none.
+R13 Owner G0 round 6 fixes 1, 3: the new-move count passes every rule of the main count (M3 rules incl. R-D3 diagonal
+   lengths, leg subdivisions first); a new trend starts with an impulse or a leading diagonal - any other form of the
+   new move (a corrective one, an ending diagonal) is counter-trend evidence (AMBIGUOUS "new_move_corrective", deciding level = the correction's end); fewer than three
+   legs: "new_move_unreadable" (stated, Q1 kept).
+R14 Owner G0 round 6 fix 2: the new move's pivots are drawn on every chart that holds them whole (move_points).
 Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
 on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
 the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
@@ -322,7 +327,7 @@ def new_move(after: dict | None, rows: list, q1: int) -> dict | None:
                 txt += f" (PR {cur / prev:.2f} of {names[j] if j < len(names) else j}, TR {tc / tp:.2f})"
         legs.append(txt)
     return {"direction": "up" if q1 > 0 else "down", "wave": label, "pattern": pattern, "state": "forming",
-            "legs": legs, "_anchors": a}
+            "legs": legs, "_anchors": a, "_names": list(names)}
 
 
 def plan_levels(move: dict | None, count_anchors: list, end: tuple[int, float], reached: float, q1: int, swings: list,
@@ -612,6 +617,38 @@ def _end_on(rows: list, end: tuple[int, float], span: int, q1: int) -> int | Non
     return _t(hit[0] if hit else (min if q1 > 0 else max)(win, key=lambda r: _f(r, key)))
 
 
+def starts_trend(pattern: str | None) -> bool:
+    """R13: the forms a new trend's wave 1 can take - an impulse (extended / truncated included) or a leading diagonal."""
+    name = str(pattern or "")
+    return name == "impulse" or name.startswith(("extended_", "leading")) or name == "truncated"
+
+
+def move_points(anchors: list, used_rows: list, rows: list, labels: list) -> list[dict]:
+    """R14 (owner G0 round 6 fix 2): the new move's pivots on this chart - `anchors` [(t, price)] read on `used_rows`
+    (start first), each later pivot labelled with `labels` (current degree, plain: 1 2 3 4 / a b c). A pivot goes to
+    the bar of this chart that holds it: the bar it closes in on a larger chart, the bar whose high / low IS its price
+    on a smaller one. The pattern is drawn whole or not at all: [] when a pivot is not on this chart or two pivots
+    share one bar."""
+    if len(anchors) < 2 or not rows:
+        return []
+    span, own = _step(used_rows), _step(rows)
+    out, seen = [], set()
+    for k in range(1, len(anchors)):
+        t, p = int(anchors[k][0]), float(anchors[k][1])
+        peak = p > float(anchors[k - 1][1])
+        if own >= span:
+            bar = next((r for r in rows if _t(r) - own < t <= _t(r)), None)
+            at = None if bar is None else _t(bar)
+        else:
+            at = _end_on(rows, (t, p), span, -1 if peak else 1)
+        if at is None or at in seen or k >= len(labels):
+            return []
+        seen.add(at)
+        # the owner's notation for the new move: 1 2 3 4 5 / a b c (w x y) - lower case, apart from the main count's
+        out.append({"t": at, "price": round(p, 2), "label": str(labels[k]).lower()})
+    return out
+
+
 def trade_side(top: dict, top_tf: str, order: list, rows_of: dict, swings_of: dict, policy, q1: int) -> None:
     """R10-R12 (owner G0 round 5 fixes 1-3) on the one count of the instrument: when Q1 is opposite to the current
     corrective wave, the panel shows the Q1-side plan - invalidation = the correction's end (beyond it the correction is
@@ -648,13 +685,23 @@ def trade_side(top: dict, top_tf: str, order: list, rows_of: dict, swings_of: di
     nxt, note = plan_levels(move, top.get("_anchors") or [], end, max(reached, last) if q1 > 0 else min(reached, last),
                             q1, swings_of.get(top_tf) or [], policy)
     kept = [r for r in top.get("reasons") or [] if r not in (top.get("_count_checks") or [])]
-    reasons = list(dict.fromkeys(checks(q1, end[1], nxt, last, reached) + kept))
+    # R13 (owner G0 round 6 fix 3): a new trend starts with wave 1 = impulse or leading diagonal; any other new move
+    # after the completed correction (corrective, ending diagonal) is counter-trend evidence (Q1 AMBIGUOUS, both directions, the deciding level =
+    # the correction's end); a move with fewer than three legs is not yet readable (stated, Q1 kept)
+    own = []
+    if move is not None:
+        own = ["new_move_unreadable"] if not move.get("pattern") else (
+            [] if starts_trend(move["pattern"]) else ["new_move_corrective"])
+    reasons = list(dict.fromkeys(checks(q1, end[1], nxt, last, reached) + own + kept))
     top.update(count_invalidation=top.get("invalidation"), invalidation=round(end[1], 2), next=nxt, next_note=note,
                new_move=None if move is None else dict({k: v for k, v in move.items() if not k.startswith("_")},
                                                          timeframe=used),
+               _move=None if move is None or not move.get("pattern") else (move["_anchors"], used, move["_names"]),
                reasons=reasons)
+    if "new_move_corrective" in reasons:
+        top["deciding_level"] = round(end[1], 2)
     if top.get("status") != "UNVERIFIED":
-        top["status"] = "AMBIGUOUS" if set(reasons) - {"largest_unresolved"} else "PRIMARY"
+        top["status"] = "AMBIGUOUS" if set(reasons) - {"largest_unresolved", "new_move_unreadable"} else "PRIMARY"
 
 
 def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
@@ -704,4 +751,9 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
                 leg = trend_leg(q1, top.get("_anchors") or [], [SimpleNamespace(**r) for r in rows])
                 one["area"] = action_area(q1, float(rows[-1]["close"]), leg, swings_of.get(tf) or [], policy)
                 out[tf] = one
+        if top.get("_move"):                                   # R14: the new move drawn on every chart that holds it
+            a, used, names = top["_move"]
+            for tf in order:
+                if tf in out and order.index(tf) >= order.index(top_tf):
+                    out[tf]["move_points"] = move_points(a, rows_of[used], rows_of[tf], names)
     return out
