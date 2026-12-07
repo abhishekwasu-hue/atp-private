@@ -1,0 +1,280 @@
+"""Telegram output (order 14 V5): one album with the annotated chart of each timeframe (highest first), then the model's
+Marathi report with the status in the first line, HTML <pre> for tables, split cleanly at 4096 characters.
+Information only. Vision live: send_read / send_check / send_note carry the label, the cost line and the caller's keyboard
+(ATP's buttons and callback data) on the last text message; albums cannot carry buttons."""
+from __future__ import annotations
+
+import html
+import json
+
+LIMIT = 4096
+API = "https://api.telegram.org/bot{token}/{method}"
+
+
+def _is_table(line: str) -> bool:
+    s = line.strip()
+    return s.startswith("|") or (len(s) > 2 and set(s) <= set("|-: "))
+
+
+def report_html(status: str, report_mr: str) -> str:
+    """Escape the model's text; runs of table lines go into <pre>. The text itself is not changed."""
+    out = [f"<b>{html.escape(status)}</b>"]
+    block: list[str] = []
+    for line in report_mr.replace("\r\n", "\n").split("\n"):
+        if _is_table(line):
+            block.append(html.escape(line))
+            continue
+        if block:
+            out.append("<pre>" + "\n".join(block) + "</pre>")
+            block = []
+        out.append(html.escape(line))
+    if block:
+        out.append("<pre>" + "\n".join(block) + "</pre>")
+    return "\n".join(out)
+
+
+def _v(x) -> str:
+    if isinstance(x, float):
+        return f"{x:,.2f}"
+    if isinstance(x, (list, tuple)):
+        return ", ".join(_v(i) for i in x)
+    if isinstance(x, dict):
+        return "; ".join(f"{k} {_v(v)}" for k, v in x.items() if v not in (None, "", []))
+    return "-" if x in (None, "") else str(x)
+
+
+def head_html(instrument: str, obj: dict, *, track_line: str | None, margins: dict | None = None,
+              mismatch: dict | None = None) -> str:
+    """Order 15 / 16: line 1 = the decision; line 2 = "Track record (last 20): <w> W / <l> L / <o> open"; then each plan
+    (compact line) and its option trade per trade instrument (legs, the model's numbers, broker margin = data, calc mismatch
+    lines). The model's values are shown as given. margins: {plan index: text} for the read instrument and
+    {"<plan index>:<INSTRUMENT>": text} for a trade instrument."""
+    from .draw import decision_line, plan_line
+    out = [f"<b>{html.escape(instrument)} | {html.escape(decision_line(obj))}</b>"]
+    if track_line is not None:
+        out.append(f"Track record (last 20): {html.escape(track_line)}")
+    for i, p in enumerate((obj.get("q") or {}).get("plans") or []):
+        out.append("")
+        out.append(f"<b>{html.escape(plan_line(p))}</b>")
+        trades = [(instrument.upper(), p.get("option") or {}, (margins or {}).get(i))]
+        others = p.get("options") if isinstance(p.get("options"), dict) else {}
+        trades += [(str(n).upper(), o or {}, (margins or {}).get(f"{i}:{str(n).upper()}")) for n, o in others.items()]
+        trades = [t for t in trades if isinstance(t[1], dict) and t[1].get("legs")]   # no chain: no option trade shown
+        for name, o, m in trades:
+            out += _option_lines(name, o, m, label=len(trades) > 1)
+        for line in (mismatch or {}).get(i, []):
+            out.append(f"<b>{html.escape(line)}</b>")
+    return "\n".join(out)
+
+
+def _option_lines(name: str, o: dict, margin: str | None, *, label: bool) -> list[str]:
+    head = f"{name} {_v(o.get('structure'))}: " if label else f"{_v(o.get('structure'))}: "
+    legs = "; ".join(f"{_v(g.get('action'))} {_v(g.get('type'))} {_v(g.get('strike'))} @ {_v(g.get('price'))}"
+                     for g in o.get("legs") or [])
+    out = [html.escape(head + legs),
+           html.escape(" | ".join(f"{k.replace('_', ' ')} {_v(o.get(k))}" for k in
+                                  ("lots", "net_per_lot", "net_total", "max_profit", "max_loss", "breakeven", "rr", "n_d2",
+                                   "expected_move", "theta_day", "gamma", "sold_distance") if o.get(k) not in (None, "")))]
+    for k in ("stop", "chart_invalidation", "expiry_fit"):
+        if o.get(k) not in (None, ""):
+            out.append(html.escape(f"{k.replace('_', ' ')}: {_v(o.get(k))}"))
+    out.append(html.escape(f"Broker margin: {margin if margin else 'not available'}"))
+    return out
+
+
+def split(text: str, limit: int = LIMIT) -> list[str]:
+    """Split at line ends; a <pre> block cut in two is closed and reopened, so every part is valid HTML."""
+    parts: list[str] = []
+    cur = ""
+    in_pre = False
+    for line in text.split("\n"):
+        opens, closes = line.count("<pre>"), line.count("</pre>")
+        piece = line
+        while len(piece) > limit - 20:                           # a single over-long line: hard cut
+            head, piece = piece[:limit - 20], piece[limit - 20:]
+            if cur:
+                parts.append(cur + ("</pre>" if in_pre else ""))
+                cur = "<pre>" if in_pre else ""
+            parts.append(cur + head + ("</pre>" if in_pre else ""))
+            cur = "<pre>" if in_pre else ""
+        add = (("\n" if cur and cur != "<pre>" else "") + piece)
+        if len(cur) + len(add) + (6 if in_pre or opens > closes else 0) > limit:
+            parts.append(cur + ("</pre>" if in_pre else ""))
+            cur = ("<pre>" if in_pre else "") + piece
+        else:
+            cur += add
+        in_pre = in_pre if opens == closes else opens > closes
+    if cur.strip() and cur != "<pre>":
+        parts.append(cur + ("</pre>" if in_pre else ""))
+    return parts
+
+
+def send(http, token: str, chat_id: str, charts: list[tuple[str, bytes]], status: str, report_mr: str,
+         head: str | None = None) -> list[dict]:
+    """Album then report. `http` is the caller's httpx-like client (post(url, data=, files=)). Returns the API replies."""
+    replies = []
+    media = [{"type": "photo", "media": f"attach://c{i}"} for i in range(len(charts))]
+    files = {f"c{i}": (f"{tf}.png", png, "image/png") for i, (tf, png) in enumerate(charts)}
+    if len(charts) == 1:
+        r = http.post(API.format(token=token, method="sendPhoto"), data={"chat_id": chat_id},
+                      files={"photo": files["c0"]})
+    else:
+        r = http.post(API.format(token=token, method="sendMediaGroup"),
+                      data={"chat_id": chat_id, "media": json.dumps(media)}, files=files)
+    replies.append(r.json())
+    body = report_html(status, report_mr)
+    for part in split(f"{head}\n\n{body}" if head else body):
+        r = http.post(API.format(token=token, method="sendMessage"),
+                      data={"chat_id": chat_id, "text": part, "parse_mode": "HTML", "disable_web_page_preview": "true"})
+        replies.append(r.json())
+    return replies
+
+
+def note(http, token: str, chat_id: str, text: str) -> dict:
+    """The one-line note when the vision read could not be made."""
+    r = http.post(API.format(token=token, method="sendMessage"), data={"chat_id": chat_id, "text": text[:LIMIT]})
+    return r.json()
+
+
+# ---- vision live (order: ATP_PRIORITY vision live first) ----
+LABEL = "VISION LIVE TEST"
+PLAN_WORDS = {"APPROVED": "plan: approved", "NOT_REVIEWED": "plan: not reviewed", "BROKEN": "plan: broken"}
+
+
+def plan_word(status: str | None) -> str | None:
+    if not status:
+        return None
+    return PLAN_WORDS.get(str(status).upper().replace(" ", "_"), f"plan: {str(status).lower()}")
+
+
+def cost_text(cost_usd: float, day_total_usd: float, used: dict, caps: dict) -> str:
+    """'cost $1.84 · today $3.10 · FULL 1/1 REVISE 0/3 CHECK 1/4' (keys full / revise / check, any case)."""
+    def get(d, k):
+        d = d or {}
+        return d.get(k, d.get(k.upper()))
+
+    def cap(k):
+        c = get(caps, k)
+        return "-" if c is None else f"{c:g}" if isinstance(c, (int, float)) else str(c)
+
+    counts = " ".join(f"{k.upper()} {int(get(used, k) or 0)}/{cap(k)}" for k in ("full", "revise", "check"))
+    return f"cost ${float(cost_usd or 0):.2f} · today ${float(day_total_usd or 0):.2f} · {counts}"
+
+
+def broken_text(kind: str, level, close, label: str = LABEL) -> str:
+    """The plan-BROKEN note (watcher events b / d); plain text, the caller adds the [Re-read now] button."""
+    lv, cl = _price(level), _price(close)
+    what = {"invalidation": f"a closed 15m bar at {cl} is beyond the plan invalidation {lv}",
+            "deciding": f"a closed 15m bar at {cl} is beyond the deciding level {lv}",
+            "gap": f"the session opened at {cl}, beyond the plan level {lv}"}.get(
+        str(kind).lower(), f"price {cl} is beyond the plan level {lv}")
+    lines = [label] if label else []
+    lines += [f"Plan BROKEN: {what}.", "The next FULL read runs after the close. Tap Re-read now for a FULL read now."]
+    return "\n".join(lines)
+
+
+def _price(x) -> str:
+    return f"{x:,.2f}" if isinstance(x, (int, float)) and not isinstance(x, bool) else str(x)
+
+
+def _reply(r) -> dict:
+    try:
+        j = r.json()
+    except Exception:  # noqa: BLE001 - a broken reply is a failed send, never an exception to the caller
+        return {"ok": False}
+    return j if isinstance(j, dict) else {"ok": False}
+
+
+def _ids(reply: dict) -> list[int]:
+    res = reply.get("result")
+    items = res if isinstance(res, list) else [res] if isinstance(res, dict) else []
+    return [x["message_id"] for x in items if isinstance(x, dict) and isinstance(x.get("message_id"), int)]
+
+
+def _album(http, token: str, chat_id: str, charts: list[tuple[str, bytes]], caption: str | None) -> list[dict]:
+    if not charts:
+        return []
+    files = {f"c{i}": (f"{tf}.png", png, "image/png") for i, (tf, png) in enumerate(charts)}
+    if len(charts) == 1:
+        data = {"chat_id": chat_id, **({"caption": caption} if caption else {})}
+        r = http.post(API.format(token=token, method="sendPhoto"), data=data, files={"photo": files["c0"]})
+    else:
+        media = [{"type": "photo", "media": f"attach://c{i}", **({"caption": caption} if caption and i == 0 else {})}
+                 for i in range(len(charts))]
+        r = http.post(API.format(token=token, method="sendMediaGroup"),
+                      data={"chat_id": chat_id, "media": json.dumps(media)}, files=files)
+    return [_reply(r)]
+
+
+def _texts(http, token: str, chat_id: str, body: str, *, label: str | None, keyboard: dict | None,
+           html_mode: bool = True) -> list[dict]:
+    """Each part starts with the label; the keyboard goes on the last part only."""
+    top = (f"<b>{html.escape(label)}</b>" if html_mode else label) if label else ""
+    parts = split(body, LIMIT - len(top) - 1) if html_mode else \
+        [body[i:i + LIMIT - len(top) - 1] for i in range(0, max(len(body), 1), LIMIT - len(top) - 1)]
+    replies = []
+    for n, part in enumerate(parts):
+        data = {"chat_id": chat_id, "text": f"{top}\n{part}" if top else part, "disable_web_page_preview": "true"}
+        if html_mode:
+            data["parse_mode"] = "HTML"
+        if keyboard is not None and n == len(parts) - 1:
+            data["reply_markup"] = json.dumps(keyboard)
+        replies.append(_reply(http.post(API.format(token=token, method="sendMessage"), data=data)))
+    return replies
+
+
+def _result(replies: list[dict]) -> dict:
+    return {"ok": bool(replies) and all(r.get("ok") for r in replies),
+            "message_ids": [i for r in replies for i in _ids(r)]}
+
+
+def send_note(http, token: str, chat_id: str, text: str, keyboard: dict | None = None) -> dict:
+    """A plain-text note (a failed read, plan BROKEN, voice not set up yet); the keyboard on its last part."""
+    return _result(_texts(http, token, chat_id, str(text), label=None, keyboard=keyboard, html_mode=False))
+
+
+def _failed(http, token, chat_id, res: dict, cost_line: str | None, label: str | None, keyboard) -> dict:
+    lines = [label] if label else []
+    lines += [res.get("note") or "AMW vision: the read could not be made."] + ([cost_line] if cost_line else [])
+    return send_note(http, token, chat_id, "\n".join(lines), keyboard)
+
+
+def _instrument(res: dict) -> str:
+    return str(res.get("instrument") or "NIFTY")
+
+
+def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_status: str | None, cost_line: str | None,
+              label: str = LABEL, keyboard: dict | None = None, margins: dict | None = None,
+              track_line: str | None = None) -> dict:
+    """FULL / REVISE: the album of annotated charts (label as the caption), then the head (mode, plan status, cost, the
+    decision, the plans and any option trades with margin and mismatch lines) and the model's Marathi report; the keyboard
+    on the last text message. A failed read (res["ok"] False) sends its one-line note with the cost line instead.
+    Returns {"ok", "message_ids"}."""
+    if not res.get("ok") or not isinstance(res.get("json"), dict):
+        return _failed(http, token, chat_id, res, cost_line, label, keyboard)
+    obj = res["json"]
+    replies = _album(http, token, chat_id, list(res.get("charts") or []), label or None)
+    meta = " | ".join(x for x in (f"{str(mode).upper()} read", plan_word(plan_status), cost_line) if x)
+    head = head_html(_instrument(res), obj, track_line=track_line, margins=margins, mismatch=res.get("mismatch"))
+    body = report_html(str(obj.get("status") or ""), str(obj.get("report_mr") or ""))
+    replies += _texts(http, token, chat_id, f"{html.escape(meta)}\n{head}\n\n{body}", label=label or None,
+                      keyboard=keyboard)
+    return _result(replies)
+
+
+def send_check(http, token: str, chat_id: str, res: dict, *, plan_status: str | None, trigger: str | None,
+               cost_line: str | None, label: str = LABEL, keyboard: dict | None = None, margins: dict | None = None) -> dict:
+    """CHECK: the decision line first, then "trigger: <event>", the plan status, the cost line, the option trade per plan for
+    the read and each trade instrument (NIFTY and SENSEX) with broker margin and calc mismatch lines, then the model's
+    report if any; the keyboard on the last text message; then the 15m / 5m annotated charts if present."""
+    if not res.get("ok") or not isinstance(res.get("json"), dict):
+        return _failed(http, token, chat_id, res, cost_line, label, keyboard)
+    obj = res["json"]
+    head = head_html(_instrument(res), obj, track_line=None, margins=margins, mismatch=res.get("mismatch")).split("\n")
+    meta = [html.escape(f"trigger: {trigger or '-'}")] + [html.escape(x) for x in (plan_word(plan_status), cost_line) if x]
+    text = "\n".join(head[:1] + meta + head[1:])
+    if str(obj.get("report_mr") or "").strip():
+        text += "\n\n" + report_html(str(obj.get("status") or ""), str(obj["report_mr"]))
+    replies = _texts(http, token, chat_id, text, label=label or None, keyboard=keyboard)
+    replies += _album(http, token, chat_id, list(res.get("charts") or []), label or None)
+    return _result(replies)
