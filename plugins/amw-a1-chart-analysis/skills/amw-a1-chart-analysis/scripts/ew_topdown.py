@@ -419,6 +419,19 @@ def _subdivision_fit(c: dict) -> tuple[int, int]:
     return bad, good
 
 
+def legs_clean(c: dict) -> bool:
+    """Owner G0 round 4 fix 2: every leg of a completed count holds its book inner count (SUBDIVISION) on the smaller
+    readings - the largest structure is resolved only then."""
+    name = c["pattern"]
+    form = SUBDIVISION.get("impulse" if name in ("extended_1", "extended_3", "extended_5", "truncated") else name)
+    subs = c.get("subdivisions") if isinstance(c.get("subdivisions"), list) else []
+    for k in range(len(c["anchors"]) - 1):
+        waves = subs[k].get("waves") if k < len(subs) and isinstance(subs[k], dict) else None
+        if waves not in (3, 5) or (form and k < len(form) and waves not in form[k]):
+            return False
+    return True
+
+
 def _key_largest(c: dict, extremes: set, range_span: float, policy: Policy) -> tuple:
     """From a range extreme; ending at the OTHER range extreme (X2.2: the move between the visible extremes is the
     largest completed move - a count that runs past the far extreme into the reaction mixes the move with what follows
@@ -539,7 +552,8 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
             if strict and a0 not in ext:
                 continue
             key = _key_largest(c, ext, range_span, policy)
-            key = key[:3] + (0,) + key[3:] + (0,)
+            # owner G0 round 4 fix 2: among the same span, a count whose legs all hold their inner counts first
+            key = key[:3] + (0 if legs_clean(c) else 1, 0) + key[3:] + (0,)
             if best is None or key < best[0]:
                 best = (key, c, 0)
         for k, rd in enumerate(rds):
@@ -567,7 +581,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                 # timeframe's structure (same form, same anchor prices) is read first - the larger timeframe sets the
                 # degree; a smaller timeframe never renames the same move.
                 key = _key_largest(c, extremes, range_span, policy)
-                key = key[:3] + (0 if _same_as_context(c, context) else 1,) + key[3:] + (k,)
+                key = key[:3] + (0 if legs_clean(c) else 1, 0 if _same_as_context(c, context) else 1) + key[3:] + (k,)
                 if best is None or key < best[0]:
                     best = (key, c, k)
         if best is not None:

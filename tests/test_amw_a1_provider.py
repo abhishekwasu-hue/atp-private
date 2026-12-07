@@ -338,7 +338,9 @@ def test_every_timeframe_gets_a_chart_reading_from_its_own_bars(frames5):
         assert all(x["t"] in closes for x in r["labels"]), tf
         # owner G0 round 2b fixes 2-3: an origin not visible or a leg without its inner count makes it UNVERIFIED
         unverified = {"origin_not_visible", "leg_unchecked"} & set(r["reasons"])
-        assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if r["reasons"] else "PRIMARY") \
+        # round 4 fix 2: an unresolved largest structure is a note in Details, not a doubt about the working count
+        assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if set(r["reasons"]) - {"largest_unresolved"}
+                               else "PRIMARY") \
             or r["status"] == "NONE"
         assert r["pending"] in (None, "zone visit", "closed break", "retest close")
     if "1D" in got and got["1H"]["context"]:
@@ -358,3 +360,30 @@ def test_readings_map_to_the_contract():
     assert (got.timeframe, got.status, got.trend, got.next_levels, got.context_timeframe) == \
         ("1h", "AMBIGUOUS", "up", (11.0, 12.0), "1d")
     assert got.labels[0].at == datetime.fromtimestamp(1_700_000_000, UTC) and got.alternate_b_pct == 80.0
+
+
+def test_readings_map_range_and_the_unresolved_largest_where_atp_knows_them():
+    """Owner G0 round 4 fixes 1-2: "range" and the unresolved legs reach an ATP contract that has them; an older
+    contract gets neither (and no reason id it does not know), so the reading itself is never refused."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "AMBIGUOUS", "trend": "range", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": ["margin", "largest_unresolved"],
+         "unresolved": {"pattern": "flat", "direction": "up", "legs": ["Leg B: 5 waves, needs 3"]}}
+
+    class New:
+        READING_TRENDS = ("up", "down", "range")
+        READING_REASONS = ("margin", "largest_unresolved")
+
+        class ChartReading(NS):
+            __dataclass_fields__ = {"unresolved_pattern": None}
+        CountLabel = KeyPoint = NS
+
+    class Old:
+        READING_TRENDS = ("up", "down")
+        READING_REASONS = ("margin",)
+        ChartReading = CountLabel = KeyPoint = NS
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert (got.trend, got.unresolved_pattern, got.unresolved_direction, got.unresolved_legs, got.reasons) == \
+        ("range", "flat", "up", ("Leg B: 5 waves, needs 3",), ("margin", "largest_unresolved"))
+    (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
+    assert (old.trend, old.reasons, hasattr(old, "unresolved_pattern")) == (None, ("margin",), False)

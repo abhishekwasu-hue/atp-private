@@ -30,10 +30,17 @@ def to_readings(readings, contract, to_atp):
         area = r.get("area") or {}
         if area.get("side") in ("demand", "supply") and "area_side" in fields:    # fix 4: the action area
             extra.update(area_side=area["side"], area_low=_num(area.get("low")), area_high=_num(area.get("high")))
+        # owner G0 round 4 fix 2: the unresolved largest structure, its legs named (an ATP contract with the fields only)
+        unres = r.get("unresolved") or {}
+        if unres.get("pattern") and "unresolved_pattern" in fields:
+            extra.update(unresolved_pattern=str(unres["pattern"]), unresolved_direction=unres.get("direction"),
+                         unresolved_legs=tuple(str(x) for x in (unres.get("legs") or [])[:5]))
+        known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
+        trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:
             out.append(contract.ChartReading(
                 timeframe=to_atp[tf], status=str(r.get("status") or "NONE"),
-                trend=r.get("trend") if r.get("trend") in TREND else None,
+                trend=r.get("trend") if r.get("trend") in trends else None,
                 larger_pattern=larger.get("pattern"), larger_direction=larger.get("direction"),
                 larger_timeframe=to_atp[tf] if larger.get("pattern") else None,
                 wave_label=wave.get("label"), wave_state=wave.get("state"), wave_pattern=wave.get("pattern"),
@@ -44,7 +51,7 @@ def to_readings(readings, contract, to_atp):
                 next_levels=tuple(float(x) for x in (r.get("next") or [])[:2]),
                 deciding_level=_num(r.get("deciding_level")),
                 alternate_pattern=alt.get("pattern"), alternate_b_pct=_num(alt.get("b_pct")),
-                reasons=tuple(str(x) for x in r.get("reasons") or ()),
+                reasons=tuple(str(x) for x in r.get("reasons") or () if str(x) in known),
                 key_highs=tuple(contract.KeyPoint(at=_at(x["t"]), price=float(x["price"])) for x in r.get("key_highs") or []),
                 key_lows=tuple(contract.KeyPoint(at=_at(x["t"]), price=float(x["price"])) for x in r.get("key_lows") or []),
                 context_timeframe=to_atp.get(ctx.get("timeframe")) if ctx.get("timeframe") else None,

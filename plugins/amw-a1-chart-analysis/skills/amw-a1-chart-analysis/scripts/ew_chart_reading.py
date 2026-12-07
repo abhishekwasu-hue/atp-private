@@ -23,6 +23,15 @@ R5 Complete or extending: when the LAST wave of the current count (C, 5, Y, Z, E
 R6 Combination legs (owner G0 round 2, "Default yes"): in a W-X-Y(-X-Z) count, a Y that has not gone beyond W's end (or a
    Z beyond Y's) in the count's direction is not a clear combination - AMBIGUOUS with reason y_not_beyond_w (weight and
    count unchanged; nothing is discarded).
+R7 Owner G0 round 4 fix 1 - Q1 trend from the larger structure, never from the current wave: a motive working count
+   gives its own direction; a corrective one (zigzag family, flat, triangle, double / triple three) gives the direction
+   of the trend it corrects (the opposite), or "range" when the larger structure is also corrective. The count's own
+   expected next move (`trend` below) still drives the invalidation, the next levels and the R3 checks.
+R8 Owner G0 round 4 fix 2: the largest structure is resolved first (ew_topdown.legs_clean ranks a count whose legs all
+   hold their inner counts first within the same span). When it still has a leg without its inner count, it is not
+   drawn and not used as the larger structure: `unresolved` names the form and each such leg with why, and the count that
+   follows it is the working count with its own verification.
+R9 Owner G0 round 4 fix 3: a pattern is drawn with every leg label or not at all (labels are kept / dropped per pattern).
 Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
 on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
 the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
@@ -96,33 +105,28 @@ def typical_range(rows: list) -> float:
     return r[len(r) // 2] if r else 0.0
 
 
-def action_area(trend: int | None, inval: float | None, last: float, leg: tuple[float, float] | None,
-                swings: list, rows: list, policy) -> dict | None:
-    """Owner G0 round 2b fix 4: the action area - on the trend side only (between the invalidation and the last price),
-    built from at least two independent measurements that agree within the typical bar range: (1) a book retracement
-    level of the latest leg in the trend direction (Policy.prior_retracements) and (2) a prior swing level (a key
-    high / low). The area spans the two measurements (order 16: no minimum width). None when no two measurements
-    agree, or they coincide (no area is shown)."""
-    if trend is None or inval is None or leg is None or not rows:
+def action_area(trend: int | None, last: float, leg: tuple[float, float] | None, swings: list, policy) -> dict | None:
+    """Owner G0 round 4 fix 5 (round 2b fix 4; order 16 item 12): the action area on the Q1 trend side only - below the
+    last price in an up trend, above it in a down trend, not beyond the start of the latest leg in the trend direction -
+    from at least two independent measurements: (1) the nearest book retracement level of that leg
+    (Policy.prior_retracements) and (2) the nearest prior swing level (a key high / low). The band's edges are the lowest
+    and the highest member; no agreement tolerance, no minimum width. None in a range, or when a measurement is missing
+    there (no area is shown)."""
+    if not trend or leg is None:
         return None
-    tol = typical_range(rows)
-    if tol <= 0:
+    s, e = leg
+    lo_side, hi_side = (s, last) if trend > 0 else (last, s)
+    if not lo_side < hi_side:
         return None
-    lo_side, hi_side = (min(inval, last), max(inval, last))
 
     def inside(x):
         return lo_side < x < hi_side
-    s, e = leg
-    fibs = [e - (e - s) * float(r) for r in policy.prior_retracements]
-    fibs = [x for x in fibs if inside(x)]
+    fibs = [x for x in (e - (e - s) * float(r) for r in policy.prior_retracements) if inside(x)]
     lv = [float(w.price) for w in swings if inside(float(w.price))]
-    pairs = sorted(((abs(f - w), f, w) for f in fibs for w in lv if abs(f - w) <= tol),
-                   key=lambda x: (abs((x[1] + x[2]) / 2 - last), x[0]))
-    if not pairs:
+    if not fibs or not lv:
         return None
-    _, f, w = pairs[0]
-    low, high = min(f, w), max(f, w)
-    # order 16 (C12): no minimum width - the area spans the two agreeing measurements
+    members = [min(fibs, key=lambda x: abs(x - last)), min(lv, key=lambda x: abs(x - last))]
+    low, high = min(members), max(members)
     if not high > low:
         return None
     return {"side": "demand" if trend > 0 else "supply", "low": round(low, 2), "high": round(high, 2),
@@ -188,6 +192,70 @@ def _combination(names, p: list[float]) -> list[str]:
         if i < len(names) and names[i] in ("Y", "Z") and d * (p[i] - p[i - 2]) <= 0:
             return ["y_not_beyond_w"]
     return []
+
+
+def _family(pattern: str | None) -> str:
+    from ew_patterns import CORRECTIVE
+    name = str(pattern or "")
+    return "corrective" if name in CORRECTIVE or any(k in name for k in ("flat", "triangle", "zigzag", "three")) else "motive"
+
+
+def _direction(count: dict | None) -> int:
+    a = (count or {}).get("anchors") or []
+    return 0 if len(a) < 2 else (1 if float(a[1][1]) > float(a[0][1]) else -1)
+
+
+def q1_trend(working: dict | None, larger: dict | None) -> int:
+    """R7: 1 up, -1 down, 0 range - from the working count and its (resolved) larger structure."""
+    d = _direction(working)
+    if not d:
+        return 0
+    if _family((working or {}).get("pattern")) == "motive":
+        return d
+    if larger is not None and _family(larger.get("pattern")) == "corrective":
+        return 0
+    return -d
+
+
+def unresolved_legs(count: dict | None) -> list[str]:
+    """R8: each leg of `count` without its book inner count, in plain words ("Leg B: 5 waves, needs 3")."""
+    from ew_readings import _label_set
+    from ew_topdown import SUBDIVISION
+    if not count:
+        return []
+    names = _label_set(count["pattern"])
+    name = count["pattern"]
+    form = SUBDIVISION.get("impulse" if name in ("extended_1", "extended_3", "extended_5", "truncated") else name)
+    subs = count.get("subdivisions") if isinstance(count.get("subdivisions"), list) else []
+    out = []
+    for kind, k in leg_problems(count, forming=not count.get("complete")):
+        leg = names[k + 1] if k + 1 < len(names) else str(k + 1)
+        if kind == "unchecked":
+            out.append(f"Leg {leg}: inner waves not readable as 3 or 5")
+        else:
+            got = subs[k].get("waves") if k < len(subs) and isinstance(subs[k], dict) else None
+            need = " or ".join(str(x) for x in form[k]) if form and k < len(form) else "3 or 5"
+            out.append(f"Leg {leg}: {got} waves, needs {need}")
+    return out
+
+
+def trend_leg(q1: int, anchors: list, rows: list) -> tuple[float, float] | None:
+    """The latest leg in the Q1 trend direction ((start, end) prices): when the working count's newest leg runs against
+    the trend, the move from its end since then (once price has moved with the trend), else the newest leg of the count
+    that runs with the trend, to its extreme so far."""
+    if not q1 or len(anchors) < 2:
+        return None
+    t1, p0, p1 = int(anchors[-1][0]), float(anchors[-2][1]), float(anchors[-1][1])
+    if q1 * (p1 - p0) < 0:
+        after = _extreme_at(rows, t1, q1)
+        if after is not None and q1 * (after[0] - p1) > 0:
+            return (p1, after[0])
+    for k in range(len(anchors) - 1, 0, -1):
+        s, e = float(anchors[k - 1][1]), float(anchors[k][1])
+        if q1 * (e - s) > 0:
+            far = _extreme_at(rows, int(anchors[k - 1][0]), q1) if k == len(anchors) - 1 else None
+            return (s, far[0] if far is not None and q1 * (far[0] - e) > 0 else e)
+    return None
 
 
 def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
@@ -301,16 +369,27 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
         lvl = (disc.get("deciding_level") or {}).get("price")
         if lvl is not None and deciding is None:
             deciding = round(float(lvl), 2)
+    # R8: an unresolved largest structure (a leg without its inner count) is not drawn and not the larger structure;
+    # the count that follows it is the working count
+    unresolved = unresolved_legs(largest) if current is not largest else []
+    resolved = largest if not unresolved else None
+    q1 = q1_trend(current, resolved if current is not largest else None)
     # R1: degree 0 = the largest structure, then the current count; degree 1 only inside the forming parent leg.
-    labels = _labels(largest, 0, forming=False)
-    if current is not largest:
-        labels += _labels(current, 0, forming=not complete)
+    # R9: each pattern keeps all its leg labels or is left out whole (the larger one first when over MAX_LABELS).
+    groups = [_labels(current, 0, forming=not complete)]
+    if resolved is not None and current is not largest:
+        groups.insert(0, _labels(largest, 0, forming=False))
+    for k, g in enumerate(groups):
+        for x in g:
+            x["g"] = k
+    while sum(len(g) for g in groups) > MAX_LABELS and len(groups) > 1:
+        groups.pop(0)
+    labels = [x for g in groups for x in g][:MAX_LABELS]
     forming = td.get("_forming")
     if forming is not None and not complete and int(forming["anchors"][0][0]) == int(a[-2][0]):
-        taken = {x["t"] for x in labels}
-        labels += [x for x in _labels(forming, 1, forming=True) if x["t"] not in taken]
-    zero = [x for x in labels if x["degree"] == 0]
-    labels = zero[-MAX_LABELS:] + [x for x in labels if x["degree"] == 1][-max(0, MAX_LABELS - len(zero)):]
+        inner = _labels(forming, 1, forming=True)
+        if len(labels) + len(inner) <= MAX_LABELS:
+            labels += [dict(x, g=len(groups)) for x in inner]
     labels.sort(key=lambda x: (x["t"], x["degree"]))
     swings = td.get("_key_swings") or []
     highs = [{"t": int(s.t), "price": float(s.price)} for s in swings if s.kind == "HIGH"][-2:]
@@ -322,35 +401,33 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None) -> dict:
         big = ctx.get("following") or ctx.get("largest") or {}
         context = {"timeframe": ctx["timeframe"], "pattern": (nest.get("pattern") if nest.get("nested") else big.get("pattern")),
                    "leg": nest.get("label") if nest.get("nested") else None}
-    lg = td.get("largest") or {}
-    # the latest leg in the trend direction: the forming wave when it runs with the trend, else the leg it corrects
-    leg = None
-    if trend is not None and len(p) >= 2 and extreme is not None:
-        base = p[-1] if complete else p[-2]                  # after a complete count the reaction starts at its end
-        moving = 1 if extreme > base else -1 if extreme < base else 0
-        if moving == trend:
-            leg = (base, extreme)
-        elif not complete and len(p) >= 3:
-            leg = (p[-3], p[-2])                             # the forming wave corrects the leg before it
-    area = action_area(trend, inval, last, leg, swings, rows, policy)
+    lg = (td.get("largest") or {}) if not unresolved else {}
+    area = action_area(q1, last, trend_leg(q1, a, rows), swings, policy)
     # owner G0 round 2b fix 2 (prompt 6 N5): a count whose origin is not a confirmed swing extreme of the larger structure
     # (e.g. at / next to the first bars shown) starts UNVERIFIED - the panel says "origin not visible"
     unverified = (td.get("origin") or {}).get("status") == "UNVERIFIED"
     if unverified:
         reasons = ["origin_not_visible"] + [x for x in reasons if x != "origin_not_visible"]
     # owner G0 round 2b fix 3: a drawn leg without its required inner count (5 or 3) - never a plain PRIMARY
-    legs = leg_problems(largest, forming=False) + (leg_problems(current, forming=not complete) if current is not largest else [])
+    legs = leg_problems(current, forming=not complete) if current is not largest else leg_problems(largest, forming=False)
+    if unresolved:
+        reasons.append("largest_unresolved")
     kinds = {k for k, _ in legs}
     if "unchecked" in kinds:
         unverified = True
         reasons.append("leg_unchecked")
     if "subdivision" in kinds:
         reasons.append("leg_subdivision")
-    return {"status": "UNVERIFIED" if unverified else ("AMBIGUOUS" if reasons else "PRIMARY"), "trend": "up" if trend > 0 else "down",
-            "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"},
+    calm = {"largest_unresolved"}                         # a note in Details, not a doubt about the working count
+    return {"status": "UNVERIFIED" if unverified else ("AMBIGUOUS" if set(reasons) - calm else "PRIMARY"),
+            "trend": "up" if q1 > 0 else "down" if q1 < 0 else "range",
+            "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"} if lg else None,
+            "unresolved": {"pattern": largest["pattern"], "direction": "up" if _direction(largest) > 0 else "down",
+                           "legs": unresolved} if unresolved else None,
             "wave": wave, "labels": labels, "invalidation": None if inval is None else round(inval, 2),
             "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
-            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note, "area": area}
+            "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note, "area": area,
+            "_anchors": [(int(x[0]), float(x[1])) for x in a]}
 
 
 def _step(rows: list) -> int:
@@ -360,44 +437,70 @@ def _step(rows: list) -> int:
     return gaps[len(gaps) // 2] if gaps else 0
 
 
-SHARED = ("status", "trend", "larger", "wave", "invalidation", "next", "next_note", "deciding_level", "alternate",
-          "reasons", "weight")       # the action area is each timeframe's own (its own bars' typical range)
+SHARED = ("status", "trend", "larger", "unresolved", "wave", "invalidation", "next", "next_note", "deciding_level",
+          "alternate", "reasons", "weight")       # the action area is measured on each timeframe's own bars
+MINOR_SETS = (["a", "b", "c"], ["i", "ii", "iii", "iv", "v"], ["w", "x", "y", "x", "z"], ["a", "b", "c", "d", "e"])
 
 
-def _leg_start(top: dict) -> int | None:
-    """The start time of the top count's current leg: the forming wave starts at the label before it; after a completed
-    count the reaction starts at its last label."""
+def _leg_window(top: dict, span: int) -> tuple[int, int] | None:
+    """(start, end] of the top count's forming wave on a smaller chart: from the label before it to the close of the bar
+    of its own label (a bar's `t` is its close time, as ATP sends it). None after a complete count (R1: its next leg
+    has no parent label yet, so no degree-1 label stands)."""
     zero = sorted((x for x in top.get("labels") or [] if x["degree"] == 0), key=lambda x: x["t"])
-    if not zero:
+    if (top.get("wave") or {}).get("state") == "complete" or len(zero) < 2:
         return None
-    forming = (top.get("wave") or {}).get("state") != "complete"
-    return int(zero[-2]["t"]) if forming and len(zero) >= 2 else int(zero[-1]["t"])
+    return int(zero[-2]["t"]), int(zero[-1]["t"])
 
 
-def one_count(top: dict, top_tf: str, own: dict, first_t: int) -> dict:
+def _whole(texts: list[str]) -> bool:
+    """R9: the texts are every leg label of one pattern so far, in order (a forming last one ends with "?")."""
+    core = [t.rstrip("?").strip("()") for t in texts]
+    return bool(core) and any(core == m[:len(core)] for m in MINOR_SETS) and all(not t.endswith("?") for t in texts[:-1])
+
+
+def _mapped(inner: list[dict], src_span: int, rows: list) -> list[dict] | None:
+    """A larger timeframe's degree-1 labels on this chart: each at the bar inside the larger bar (t - span, t] (`t` is
+    the close time) whose high / low IS that price (one count per degree, round 2b fix 1). None when any one has no
+    such bar here."""
+    out = []
+    for x in inner:
+        t, price = int(x["t"]), float(x["price"])
+        hit = [r for r in rows if t - max(1, src_span) < _t(r) <= t and price in (_f(r, "high"), _f(r, "low"))]
+        if not hit:
+            return None
+        out.append(dict(x, t=_t(hit[0])))
+    return out
+
+
+def one_count(top: dict, top_tf: str, own: dict, first_t: int, span: int = 0, *, shared: tuple | None = None,
+              rows: list | None = None) -> dict:
     """Owner G0 round 2b fix 1 - one instrument, one count per degree: a smaller timeframe shows the HIGHEST timeframe's
     count (its degree-0 labels, trend word, wave, invalidation, next levels, status and reasons) and adds only its own
-    subdivision of the top count's current leg as degree 1. Its own key highs / lows stay. Labels before the smaller
-    chart's first bar are not on that chart and are left out."""
-    start = _leg_start(top)
+    subdivision of the top count's forming wave as degree 1. Round 4 fix 3: that subdivision is one of the smaller
+    chart's own patterns lying wholly inside the wave, drawn with every leg label (else none); nothing after the wave's
+    end. Its own key highs / lows stay. Labels before the smaller chart's first bar are not on that chart."""
+    window = _leg_window(top, span)
     zero = [dict(x) for x in top.get("labels") or [] if x["degree"] == 0 and int(x["t"]) >= first_t]
-    taken = {x["t"] for x in zero}
-    inner = []
-    if start is not None:
+    inner: list[dict] = []
+    if window is not None:
+        start, end = window
+        groups: dict = {}
         for x in own.get("labels") or []:
-            if int(x["t"]) <= start or x["t"] in taken:
-                continue
-            text = x["label"]
             if x["degree"] == 0:
-                mark = text.endswith("?")
-                text = minor(text.rstrip("?")) + ("?" if mark else "")
-            inner.append({"t": int(x["t"]), "price": float(x["price"]), "label": text, "degree": 1})
-    inner = inner[-max(0, MAX_LABELS - len(zero)):] if len(zero) < MAX_LABELS else []
+                groups.setdefault(x.get("g", 0), []).append(x)
+        best = []
+        for g in groups.values():
+            if not all(start < int(x["t"]) <= end for x in g):
+                continue                                      # a pattern partly outside the wave is not its subdivision
+            texts = [minor(x["label"].rstrip("?")) + ("?" if x["label"].endswith("?") else "") for x in g]
+            if _whole(texts) and len(g) > len(best):
+                best = [{"t": int(x["t"]), "price": float(x["price"]), "label": t, "degree": 1} for x, t in zip(g, texts)]
+        if shared and rows is not None:
+            got = _mapped(shared[0], shared[1], rows)       # the degree-1 count already shown on a larger chart
+            best = got if got is not None else best
+        inner = best if len(zero) + len(best) <= MAX_LABELS else []
     labels = sorted(zero[-MAX_LABELS:] + inner, key=lambda x: (x["t"], x["degree"]))
     out = {k: top.get(k) for k in SHARED}
-    area = own.get("area")
-    want = {"up": "demand", "down": "supply"}.get(top.get("trend"))
-    out["area"] = area if area and area.get("side") == want else None     # fix 4: the trend side of the ONE count only
     out.update(labels=labels, key_highs=own.get("key_highs") or [], key_lows=own.get("key_lows") or [],
                context={"timeframe": top_tf, "pattern": (top.get("wave") or {}).get("pattern")
                         or (top.get("larger") or {}).get("pattern"), "leg": (top.get("wave") or {}).get("label")})
@@ -414,11 +517,11 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
     policy = Policy.from_data(data or {})
     rows_of = {tf: [_row(b) for b in bars if cutoff is None or _row(b)["t"] <= cutoff] for tf, bars in frames.items()}
     order = sorted((tf for tf in rows_of if len(rows_of[tf]) >= 3), key=lambda tf: (-_step(rows_of[tf]), str(tf)))
-    out, context = {}, None
+    from types import SimpleNamespace
+    out, context, swings_of = {}, None, {}
     for tf in order:
         rows = rows_of[tf]
         try:
-            from types import SimpleNamespace
             td = TD.analyze(rows, policy, context=context)
             td["_pool"] = clean_first(td.get("_pool") or [])
             # owner G0 round 2b fix 3: the primary and the alternate are weighed among the counts whose legs pass when any
@@ -426,6 +529,7 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
             clean = [c for c in td["_pool"] if c and not leg_problems(c, forming=not c.get("complete"))]
             disc = TD.discrimination(clean or td["_pool"], float(rows[-1]["close"]), policy)
             out[tf] = build(td, [SimpleNamespace(**r) for r in rows], policy, disc=disc)
+            swings_of[tf] = td.get("_key_swings") or []
             if td.get("largest"):
                 context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
                            "bar_span": _step(rows)}
@@ -434,7 +538,18 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
     # owner G0 round 2b fix 1: the highest timeframe with a count is the one count of the instrument
     top_tf = next((tf for tf in order if tf in out and out[tf].get("labels")), None)
     if top_tf is not None:
+        top = out[top_tf]
+        q1 = {"up": 1, "down": -1}.get(top.get("trend"), 0)
+        shared = None
         for tf in order:
             if tf != top_tf and tf in out and order.index(tf) > order.index(top_tf):
-                out[tf] = one_count(out[top_tf], top_tf, out[tf], int(rows_of[tf][0]["t"]))
+                rows = rows_of[tf]
+                one = one_count(top, top_tf, out[tf], int(rows[0]["t"]), _step(rows_of[top_tf]), shared=shared, rows=rows)
+                inner = [x for x in one["labels"] if x["degree"] == 1]
+                if inner and shared is None:
+                    shared = (inner, _step(rows))
+                # round 4 fix 5: the ONE count's trend side, measured on this timeframe's own bars and swings
+                leg = trend_leg(q1, top.get("_anchors") or [], [SimpleNamespace(**r) for r in rows])
+                one["area"] = action_area(q1, float(rows[-1]["close"]), leg, swings_of.get(tf) or [], policy)
+                out[tf] = one
     return out
