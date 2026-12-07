@@ -3,15 +3,16 @@ elliott/data_policy.py
 ----------------------
 🎓 कोणता काळ कशासाठी वापरता येतो — एकाच ठिकाणी, म्हणजे कुठलंही script चुकून sealed holdout उघडत नाही.
 
-  IS            2015-01-01 → 2021-12-31   सगळं calibration (options P&L फक्त weekly options सुरू झाल्यापासून)
-  VAL           2022-01-01 → 2024-03-31   IS मध्ये निवडलेल्या ≤ 3 configs; tuning नाही
-  HOLDOUT       2024-04-01 → 2026-06-30   sealed — फक्त शेवटी एकदाच, अंतिम एका config साठी (कधीच उघडायचा नाही)
-  CONTAMINATED  2026-07-01 → 2026-10-08   golden-file regression (Abhi चे screenshots याच काळाचे; logic इथूनच ठरलं).
-                                          फक्त purpose="golden" / "annotation" साठी; अंतिम holdout चाचणीतूनही **वगळायचा** (Abhi, 2026-10-06).
-                                          7–8 Oct जोडले (Abhi, 2026-10-08): Chart Reader ची "golden story" — फक्त illustration, tuning नाही.
-  ILLUSTRATION  2026-10-09 → पुढे        (Abhi, 2026-10-09) annotation सराव / Abhi ची तपासणी आणि golden illustration साठीचे नवे दिवस
-                                          (Jul–Oct 2026 सारखे). फक्त purpose="annotation" (annotation / vision तपासणी, Abhi पाहतो);
-                                          golden backtest / IS / VAL / research साठी **कधीच नाही**, आणि अंतिम holdout चाचणीतही नाही.
+  Abhi (owner order, holdout 2022-2024): sealed HOLDOUT फक्त 2022-01-01 → 2024-12-31. उर्वरित सगळ्या डेटावरून lock काढला —
+  holdout बाहेरचा प्रत्येक काळ प्रत्येक purpose साठी खुला. खालची नावं (IS / VAL / CONTAMINATED / ILLUSTRATION) आता फक्त माहिती
+  (कुठला काळ कसा ओळखायचा) — कुठलाही नकार फक्त HOLDOUT साठी.
+
+  PRE_IS        → 2014-12-31
+  IS            2015-01-01 → 2021-12-31
+  HOLDOUT       2022-01-01 → 2024-12-31   sealed — फक्त अंतिम holdout चाचणीसाठी
+  VAL           2025-01-01 → 2026-06-30   (holdout नंतरचा खुला काळ)
+  CONTAMINATED  2026-07-01 → 2026-10-08   golden-file काळ (Abhi चे screenshots) — आता खुला, नाव फक्त ओळखीसाठी
+  ILLUSTRATION  2026-10-09 → पुढे         annotation सराव काळ — आता खुला, नाव फक्त ओळखीसाठी
 """
 import datetime as dt
 
@@ -19,20 +20,22 @@ import pandas as pd
 
 IS_START = pd.Timestamp("2015-01-01")
 IS_END = pd.Timestamp("2021-12-31 23:59:59")
-VAL_START = pd.Timestamp("2022-01-01")
-VAL_END = pd.Timestamp("2024-03-31 23:59:59")
-HOLDOUT_START = pd.Timestamp("2024-04-01")
+VAL_START = pd.Timestamp("2025-01-01")
+VAL_END = pd.Timestamp("2026-06-30 23:59:59")
+HOLDOUT_START = pd.Timestamp("2022-01-01")
+HOLDOUT_END = pd.Timestamp("2024-12-31 23:59:59")
 CONTAMINATED_START = pd.Timestamp("2026-07-01")
 CONTAMINATED_END = pd.Timestamp("2026-10-08 23:59:59")
 # सीमा नेहमी exclusive (`< पुढचा दिवस`) — sub-second/तास कुठलाही असला तरी period() आणि check_range() एकच उत्तर देतात
-_VAL_END_X = pd.Timestamp("2024-04-01")
+_VAL_END_X = pd.Timestamp("2026-07-01")
+_HOLDOUT_END_X = pd.Timestamp("2025-01-01")
 _IS_END_X = pd.Timestamp("2022-01-01")
 _CONT_END_X = pd.Timestamp("2026-10-09")
 
 PURPOSES = ("research", "golden", "annotation")
 ILLUSTRATION_START = _CONT_END_X                          # CONTAMINATED नंतरचा पहिला दिवस ⇒ open-ended
-GOLDEN_LIKE = ("golden", "annotation")                    # CONTAMINATED फक्त यांना
-ILLUSTRATION_ONLY = ("annotation",)                       # ILLUSTRATION फक्त याला (golden backtest scripts ना नवे दिवस नाहीत)
+GOLDEN_LIKE = ("golden", "annotation")                    # (जुनं नाव; आता CONTAMINATED सगळ्यांना खुला)
+ILLUSTRATION_ONLY = ("annotation",)                       # (जुनं नाव; आता ILLUSTRATION सगळ्यांना खुला)
 
 
 class HoldoutError(RuntimeError):
@@ -40,32 +43,26 @@ class HoldoutError(RuntimeError):
 
 
 def period(ts):
-    """एका वेळेचा काळ: "PRE_IS" / "IS" / "VAL" / "HOLDOUT" / "CONTAMINATED" / "ILLUSTRATION"."""
+    """एका वेळेचा काळ: "PRE_IS" / "IS" / "HOLDOUT" / "VAL" / "CONTAMINATED" / "ILLUSTRATION"."""
     t = pd.Timestamp(ts)
     if t < IS_START:
         return "PRE_IS"
     if t < _IS_END_X:
         return "IS"
-    if t < _VAL_END_X:
+    if t < _HOLDOUT_END_X:
+        return "HOLDOUT"
+    if t < CONTAMINATED_START:
         return "VAL"
-    if CONTAMINATED_START <= t < _CONT_END_X:
+    if t < _CONT_END_X:
         return "CONTAMINATED"
-    if t >= ILLUSTRATION_START:
-        return "ILLUSTRATION"
-    return "HOLDOUT"
+    return "ILLUSTRATION"
 
 
 def allowed(ts, purpose="research"):
-    """research ⇒ फक्त IS/VAL (आणि त्याआधीचा warm-up). golden ⇒ त्याशिवाय CONTAMINATED. annotation ⇒ CONTAMINATED + ILLUSTRATION.
-    HOLDOUT ⇒ कधीच नाही."""
+    """HOLDOUT (2022-01-01 → 2024-12-31) ⇒ कधीच नाही; बाकी प्रत्येक काळ प्रत्येक purpose साठी खुला (Abhi)."""
     if purpose not in PURPOSES:
         raise ValueError(f"purpose {purpose!r} — {PURPOSES} पैकी हवा")
-    p = period(ts)
-    if p in ("PRE_IS", "IS", "VAL"):
-        return True
-    if p == "CONTAMINATED":
-        return purpose in GOLDEN_LIKE
-    return p == "ILLUSTRATION" and purpose in ILLUSTRATION_ONLY
+    return period(ts) != "HOLDOUT"
 
 
 def check_range(start, end, purpose="research"):
@@ -75,15 +72,9 @@ def check_range(start, end, purpose="research"):
         raise ValueError("end < start")
     if purpose not in PURPOSES:
         raise ValueError(f"purpose {purpose!r} — {PURPOSES} पैकी हवा")
-    if s < CONTAMINATED_START and e >= HOLDOUT_START:
+    if s < _HOLDOUT_END_X and e >= HOLDOUT_START:
         raise HoldoutError(f"{s.date()}→{e.date()} sealed HOLDOUT ला छेदतो ({HOLDOUT_START.date()} → "
-                           f"{(CONTAMINATED_START - pd.Timedelta(days=1)).date()}) — परवानगी नाही")
-    if e >= CONTAMINATED_START and purpose not in GOLDEN_LIKE:
-        raise HoldoutError(f"{s.date()}→{e.date()} contaminated golden काळ ({CONTAMINATED_START.date()}→{CONTAMINATED_END.date()}) — "
-                           f"फक्त purpose {GOLDEN_LIKE}")
-    if e >= ILLUSTRATION_START and purpose not in ILLUSTRATION_ONLY:
-        raise HoldoutError(f"{s.date()}→{e.date()} illustration काळ ({ILLUSTRATION_START.date()} नंतर) — फक्त purpose "
-                           f"{ILLUSTRATION_ONLY} (backtest / IS / VAL साठी नाही)")
+                           f"{HOLDOUT_END.date()}) — परवानगी नाही")
     return True
 
 
@@ -92,23 +83,13 @@ def filter_allowed(df, purpose="research", col="timestamp"):
     ts = pd.to_datetime(df[col])
     if purpose not in PURPOSES:
         raise ValueError(f"purpose {purpose!r} — {PURPOSES} पैकी हवा")
-    keep = ts < _VAL_END_X
-    if purpose in GOLDEN_LIKE:
-        keep |= (ts >= CONTAMINATED_START) & (ts < ILLUSTRATION_START)
-    if purpose in ILLUSTRATION_ONLY:
-        keep |= ts >= ILLUSTRATION_START
+    keep = (ts < HOLDOUT_START) | (ts >= _HOLDOUT_END_X)
     return df[keep.to_numpy()].reset_index(drop=True)
 
 
-HOLDOUT_FILES = {"nifty50_daily_extension.parquet"}      # 2024-03-28 → 2026-08-20 (#225) — पूर्ण holdout काळ
-# M56 O2 (D4) — one truth for the holdout file and the live NIFTY Daily:
-#   • the file stays committed (never deleted) and stays here: load_parquet refuses it; real_nifty_data.load_daily_extension returns
-#     only filter_allowed rows (never a holdout row); decision3.history.read_level_history is the one whole-file reader (Z-1t NIFTY
-#     level history for a window after the holdout end).
-#   • live NIFTY 15M / 5M / 1m are filtered (filter_allowed "annotation", engine3_live); the live NIFTY Daily is NOT filtered — owner
-#     decision Q33 (docs/archive/OPEN_QUESTIONS_CLOSED.md: "engine पूर्ण history वर (warm-up); NIFTY holdout तारखांचा output नाही"; Q39 /
-#     Q40): holdout Daily candles are warm-up input only (trend / protected state); no holdout date reaches an output (history.sealed_fn,
-#     Q40: Daily pivots formed before the 15M window are never levels).
+HOLDOUT_FILES = set()
+# Abhi (holdout 2022-2024): no file is holdout-only any more. `nifty50_daily_extension.parquet` (2024-03-28 → 2026-08-20) is read
+# like any file: load_parquet / filter_allowed drop only its 2024 (HOLDOUT) rows. Before: M56 O2 (D4) refused the whole file.
 
 
 def load_parquet(path, purpose="research", col="timestamp"):
@@ -120,12 +101,12 @@ def load_parquet(path, purpose="research", col="timestamp"):
 
 
 def final_holdout_mask(ts):
-    """अंतिम holdout चाचणीसाठी वापरायच्या वेळा: फक्त HOLDOUT (CONTAMINATED / ILLUSTRATION नाही — Abhi)."""
+    """अंतिम holdout चाचणीसाठी वापरायच्या वेळा: फक्त HOLDOUT (2022-01-01 → 2024-12-31)."""
     t = pd.to_datetime(pd.Series(ts))
-    return ((t >= HOLDOUT_START) & (t < CONTAMINATED_START)).to_numpy()
+    return ((t >= HOLDOUT_START) & (t < _HOLDOUT_END_X)).to_numpy()
 
 
 def default_download_ranges():
-    """VPS वर डाउनलोड करायच्या श्रेणी: IS/VAL (weekly options 2019 पासून, थोडा आधीचा भाग पडताळणीसाठी) + golden काळ."""
-    return [(dt.date(2018, 12, 1), dt.date(2024, 3, 31), "research"),
-            (CONTAMINATED_START.date(), CONTAMINATED_END.date(), "golden")]
+    """VPS वर डाउनलोड करायच्या श्रेणी: holdout बाहेरचा सगळा काळ (weekly options 2019 पासून, थोडा आधीचा भाग पडताळणीसाठी)."""
+    return [(dt.date(2018, 12, 1), (HOLDOUT_START - pd.Timedelta(days=1)).date(), "research"),
+            (_HOLDOUT_END_X.date(), CONTAMINATED_END.date(), "research")]
