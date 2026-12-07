@@ -27,6 +27,9 @@ NAME = "amw_a1"
 MODEL_ID = "amw_a1.setup_confirmed"
 PROFILES = {"SCALPING": ("15m", "5m", "1m"), "INTRADAY": ("1H", "15m", "5m"), "SHORT_SWING": ("1D", "4H", "1H"),
             "SWING": ("1W", "4H", "1H"), "POSITIONAL": ("1W", "1D", "4H")}          # the plugin's signals.PROFILES (checked by a test)
+# Owner G0 round 1, D2 (provisional default): the daily count is drawn and is the higher-timeframe context of the intraday
+# profile's readings. Context timeframes are handed to the chart reading only - never to the A1 read or its signals.
+CONTEXT = {"INTRADAY": ("1D",)}
 DEFAULT_PROFILE = "INTRADAY"
 TO_ATP = {"1m": "1m", "5m": "5m", "15m": "15m", "1H": "1h", "4H": "4h", "1D": "1d", "1W": "1w"}
 FROM_ATP = {v: k for k, v in TO_ATP.items()}
@@ -63,8 +66,10 @@ def child_request(request):
     profile = profile_of(settings)
     tfs = PROFILES[profile]
     ohlc = {tf: rows(request.frames[TO_ATP[tf]], request.as_of) for tf in tfs if TO_ATP[tf] in request.frames}
+    context = {tf: rows(request.frames[TO_ATP[tf]], request.as_of) for tf in CONTEXT.get(profile, ())
+               if tf not in tfs and TO_ATP[tf] in request.frames}
     return {"instrument": request.symbol, "as_of": int(request.as_of.timestamp()), "profile": profile, "timeframes": list(tfs),
-            "ohlc": ohlc, "rsi_period": settings.get("rsi_period"), "rsi_tf": settings.get("rsi_tf", "15m"),
+            "ohlc": ohlc, "context": context, "rsi_period": settings.get("rsi_period"), "rsi_tf": settings.get("rsi_tf", "15m"),
             "zone_options": settings.get("zone_policy") or {}, "no_target_reward_risk": settings.get("no_target_reward_risk"),
             "minimum_clearance": settings.get("minimum_clearance")}
 
@@ -85,11 +90,14 @@ class Provider:
 
     def __init__(self, runner=run_child):
         self.version = _plugin_version()
-        self.timeframes = tuple(TO_ATP[tf] for tf in PROFILES[DEFAULT_PROFILE])
+        self.timeframes = self.timeframes_for({})
         self._run = runner
 
     def timeframes_for(self, settings):
-        return tuple(TO_ATP[tf] for tf in PROFILES[profile_of(settings)])
+        """The profile's timeframes, then its context timeframes (the daily: read for the chart reading only)."""
+        profile = profile_of(settings)
+        extra = tuple(tf for tf in CONTEXT.get(profile, ()) if tf not in PROFILES[profile])
+        return tuple(TO_ATP[tf] for tf in PROFILES[profile] + extra)
 
     def read(self, request):
         from app.engine_provider import (
@@ -127,6 +135,11 @@ class Provider:
         from atp_private.amw_a1.drawables import to_drawables
         drawn = to_drawables(out.get("items"), C, TO_ATP) if hasattr(C, "Drawable") else ()
         extra = {"drawables": drawn} if drawn else {}
+        if hasattr(C, "ChartReading"):
+            from atp_private.amw_a1.readings import to_readings
+            got = to_readings(out.get("readings"), C, TO_ATP)
+            if got:
+                extra["chart_readings"] = got
         return C.EngineResult(interface=1, version=self.version, areas=tuple(areas), signals=signals, **extra)
 
 

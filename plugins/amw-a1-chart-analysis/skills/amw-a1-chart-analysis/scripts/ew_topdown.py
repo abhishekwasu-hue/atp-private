@@ -150,7 +150,14 @@ class Judge:
         self.bar_rows = [_row(r) for r in rows]
         self.policy = policy
         self.calls = 0
+        self.total = 0
         self.leg_memo: dict = {}
+
+    def next_step(self) -> None:
+        """Owner G0 round 1: each top-down step (largest, following, forming) gets its own Policy.max_candidates budget -
+        a long series must never leave the current position unread because the largest structure used it all."""
+        self.total += self.calls
+        self.calls = 0
 
     @property
     def spent(self) -> bool:
@@ -436,6 +443,61 @@ def _key_current(c: dict) -> tuple:
             c["anchors"][0][0], c["pattern"])
 
 
+PLAIN = {"zigzag", "flat", "impulse", "extended_1", "extended_3", "extended_5", "truncated", "leading", "ending"}
+
+
+def _context_candidates(context: dict | None, rows: list, policy: Policy, judge: "Judge", lower) -> list[dict]:
+    """Owner G0 round 1 (higher-TF context): the higher timeframe's completed largest structure, placed on this
+    timeframe's own bars (each anchor = the bar of this timeframe, inside the higher bar, whose high / low IS that price),
+    judged here by this timeframe's rules and guides. Only plain forms; never when an anchor is not on this chart."""
+    if not context or not rows:
+        return []
+    st = context.get("largest") or {}
+    if st.get("pattern") not in PLAIN or not st.get("complete", True):
+        return []
+    span = float(context.get("bar_span") or 0)
+    anchors = []
+    for lb in st.get("labels") or []:
+        t, price = lb.get("t"), float(lb["price"])
+        if t is None:
+            return []
+        hit = [r for r in rows if t - span < r.t <= t and price in (float(r.high), float(r.low))]
+        if not hit:
+            return []
+        anchors.append((hit[0].t, price, hit[0].t))
+    if len(anchors) < 4:
+        return []
+    try:
+        d = direction(anchors[0][1], anchors[1][1])
+    except ValueError:
+        return []
+    got = judge(new_count(st["pattern"], d, anchors, degree="middle"), lower, True)
+    return [got] if _ok(got) else []
+
+
+def _same_as_context(c: dict, context: dict | None) -> bool:
+    """True when the count has the form and the anchor prices of the higher timeframe's largest / following structure."""
+    if not context:
+        return False
+    mine = [round(float(a[1]), 2) for a in c["anchors"]]
+    for role in ("largest", "following"):
+        st = context.get(role) or {}
+        theirs = [round(float(lb["price"]), 2) for lb in st.get("labels") or []]
+        if theirs == mine and st.get("pattern") == c["pattern"]:
+            return True
+    return False
+
+
+def _wkey(c: dict) -> tuple:
+    """Owner G0 round 1: the primary count is the highest-WEIGHT reading (prompt 6 N4 weight); never a lower-weight one.
+    Ties keep the book order of _key_current."""
+    return (-float(c.get("weight") or 0),) + _key_current(c)
+
+
+def _best(cands: list[dict]) -> dict:
+    return min(cands, key=_wkey)
+
+
 def _ckey(c: dict) -> tuple:
     return (c["pattern"], tuple((a[0], round(float(a[1]), 6)) for a in c["anchors"]))
 
@@ -468,8 +530,18 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
     # Step 1: the largest completed structure: every reading is searched (largest span first, from the range's
     # extremes first) and the best count by _key_largest is taken; a tie keeps the larger reading.
     largest, k_l = None, None
+    ctx_cands = _context_candidates(context, rows, policy, judge, lower_of[0])
     for strict in (True, False):
         best = None
+        for c in ctx_cands:
+            a0, a1 = (c["anchors"][0][0], float(c["anchors"][0][1])), (c["anchors"][-1][0], float(c["anchors"][-1][1]))
+            ext = {a for a in (a0, a1) if a[1] in (hi, lo)}
+            if strict and a0 not in ext:
+                continue
+            key = _key_largest(c, ext, range_span, policy)
+            key = key[:3] + (0,) + key[3:] + (0,)
+            if best is None or key < best[0]:
+                best = (key, c, 0)
         for k, rd in enumerate(rds):
             sw = rd["_swings"]
             n = len(sw)
@@ -491,7 +563,11 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                 found += [c for c in span_counts(sw, s, e, policy, judge, lower_of[k], comps[k], forming=False)
                           if _ok(c)]
             for c in found:
-                key = _key_largest(c, extremes, range_span, policy) + (k,)
+                # Owner G0 round 1 (higher-TF context, X2.5): among the same span, the count that IS the higher
+                # timeframe's structure (same form, same anchor prices) is read first - the larger timeframe sets the
+                # degree; a smaller timeframe never renames the same move.
+                key = _key_largest(c, extremes, range_span, policy)
+                key = key[:3] + (0 if _same_as_context(c, context) else 1,) + key[3:] + (k,)
                 if best is None or key < best[0]:
                     best = (key, c, k)
         if best is not None:
@@ -522,6 +598,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
         return out
 
     # Step 2: what follows the largest structure (same reading first, then the smaller ones).
+    judge.next_step()
     following, k_f, pool = None, None, []
     if largest is not None:
         end_t = largest["anchors"][-1][0]
@@ -542,7 +619,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                 newest = max(c["anchors"][-1][0] for c in cands)
                 pool = [c for c in cands if c["anchors"][-1][0] == newest]
                 _weigh(pool, policy)
-                following = min(pool, key=_key_current)
+                following = _best(pool)
                 k_f = k
                 break
 
@@ -567,6 +644,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                             reject(got, nest1(got, structures), rds[k]["name"])
 
     # Step 3: the forming leg's sub-count, nested in the deepest structure on the next smaller readings.
+    judge.next_step()
     forming = None
     base = following or largest
     if base is not None:
@@ -592,7 +670,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
             cands = nested_ok(cands, rds[k]["name"])
             if cands:
                 _weigh(cands, policy)
-                forming = min(cands, key=_key_current)
+                forming = _best(cands)
                 forming["_reading"] = rds[k]["name"]
                 break
 
@@ -617,8 +695,9 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
            "rejected": sorted(rejected.values(), key=lambda r: (-r["span"], r["times"][0], r["pattern"]))
                        [:int(policy.nest_rejected_max)],
            "context": None, "origin_verified": origin.get("status") == "VERIFIED", "origin": origin,
-           "events": events, "candidates_judged": judge.calls, "budget_spent": judge.spent,
-           "_pool": sorted(pool, key=_key_current), "_largest": largest}
+           "events": events, "candidates_judged": judge.total + judge.calls, "budget_spent": judge.spent,
+           "_pool": sorted(pool, key=_wkey), "_largest": largest, "_following": following, "_forming": forming,
+           "_key_swings": list(rds[k_l]["_swings"]) if largest is not None else []}
     out["five_position"] = five_position(largest, context, rows)
     if context:
         out["context"] = {"timeframe": context.get("timeframe"), "largest": context.get("largest"),
@@ -697,9 +776,10 @@ def discrimination(pool: list[dict], last: float | None, policy: Policy, *, posi
     live = [c for c in pool if c and _ok(c)]
     if not live:
         return None
-    live = sorted(live, key=_key_current)            # the same order that picked the top-down structure
+    live = sorted(live, key=_wkey)                   # owner G0 round 1: the highest weight is the primary
     first = live[0]
-    second = next((c for c in live[1:] if _ckey(c) != _ckey(first)), None)
+    # owner G0 round 2b fix 5: the alternate is a DIFFERENT pattern ("triple_three or triple_three" is one reading, not two)
+    second = next((c for c in live[1:] if _ckey(c) != _ckey(first) and c["pattern"] != first["pattern"]), None)
 
     def view(c):
         return {"pattern": c["pattern"], "position": c.get("position") or position,
