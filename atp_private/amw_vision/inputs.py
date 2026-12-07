@@ -14,6 +14,8 @@ Shapes (all given by the caller, ATP):
 """
 from __future__ import annotations
 
+import json
+
 NOT_GIVEN = "not given"
 SIDE_KEYS = ("bid", "ask", "ltp", "iv", "delta", "oi")
 SETTING_NAMES = ("lots", "stop_loss_rule", "risk_reward", "exit_rules", "spread_width", "iv_high_threshold", "strike_rule",
@@ -134,3 +136,41 @@ def counts_line(items: list[dict] | None) -> str:
     g = [i for i in (items or []) if i.get("outcome") in ("WIN", "LOSS", "OPEN")][-TRACK_LAST:]
     w, lo, op = (sum(i["outcome"] == k for i in g) for k in ("WIN", "LOSS", "OPEN"))
     return f"{w} W / {lo} L / {op} open"
+
+
+# Vision live (prompt v1.7, section 0b): the mode and its inputs, as data blocks
+MODES = ("FULL", "REVISE", "CHECK")
+PLAN_STATUS = ("APPROVED", "NOT_REVIEWED")
+HISTORY_LAST = 20
+
+
+def mode_text(mode: str) -> str:
+    return f"Mode: {mode}."
+
+
+def plan_text(mode: str, plan: dict, status: str | None = None) -> str:
+    """The last FULL / REVISE answer (REVISE: "your last reading"; CHECK: "the current plan" with its status)."""
+    body = json.dumps(plan, ensure_ascii=False, separators=(",", ":"))
+    if mode == "CHECK":
+        word = str(status or "NOT_REVIEWED").upper().replace("_", " ")
+        return f"Current plan (status {word}), your last FULL / REVISE answer as JSON:\n{body}"
+    return f"Your last reading (the FULL / REVISE answer the owner corrects), as JSON:\n{body}"
+
+
+def correction_text(correction: dict | None) -> str:
+    c = correction or {}
+    text = str(c.get("text") or "").strip()
+    image = "attached below as \"Owner chart\"" if c.get("image") else NOT_GIVEN
+    return f"Owner correction (his words): {text or NOT_GIVEN}\nOwner chart: {image}."
+
+
+def history_text(history: list[dict] | None) -> str:
+    items = [h for h in (history or []) if isinstance(h, dict) and str(h.get("text") or "").strip()][-HISTORY_LAST:]
+    if not items:
+        return "Owner corrections history: none yet."
+    return "\n".join([f"Owner corrections history (last {len(items)}, oldest first):"]
+                     + [f"- {h.get('at') or '-'}: {' '.join(str(h['text']).split())}" for h in items])
+
+
+def typical_move_text(typical_move) -> str:
+    return f"Typical move (points): {NOT_GIVEN if typical_move in (None, '') else typical_move}."

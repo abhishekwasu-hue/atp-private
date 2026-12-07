@@ -24,7 +24,8 @@ def vision_dir(tmp: str) -> str:
     base = Path(tmp)
     (base / "prompts").mkdir()
     (base / "references").mkdir()
-    (base / "prompts" / "system_ew_v1.5.md").write_text("<!-- prompt_version: test_v1 | x -->\nplaceholder prompt\n")
+    for name in ("system_ew_v1.5.md", files.PROMPT):                 # the earlier file and the current default
+        (base / "prompts" / name).write_text("<!-- prompt_version: test_v1 | x -->\nplaceholder prompt\n")
     (base / "references" / "README.md").write_text("| Ref | File |\n|---|---|\n| R2 | b.png | y |\n| R1 | a.png | x |\n")
     for n in ("a.png", "b.png"):
         (base / "references" / n).write_bytes(_png())

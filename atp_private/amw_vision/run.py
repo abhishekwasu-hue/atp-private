@@ -20,11 +20,17 @@ class Settings:
     bars: dict = field(default_factory=lambda: {"1d": 250})
     default_bars: int = 300
     instruments: tuple[str, ...] = ("NIFTY",)                # owner: read NIFTY only (lower cost)
-    model: str = MODEL
-    effort: str = "high"
+    model: str = MODEL                                        # Opus for every mode (owner)
+    effort_full: str = "high"                                 # vision live: effort per mode (CHECK = owner setting)
+    effort_revise: str = "high"
+    effort_check: str = "medium"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # order 16: system_ew_v1.5.md
+    prompt: str = files.PROMPT                                # vision live: system_ew_v1.7.md
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
+    check_timeframes: tuple[str, ...] = ("15m", "5m")         # CHECK reads the 15m and 5m charts only
+
+    def effort_for(self, mode: str) -> str:
+        return {"REVISE": self.effort_revise, "CHECK": self.effort_check}.get(mode, self.effort_full)
 
 
 def cost_usd(model: str, u: dict) -> float:
@@ -37,9 +43,10 @@ def _add(a: dict, b: dict) -> dict:
     return {k: a.get(k, 0) + b.get(k, 0) for k in set(a) | set(b)}
 
 
-def _frames(candles, as_of, s: Settings, close_at, log: list) -> dict[str, frames.Frame]:
+def _frames(candles, as_of, s: Settings, close_at, log: list, timeframes=None) -> dict[str, frames.Frame]:
     shown: dict[str, frames.Frame] = {}
-    for tf in sorted({frames.norm_tf(t) for t in s.timeframes} - {None}, key=lambda t: -frames.TF_MINUTES[t]):
+    tfs = s.timeframes if timeframes is None else timeframes
+    for tf in sorted({frames.norm_tf(t) for t in tfs} - {None}, key=lambda t: -frames.TF_MINUTES[t]):
         src = candles.get(tf) or []
         f = frames.build(tf, src, as_of, int(s.bars.get(tf, s.default_bars)), rsi_period=s.rsi_period, close_at=close_at)
         if f.bars:
@@ -67,11 +74,38 @@ def check_calcs(obj: dict, chain: dict | None, trades: list[dict] | None = None)
     lots_of = {str(t.get("instrument", "")).upper(): (t.get("chain") or {}).get("lot_size") for t in trades or []}
     out = {}
     for i, p in enumerate((obj.get("q") or {}).get("plans") or []):
-        lines = verify.mismatches(p.get("option") or {}, lot_size=lot)
+        o0 = p.get("option") if isinstance(p.get("option"), dict) else {}
+        lines = verify.mismatches(o0, lot_size=lot) if o0.get("legs") else []     # no legs (no chain): nothing to check
         for name, o in (p.get("options") or {}).items() if isinstance(p.get("options"), dict) else ():
-            lines += [f"{str(name).upper()} {x}" for x in verify.mismatches(o or {}, lot_size=lots_of.get(str(name).upper()))]
+            if isinstance(o, dict) and o.get("legs"):
+                lines += [f"{str(name).upper()} {x}" for x in verify.mismatches(o, lot_size=lots_of.get(str(name).upper()))]
         if lines:
             out[i] = lines
+    return out
+
+
+def chain_given(data: dict | None) -> bool:
+    """True when the caller gave an option chain with rows (the same test inputs.chain_text uses)."""
+    c = (data or {}).get("chain")
+    return bool(isinstance(c, dict) and c.get("rows"))
+
+
+def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | None, plan_status: str | None,
+                correction: dict | None, history: list[dict] | None, typical_move) -> list[dict]:
+    """Vision live (prompt v1.7 section 0b): the content blocks that name the mode and carry its inputs (data only)."""
+    out = [{"type": "text", "text": inputs.mode_text(mode)}]
+    if data is None:                                          # no data: say plainly that no chain was given
+        out.append({"type": "text", "text": inputs.chain_text(instrument, None)})
+    if mode in ("REVISE", "CHECK"):
+        out.append({"type": "text", "text": inputs.plan_text(mode, plan or {}, plan_status)})
+    if mode == "REVISE":
+        c = correction or {}
+        out.append({"type": "text", "text": inputs.correction_text(c)})
+        if c.get("image"):
+            out.append({"type": "text", "text": "Owner chart"})
+            out.append(request.image(c["image"], c.get("media_type") or "image/jpeg"))
+    out.append({"type": "text", "text": inputs.history_text(history)})
+    out.append({"type": "text", "text": inputs.typical_move_text(typical_move)})
     return out
 
 
@@ -86,13 +120,32 @@ def redraw(instrument: str, candles: dict[str, list[dict]], as_of, obj: dict, *,
 
 def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, settings: Settings | None = None,
          vision_dir=None, close_at: datetime | None = None, budget_ok=None, on_usage=None,
-         data: dict | None = None) -> dict:
+         data: dict | None = None, mode: str = "FULL", plan: dict | None = None, correction: dict | None = None,
+         history: list[dict] | None = None, typical_move=None, plan_status: str | None = None) -> dict:
     """Returns {"ok", "status", "note", "json", "charts": [(tf, png)], "clean": [(tf, png)], "log", "usage", "cost_usd",
-    "seconds", "calls", "prompt_version", "mismatch"}. `data` (order 15, from the caller; data only): {"chain", "settings",
-    "horizon", "track", "trades", "read_last"} - see inputs.py. "mismatch" = {plan index: [calc mismatch lines]}. On failure "ok" is False and "note" is the one-line text for the owner."""
+    "seconds", "calls", "prompt_version", "mismatch", "mode", "instrument"}. `data` (order 15, from the caller; data only):
+    {"chain", "settings", "horizon", "track", "trades", "read_last"} - see inputs.py. "mismatch" = {plan index: [calc
+    mismatch lines]}. On failure "ok" is False and "note" is the one-line text for the owner.
+    Vision live modes (prompt v1.7): FULL (all timeframes; no chain needed), REVISE (FULL + `plan` = the last FULL / REVISE
+    json + `correction` {"text", "image", "media_type"}; output = a complete FULL answer), CHECK (15m + 5m only + `plan` +
+    plan status "APPROVED" | "NOT_REVIEWED" from `plan_status`, else plan["status"] / data["plan_status"], else
+    NOT_REVIEWED). `history`: [{"at", "text"}] newest last (last 20 used); `typical_move`: e.g. "100-200"."""
     s = settings or Settings()
+    mode = str(mode or "FULL").upper()
     res: dict = {"ok": False, "status": None, "note": None, "json": None, "charts": [], "clean": [], "log": [],
-                 "usage": {}, "cost_usd": 0.0, "seconds": 0.0, "calls": 0, "prompt_version": None, "model": s.model, "mismatch": {}}
+                 "usage": {}, "cost_usd": 0.0, "seconds": 0.0, "calls": 0, "prompt_version": None, "model": s.model,
+                 "mismatch": {}, "mode": mode, "instrument": str(instrument).upper()}
+    if mode not in inputs.MODES:
+        res["note"] = f"AMW vision {instrument}: unknown read mode {mode}, no read."
+        return res
+    if mode in ("REVISE", "CHECK"):
+        if isinstance(plan, dict) and isinstance(plan.get("json"), dict):      # a stored plan row {json, status, ...}
+            plan_status = plan_status or plan.get("status")
+            plan = plan["json"]
+        if not isinstance(plan, dict) or not plan:
+            res["note"] = f"AMW vision {instrument}: no plan for the {mode} read, no read."
+            return res
+        plan_status = str(plan_status or (data or {}).get("plan_status") or "NOT_REVIEWED").upper()
     if str(instrument).upper() not in {i.upper() for i in s.instruments}:
         res["note"] = f"AMW vision {instrument}: not in the vision list, no read."
         return res
@@ -102,15 +155,18 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         res["note"] = f"AMW vision {instrument}: not available ({e})."
         return res
     res["prompt_version"] = vf.version
-    shown = _frames(candles, as_of, s, close_at, res["log"])
+    shown = _frames(candles, as_of, s, close_at, res["log"], s.check_timeframes if mode == "CHECK" else None)
     if not shown:
         res["note"] = f"AMW vision {instrument}: no candles."
         return res
     res["clean"] = [(tf, frames.clean_png(f, instrument)) for tf, f in shown.items()]
     tables = [frames.table(f, instrument) for f in shown.values()]
     content = request.content(vf, instrument, res["clean"], tables, trading_tf=s.trading_tf, rsi_period=s.rsi_period,
-                              inputs=input_blocks(instrument, data))
-    req = request.build(vf, content, model=s.model, effort=s.effort, max_tokens=s.max_tokens)
+                              inputs=input_blocks(instrument, data),
+                              extra=mode_blocks(instrument, mode, data=data, plan=plan, plan_status=plan_status,
+                                                correction=correction, history=history, typical_move=typical_move))
+    req = request.build(vf, content, model=s.model, effort=s.effort_for(mode), max_tokens=s.max_tokens)
+    chain = chain_given(data)
     if budget_ok is not None and not budget_ok(s.model):
         res["note"] = f"AMW vision {instrument}: vision budget reached, no read."
         return res
@@ -137,7 +193,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         else:
             obj, error = request.parse_json(request.text_of(msg))
             if error is None:
-                errs = output.check(obj)
+                errs = output.check_check(obj, chain=chain) if mode == "CHECK" else output.check(obj, chain=chain)
                 error = "; ".join(errs) if errs else None
         if error is None:
             break

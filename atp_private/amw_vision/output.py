@@ -23,8 +23,9 @@ def _num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
-def check(obj) -> list[str]:
-    """Shape errors (empty = usable). Only what drawing and sending need is required."""
+def check(obj, *, chain: bool = True) -> list[str]:
+    """Shape errors (empty = usable). Only what drawing and sending need is required. `chain` False (a FULL / REVISE read
+    without an option chain): the plans' option blocks are not required and not checked."""
     e: list[str] = []
     if not isinstance(obj, dict):
         return ["the output is not a JSON object"]
@@ -39,16 +40,49 @@ def check(obj) -> list[str]:
     if not isinstance(q, dict) or any(k not in q for k in ("Q1", "Q2", "Q3", "Q4", "Q5", "Q6")):
         e.append("q must hold Q1-Q6")
     else:
-        e += _plans(q)
+        e += _plans(q, chain=chain)
     e += _decision(obj)
     if not isinstance(obj.get("self_review"), (str, dict, list)) or not obj.get("self_review"):
         e.append("self_review must be given")
     if not isinstance(obj.get("report_mr"), str) or not obj["report_mr"].strip():
         e.append("report_mr must be a non-empty string")
-    draw = obj.get("draw")
+    return e + _draw(obj.get("draw"))
+
+
+def check_check(obj, *, chain: bool = True) -> list[str]:
+    """The lenient CHECK validator: decision and status are required; the plans' option blocks are checked only when a
+    chain was given and only where a plan returns one; draw (optional) must have the drawable shape."""
+    if not isinstance(obj, dict):
+        return ["the output is not a JSON object"]
+    e: list[str] = []
+    if obj.get("status") not in STATUS:
+        e.append(f"status must be one of {', '.join(STATUS)}")
+    d = obj.get("decision")
+    if not isinstance(d, dict) or d.get("action") not in ACTIONS:
+        e.append(f"decision must be an object with action one of {', '.join(ACTIONS)}")
+    q = obj.get("q")
+    if q is not None and not isinstance(q, dict):
+        e.append("q must be an object")
+    elif isinstance(q, dict) and q.get("plans") is not None:
+        if not isinstance(q["plans"], list):
+            e.append("q.plans must be a list")
+        else:
+            for i, p in enumerate(q["plans"]):
+                if not isinstance(p, dict):
+                    e.append(f"q.plans[{i}] must be an object")
+                elif chain and p.get("option") is not None:
+                    e += check_option(p["option"], f"q.plans[{i}].option")
+                else:
+                    e += loose_options(p, f"q.plans[{i}]")
+    if "draw" in obj and obj["draw"] is not None:
+        e += _draw(obj["draw"])
+    return e
+
+
+def _draw(draw) -> list[str]:
+    e: list[str] = []
     if not isinstance(draw, dict):
-        e.append("draw must be an object keyed by timeframe")
-        return e
+        return ["draw must be an object keyed by timeframe"]
     for tf, d in draw.items():
         if not isinstance(d, dict):
             e.append(f"draw.{tf} must be an object")
@@ -89,7 +123,7 @@ def _decision(obj: dict) -> list[str]:
     return e
 
 
-def _plans(q: dict) -> list[str]:
+def _plans(q: dict, *, chain: bool = True) -> list[str]:
     e = []
     if "plan_invalidation" not in q:
         e.append("q.plan_invalidation must be present ({price, basis})")
@@ -100,7 +134,7 @@ def _plans(q: dict) -> list[str]:
         if not isinstance(p, dict):
             e.append(f"q.plans[{i}] must be an object")
             continue
-        miss = [k for k in PLAN_KEYS if k not in p]
+        miss = [k for k in PLAN_KEYS if k not in p and (chain or k != "option")]
         if miss:
             e.append(f"q.plans[{i}] misses {', '.join(miss)}")
         if p.get("type") not in PLAN_TYPES:
@@ -108,6 +142,9 @@ def _plans(q: dict) -> list[str]:
         a = p.get("area")
         if not isinstance(a, dict) or not _num(a.get("low")) or not _num(a.get("high")):
             e.append(f"q.plans[{i}].area needs low, high")
+        if not chain:                                          # no chain given: no option trade is required
+            e += loose_options(p, f"q.plans[{i}]")
+            continue
         e += check_option(p.get("option"), f"q.plans[{i}].option")
         others = p.get("options")
         if others is not None:
@@ -116,6 +153,40 @@ def _plans(q: dict) -> list[str]:
             else:
                 for name, o in others.items():
                     e += check_option(o, f"q.plans[{i}].options.{name}")
+    return e
+
+
+def loose_options(p: dict, where: str) -> list[str]:
+    """Without a required option trade: `option` and each `options` entry may be absent or null; when given they must be
+    objects, and any legs they list must have the leg shape (what sending reads)."""
+    e: list[str] = []
+    others = p.get("options")
+    if others is not None and not isinstance(others, dict):
+        e.append(f"{where}.options must be an object (trade instrument -> option)")
+        others = None
+    for name, o in [("option", p.get("option"))] + [(f"options.{k}", v) for k, v in (others or {}).items()]:
+        if o is None:
+            continue
+        if not isinstance(o, dict):
+            e.append(f"{where}.{name} must be an object or null")
+            continue
+        legs = o.get("legs")
+        if legs in (None, []):
+            continue
+        if not isinstance(legs, list):
+            e.append(f"{where}.{name}.legs must be a list")
+            continue
+        e += _leg_errors(legs, f"{where}.{name}")
+    return e
+
+
+def _leg_errors(legs: list, where: str) -> list[str]:
+    e = []
+    for j, g in enumerate(legs):
+        if not isinstance(g, dict) or str(g.get("action", "")).upper() not in ("BUY", "SELL") or \
+                str(g.get("type", "")).upper() not in ("CE", "PE", "CALL", "PUT") or not _num(g.get("strike")) \
+                or not _num(g.get("price")):
+            e.append(f"{where}.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike, price")
     return e
 
 
@@ -130,12 +201,7 @@ def check_option(o, where: str) -> list[str]:
     legs = o.get("legs")
     if not isinstance(legs, list) or not legs:
         return e + [f"{where}.legs must be a non-empty list"]
-    for j, g in enumerate(legs):
-        if not isinstance(g, dict) or str(g.get("action", "")).upper() not in ("BUY", "SELL") or \
-                str(g.get("type", "")).upper() not in ("CE", "PE", "CALL", "PUT") or not _num(g.get("strike")) \
-                or not _num(g.get("price")):
-            e.append(f"{where}.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike, price")
-    return e
+    return e + _leg_errors(legs, where)
 
 
 def _in(frame: Frame, bar) -> bool:

@@ -12,24 +12,28 @@ from .files import VisionFiles
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
-def _image(data: bytes, media_type: str) -> dict:
+def image(data: bytes, media_type: str) -> dict:
     return {"type": "image", "source": {"type": "base64", "media_type": media_type,
                                         "data": base64.standard_b64encode(bytes(data)).decode("ascii")}}
 
 
 def content(files: VisionFiles, instrument: str, charts: list[tuple[str, bytes]], tables: list[str], *,
-            trading_tf: str, rsi_period: int | None, inputs: list[str] | None = None) -> list[dict]:
+            trading_tf: str, rsi_period: int | None, inputs: list[str] | None = None,
+            extra: list[dict] | None = None) -> list[dict]:
+    """`extra` (vision live): ready content blocks after the data inputs - the mode, plan, owner correction text and his
+    "Owner chart" image, corrections history, typical move."""
     out: list[dict] = []
     for ref in files.references:
         out.append({"type": "text", "text": f"Reference {ref.name} (style only)"})
-        out.append(_image(ref.data, ref.media_type))
+        out.append(image(ref.data, ref.media_type))
     out[-1]["cache_control"] = {"type": "ephemeral"}           # system + references = the cached prefix
     for n, (tf, png) in enumerate(charts, start=1):
         out.append({"type": "text", "text": f"Image {n}: {instrument} {tf}"})
-        out.append(_image(png, "image/png"))
+        out.append(image(png, "image/png"))
     out.append({"type": "text", "text": "\n\n".join(tables)})
     for block in inputs or []:                                # order 15: chain, settings, horizon, track record (data)
         out.append({"type": "text", "text": block})
+    out.extend(extra or [])
     rsi = (f"The owner's RSI period is {rsi_period}; the RSI column is in the tables." if rsi_period
            else "The owner's RSI setting was not available: report divergence as \"not checked\".")
     shown = ", ".join(tf for tf, _ in charts)
