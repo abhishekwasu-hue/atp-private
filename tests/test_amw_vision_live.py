@@ -53,6 +53,21 @@ class Validators(unittest.TestCase):
         a["q"]["plans"][0]["option"] = None
         self.assertEqual(output.check(a, chain=False), [])
 
+    def test_without_chain_a_leg_price_may_be_text_and_last_bar_may_be_text(self):
+        """First live read (and 7 of 8 holdout reads): legs priced "chain not given" and a text `last.bar` were rejected
+        twice, so the read was lost. Without a chain the price cannot come from one; nothing reads `last.bar`."""
+        a = full_no_chain()
+        a["q"]["plans"][0]["option"] = {"legs": [{"action": "BUY", "type": "CE", "strike": 22600, "price": "chain not given"},
+                                                 {"action": "SELL", "type": "CE", "strike": 22700, "price": None}]}
+        a["last"] = {**(a.get("last") or {}), "bar": "5m 299 (last closed)", "price": 22610.5}
+        self.assertEqual(output.check(a, chain=False), [])
+        a["q"]["plans"][0]["option"]["legs"][0]["strike"] = None          # action / type / strike stay required
+        self.assertTrue(any("legs[0]" in e for e in output.check(a, chain=False)))
+        a["last"]["price"] = "n/a"
+        self.assertTrue(any(e.startswith("last must be") for e in output.check(a, chain=False)))
+        self.assertTrue(any("price" in e for e in output._leg_errors(
+            [{"action": "BUY", "type": "CE", "strike": 1, "price": "x"}], "w")))  # with a chain the price stays required
+
     def test_check_validator_is_lenient(self):
         self.assertEqual(output.check_check(check_answer(), chain=True), [])
         self.assertEqual(output.check_check({"status": "OK", "decision": {"action": "NO_TRADE"}}, chain=False), [])
