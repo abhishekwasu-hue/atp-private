@@ -32,8 +32,8 @@ def check(obj, *, chain: bool = True) -> list[str]:
     if obj.get("status") not in STATUS:
         e.append(f"status must be one of {', '.join(STATUS)}")
     last = obj.get("last")
-    if not isinstance(last, dict) or not _num(last.get("bar")) or not _num(last.get("price")):
-        e.append("last must be {bar, price, live}")
+    if not isinstance(last, dict) or not _num(last.get("price")):     # `bar` is text or a number: nothing reads it
+        e.append("last must be {bar, price, live} with a numeric price")
     if not isinstance(obj.get("readings"), list) or not obj["readings"]:
         e.append("readings must be a non-empty list")
     q = obj.get("q")
@@ -176,17 +176,19 @@ def loose_options(p: dict, where: str) -> list[str]:
         if not isinstance(legs, list):
             e.append(f"{where}.{name}.legs must be a list")
             continue
-        e += _leg_errors(legs, f"{where}.{name}")
+        e += _leg_errors(legs, f"{where}.{name}", priced=False)
     return e
 
 
-def _leg_errors(legs: list, where: str) -> list[str]:
+def _leg_errors(legs: list, where: str, *, priced: bool = True) -> list[str]:
+    """`priced` False (no option chain given): a leg's price cannot come from a chain, so it may be text such as
+    "chain not given" or null; action, type and strike stay required."""
     e = []
     for j, g in enumerate(legs):
         if not isinstance(g, dict) or str(g.get("action", "")).upper() not in ("BUY", "SELL") or \
                 str(g.get("type", "")).upper() not in ("CE", "PE", "CALL", "PUT") or not _num(g.get("strike")) \
-                or not _num(g.get("price")):
-            e.append(f"{where}.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike, price")
+                or (priced and not _num(g.get("price"))):
+            e.append(f"{where}.legs[{j}] needs action (BUY|SELL), type (CE|PE), strike" + (", price" if priced else ""))
     return e
 
 
