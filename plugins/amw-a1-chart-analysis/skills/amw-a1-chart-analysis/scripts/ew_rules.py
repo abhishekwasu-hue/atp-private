@@ -41,8 +41,9 @@ RULE_IDS_DIAGONAL = {"wave_2_origin": "D-R1", "wave_3_not_shortest": "D-R1", "di
 RULE_IDS = {"zigzag": {"subdivisions": "Z-R1", "B_retracement": "Z-R2"},
             "flat": {"subdivisions": "F-R1", "A_B_not_triangles": "F-R2"},
             "triangle": {"wave_position": "T-R1", "triangle_boundaries": "T-R2"},
-            "double_zigzag": {"component_count": "ZZ-R1", "X_not_beyond_W_start": "ZZ-R2", "X_never_triangle": "C-R3"},
-            "double_three": {"component_count": "C-R1", "triangle_placement": "C-R2", "one_triangle_at_most": "C-R2",
+            "double_zigzag": {"component_count": "ZZ-R1", "components_subdivide": "ZZ-R1", "X_not_beyond_W_start": "ZZ-R2",
+                              "X_never_triangle": "C-R3"},
+            "double_three": {"component_count": "C-R1", "components_subdivide": "C-R1", "triangle_placement": "C-R2", "one_triangle_at_most": "C-R2",
                              "X_never_triangle": "C-R3", "one_zigzag_at_most": "EWP-K2"}}
 RULE_IDS["triple_zigzag"], RULE_IDS["triple_three"] = RULE_IDS["double_zigzag"], RULE_IDS["double_three"]
 # Order 1 M3 (last line): every correction achieves some net retracement of the wave it corrects.
@@ -72,12 +73,14 @@ def _form(child) -> str:
 
 
 def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdivisions=None, position=None,
-             forms=None, children=None, policy: Policy | None = None, invalidation=None) -> dict:
+             forms=None, children=None, policy: Policy | None = None, invalidation=None, components_read=None) -> dict:
     """Validate one hypothesis. Returns {rules, guides, status, subtype, b_retracement, invalidation, live_limits}.
 
     prices: P0..Pn in time order; times: their bar indices or timestamps (for chronology and line geometry).
     subdivisions: verified lower-degree leg sizes e.g. (5,3,5,3,5); forms: subwave pattern names per leg;
     children: validated component counts for combinations (objects with .pattern/.status or dicts).
+    components_read: per-leg lower-degree evidence (dict / "UNVERIFIED") once the legs were read on the smaller readings
+    (owner G0 round 7 F1); None while not read yet.
     """
     policy = policy or Policy()
     if pattern not in PATTERNS:
@@ -127,6 +130,14 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
 
     if pattern in COMPOSITE:
         _composite(pattern, p, n, expected, children, check)
+        if components_read is not None:
+            # Owner G0 round 7 F1: a W-X-Y (W-X-Y-X-Z) only when W, Y (and Z) EACH subdivide into a corrective three on
+            # the smaller reading; a component that is a single leg, or reads as a five, makes it no double / triple
+            # three (three single legs are an A-B-C). A forming last component is still building its inner count.
+            last = n - 2 if not complete else n - 1
+            comps = [k for k in range(0, n - 1, 2) if k < last]
+            ev = list(components_read) + ["UNVERIFIED"] * n
+            check("components_subdivide", all(isinstance(ev[k], dict) and ev[k].get("waves") == 3 for k in comps))
         # Prompt 4, A1.5 (book: X is "usually a zigzag"): a guide only. The X legs' forms come from the composed children
         # or the composed-leg forms; an X that is a single (unread) leg is not evidence either way.
         xs = [_form(c) for c in children[1::2]] if children is not None else \
@@ -455,7 +466,9 @@ def validate_count(count: dict, policy: Policy | None = None, *, complete: bool 
     out = evaluate(count["pattern"], [a[1] for a in anchors], times=[a[0] for a in anchors],
                    complete=complete, subdivisions=_subdivision_tuple(count.get("subdivisions")),
                    position=count.get("position"), forms=forms, children=children, policy=policy,
-                   invalidation=invalidation)
+                   invalidation=invalidation,
+                   components_read=(list(count["subdivisions"]) if isinstance(count.get("subdivisions"), (list, tuple))
+                                    else []) if count.get("evidence_read") else None)
     count = dict(count)
     count["rules"] = out["rules"]
     count["guides"] = {**count.get("guides", {}), **out["guides"]}

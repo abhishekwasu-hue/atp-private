@@ -195,7 +195,7 @@ class Judge:
                         self.leg_memo[leg] = got
             entry = self.leg_memo[leg]
             merged.append(dict(entry, leg=k + 1) if isinstance(entry, dict) else "UNVERIFIED")
-        count = dict(count, subdivisions=merged)
+        count = dict(count, subdivisions=merged, evidence_read=True)        # owner G0 round 7 F1: the legs were read
         judged = validate_count(count, self.policy, complete=complete, forms=forms, children=children)
         judged["complete"] = complete
         if judged["status"] == FAIL:
@@ -711,7 +711,10 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
            "context": None, "origin_verified": origin.get("status") == "VERIFIED", "origin": origin,
            "events": events, "candidates_judged": judge.total + judge.calls, "budget_spent": judge.spent,
            "_pool": sorted(pool, key=_wkey), "_largest": largest, "_following": following, "_forming": forming,
-           "_key_swings": list(rds[k_l]["_swings"]) if largest is not None else []}
+           "_key_swings": list(rds[k_l]["_swings"]) if largest is not None else [],
+           # owner G0 round 7 F4: the swings of the reading the working count (the following one, else the largest) is
+           # read on - the price structure of this timeframe at the working count's degree
+           "_work_swings": list(rds[k_f if k_f is not None else k_l]["_swings"]) if largest is not None else []}
     out["five_position"] = five_position(largest, context, rows)
     if context:
         out["context"] = {"timeframe": context.get("timeframe"), "largest": context.get("largest"),
