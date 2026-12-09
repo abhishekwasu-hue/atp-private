@@ -176,6 +176,29 @@ class F4TrendFromBoth(unittest.TestCase):
         for tf, r in owner_reading().items():
             self.assertEqual((r["trend"], r["q1"]["ew"], r["q1"]["structure"]), ("up", "up", "up"), tf)
 
+    def _differ(self, ew_word, st_word):
+        real = CR.combined_q1
+
+        def fake(ew, swings, rows=None):
+            return None, {"ew": ew_word, "structure": st_word, "deciding": 1234.5, "result": "ambiguous"}
+        CR.combined_q1 = fake
+        try:
+            return owner_reading()
+        finally:
+            CR.combined_q1 = real
+
+    def test_owner_q112_differing_sources_still_show_the_plan_with_both_stated(self):
+        # owner Q112 answer: "show it - else how will I know what the problem is; vision can be the wrong one"
+        for tf, r in self._differ("up", "down").items():
+            self.assertIn(r["status"], ("AMBIGUOUS", "UNVERIFIED"), tf)   # never PRIMARY (UNVERIFIED stays the stronger)
+            self.assertIn("trend_disagree", r["reasons"])
+            self.assertEqual(r["trend"], "up", tf)
+            plan = r.get("plan")
+            self.assertIsNotNone(plan, tf)
+            self.assertEqual(plan["side"], "up")
+            self.assertEqual(plan["q1_note"], "Trend: EW up, price structure down, decides 1234.50")
+            self.assertIsNone(FORBIDDEN.search(plan["q1_note"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -56,7 +56,7 @@ R16 Owner G0 round 7 F2: every timeframe's count is re-read against the smallest
 R17 Owner G0 round 7 F3: after a completed correction against Q1, or with price in the area, the plan: area, the
    commitment candle's condition, Next, Invalid (plan_of).
 R18 Owner G0 round 7 F4: Q1 = the larger EW structure AND the higher timeframe's price structure; differ -> AMBIGUOUS
-   with both and the deciding level (combined_q1, OPEN_QUESTIONS Q112).
+   with both and the deciding level (combined_q1); owner Q112 answer: the plan stays on the EW side with that note.
 Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
 on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
 the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
@@ -901,10 +901,12 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
         q1, info = combined_q1(ew, work_of.get(top_tf) or [], [SimpleNamespace(**r) for r in live_of[top_tf]])
         top["q1"] = info
         if q1 is None:
-            # F4: the larger EW structure and the price structure differ - Q1 AMBIGUOUS, both stated, the deciding level;
-            # no trend side (no area, no Q1-side plan) until they agree
-            q1 = 0
-            top.update(trend=None, area=None, _end=None, _done=False)
+            # F4: the larger EW structure and the price structure differ - Q1 AMBIGUOUS, both stated, the deciding level.
+            # Owner 9 Dec (Q112 answered): the plan is still shown on the EW side - he judges the difference himself
+            # (either source can be the wrong one); with an EW range there is no EW side, so no area / plan.
+            q1 = ew
+            if not ew:
+                top.update(trend=None, area=None, _end=None, _done=False)
             top["reasons"] = list(dict.fromkeys(list(top.get("reasons") or []) + ["trend_disagree"]))
             if top.get("status") != "UNVERIFIED":
                 top["status"] = "AMBIGUOUS"
@@ -935,6 +937,8 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
         for tf in order:                                       # F3: the plan on every chart of the one count
             if tf in out and order.index(tf) >= order.index(top_tf):
                 plan = plan_of(out[tf], q1, [SimpleNamespace(**r) for r in live_of[tf]])
+                if plan and out[tf].get("q1_note"):
+                    plan["q1_note"] = out[tf]["q1_note"]          # Q112: the difference travels with the plan
                 out[tf]["plan"] = plan
                 out[tf]["commitment"] = ((plan or {}).get("commitment") or {}).get("text")
     return out

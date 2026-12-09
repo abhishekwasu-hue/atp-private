@@ -82,7 +82,7 @@ def chart_readings(result, ohlc, context, cutoff, data):
     bars - the profile's timeframes and the context timeframes (the daily, D2) - larger first, each the next one's
     context. The A1 read and its signals never see the context bars. Each reading carries the A1 read's first pending
     step (the summary line's "WAIT: ..."); owner G0 round 7: the reading's own commitment condition after a completed
-    correction (F3), or the two Q1 sources when they differ (F4), goes there first - what the reading waits for."""
+    correction (F3) and the two Q1 sources when they differ (F4, shown beside the plan - owner Q112) go there first."""
     from ew_chart_reading import readings
     from ew_overlay import a1_status
     from market import closed_bars
@@ -91,7 +91,8 @@ def chart_readings(result, ohlc, context, cutoff, data):
     out = readings({tf: bars for tf, bars in frames.items() if bars}, data, cutoff)
     pending = (a1_status(result).get("pending") or [None])[0]
     for reading in out.values():
-        reading["pending"] = reading.get("commitment") or reading.get("q1_note") or pending
+        first = [x for x in (reading.get("q1_note"), reading.get("commitment")) if x]
+        reading["pending"] = "; ".join(first) if first else pending
     return out
 
 
