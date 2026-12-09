@@ -477,6 +477,8 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict, view: Vi
         prices = [b["low"] for b in shown] + [b["high"] for b in shown]
         prices += [float(x["price"]) for x in el["levels"]]
         prices += [float(z[k]) for z in el["zones"] for k in ("low", "high")]
+        if el.get("expected_open") is not None:
+            prices.append(float(el["expected_open"]))
         lo, hi = min(prices), max(prices)
         pad = (hi - lo) * 0.07 or 1.0
         ax.set_ylim(lo - pad, hi + pad)
@@ -510,6 +512,10 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict, view: Vi
             pv, c = float(lv["price"]), level_colour(lv, last)
             ax.plot([xl + 1, right], [pv, pv], color=c, linewidth=1.6, linestyle=(0, (5, 4)), zorder=4)
             texts.append((short_tag(strip_tf(lv.get("text") or lv["kind"], frame.tf), tag_price(pv)), pv, c))
+        if el.get("expected_open") is not None:          # addendum 4: GIFT Nifty's implied open, a tag only (no bar there)
+            eo = float(el["expected_open"])
+            ax.plot([xl + 1, right], [eo, eo], color=BLUE, linewidth=1.0, linestyle=(0, (1, 3)), zorder=4)
+            texts.append((f"Exp. open ~{tag_price(eo)}", eo, BLUE))
         fig.canvas.draw()
         renderer = fig.canvas.get_renderer()
         board = Board(ax, renderer)

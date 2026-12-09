@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "AMW_VISION_DIR"
-PROMPT = "system_ew_v2.1.md"        # fix 1 addenda 1-3 (owner 9 Dec): hedged credit only; zones / lines in the relevance range; break re-reads
+PROMPT = "system_ew_v2.2.md"        # fix 1 addenda 1-4 (owner 9 Dec): v2.1 + GIFT Nifty expected open (08:00 read)
 REFS = Path("references")
 _VERSION = re.compile(r"prompt_version:\s*([\w.-]+)")
 _REF_ROW = re.compile(r"^\|\s*(R\d+)\s*\|\s*([^|]+?\.(?:png|jpe?g|webp))\s*\|", re.IGNORECASE | re.MULTILINE)
