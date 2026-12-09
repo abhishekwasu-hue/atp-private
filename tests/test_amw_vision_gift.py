@@ -11,7 +11,7 @@ from tests.test_amw_vision import T0, FakeClient, candles, vision_dir
 from tests.test_amw_vision_live import full_no_chain, texts
 from tests.test_amw_vision_zones import frame
 
-GIFT = {"last": 104.0, "quote_at": "08:00", "at_prev_close": 101.0, "snapshot_at": "15:30", "gap_points": 3.0,
+GIFT = {"last": 104.0, "quote_at": "08:00", "gift_prev_close": 101.0, "gap_points": 3.0,
         "gap_pct": 2.97, "prev_close": 100.0, "implied_open": 103.0}
 
 
@@ -21,10 +21,10 @@ class Gift(unittest.TestCase):
 
     def test_text_with_and_without_a_quote(self):
         self.assertEqual(inputs.gift_text(GIFT),
-                         "GIFT Nifty: last 104 at 08:00; at the previous NIFTY close 101 (snapshot 15:30); implied gap 3 points "
+                         "GIFT Nifty (one quote at the read time): last 104 at 08:00; its own previous close 101; implied gap 3 points "
                          "(2.97 %); previous NIFTY close 100; implied open 103.")
         self.assertEqual(inputs.gift_text(None), "GIFT Nifty: GIFT not available.")
-        self.assertEqual(inputs.gift_text({"note": "no 15:30 snapshot"}), "GIFT Nifty: GIFT not available (no 15:30 snapshot).")
+        self.assertEqual(inputs.gift_text({"note": "no GIFT NIFTY quote"}), "GIFT Nifty: GIFT not available (no GIFT NIFTY quote).")
 
     def test_range_is_the_union_of_close_and_implied_open(self):
         d = frame("1d", 12, 1440)
