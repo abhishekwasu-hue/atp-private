@@ -10,7 +10,7 @@ from .frames import TF_MINUTES, Frame
 
 ADR_BARS = 10
 DEFAULT_MULTIPLIER = 1.0
-DEFAULT_PCT = 1.5                       # provisional owner default (addendum 3); his setting decides
+DEFAULT_PCT = 2.0                       # owner: "Relevance 2 percent"; his setting decides
 ZONE_KINDS = ("demand", "supply")
 
 
