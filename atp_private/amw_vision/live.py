@@ -70,3 +70,18 @@ def layer_of(shown: dict, elements: dict) -> dict:
         item["expected_open"] = eo
         out[tf] = item
     return out
+
+
+FULL_NEEDED = "full read needed"
+
+
+def full_needed(obj) -> str | None:
+    """Addendum 7: a LOCAL (or CHECK) answer that asks for a FULL read: the first decision / status text holding "FULL read
+    needed" (any case), else None."""
+    if not isinstance(obj, dict):
+        return None
+    d = obj.get("decision") if isinstance(obj.get("decision"), dict) else {}
+    for v in (*d.values(), obj.get("status"), obj.get("cannot_read")):
+        if isinstance(v, str) and FULL_NEEDED in v.lower():
+            return v.strip()
+    return None

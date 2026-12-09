@@ -111,6 +111,11 @@ def break_text(event: dict | None) -> str:
             "changed.")
 
 
+def event_text(event: dict | None) -> str:
+    """Addendum 7: the event the code found for this CHECK (a 5m candle pattern inside the REZ / plan area, or a false break)."""
+    return "Event found by the code: " + str((event or {}).get("text") or "not given") + "."
+
+
 def settings_text(settings: dict | None) -> str:
     s = settings or {}
     names = list(SETTING_NAMES) + [k for k in s if k not in SETTING_NAMES]
@@ -158,7 +163,7 @@ def counts_line(items: list[dict] | None) -> str:
 
 
 # Vision live (prompt v1.7, section 0b): the mode and its inputs, as data blocks
-MODES = ("FULL", "REVISE", "CHECK")
+MODES = ("FULL", "REVISE", "CHECK", "LOCAL")      # addendum 7: LOCAL after a confirmed break
 PLAN_STATUS = ("APPROVED", "NOT_REVIEWED")
 HISTORY_LAST = 20
 
@@ -173,6 +178,10 @@ def plan_text(mode: str, plan: dict, status: str | None = None) -> str:
     if mode == "CHECK":
         word = str(status or "NOT_REVIEWED").upper().replace("_", " ")
         return f"Current plan (status {word}), your last FULL / REVISE answer as JSON:\n{body}"
+    if mode == "LOCAL":
+        word = str(status or "NOT_REVIEWED").upper().replace("_", " ")
+        return (f"Current plan (status {word}), your last answer as JSON - its daily and 1h reading is the context "
+                f"(do not recount them; no 1D / 1h charts are given):\n{body}")
     return f"Your last reading (the FULL / REVISE answer the owner corrects), as JSON:\n{body}"
 
 
