@@ -47,3 +47,26 @@ def plan_levels(obj) -> dict:
     levels += [x for x in (invalidation, deciding) if x is not None]
     return {"areas": areas, "invalidation": invalidation, "deciding": deciding, "projections": projections,
             "plan_inval": plan_inval, "levels": sorted(set(levels))}
+
+
+LAYER_KEYS = {"labels": ("bar", "at", "text", "degree", "price"),
+              "lines": ("from_bar", "from_at", "to_bar", "to_at", "p0", "p1", "kind", "text", "extend_to_bar",
+                        "value_at_last_bar"),
+              "zones": ("side", "kind", "proximal", "distal", "low", "high", "from_bar", "role", "text"),
+              "levels": ("kind", "price", "text")}
+
+
+def layer_of(shown: dict, elements: dict) -> dict:
+    """The read's drawing for ATP's chart layer (display only): per timeframe the bar start times with high / low of the
+    OHLC table the read used ("bars": [[iso, high, low], ...], bar n = row n) and the elements drawn on the Telegram chart
+    (after the relevance range), with only the fields a chart needs. Nothing is computed beyond what was drawn."""
+    out: dict = {}
+    for tf, frame in shown.items():
+        el = elements.get(tf) or {}
+        item: dict = {"bars": [[b["t"].isoformat(), b["high"], b["low"]] for b in frame.bars]}
+        for key, fields in LAYER_KEYS.items():
+            item[key] = [{k: x[k] for k in fields if k in x} for x in el.get(key) or [] if isinstance(x, dict)]
+        eo = _f(el.get("expected_open"))
+        item["expected_open"] = eo
+        out[tf] = item
+    return out

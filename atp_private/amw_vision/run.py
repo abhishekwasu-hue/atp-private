@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from . import draw, files, frames, inputs, output, relevance, request, verify
+from . import live as live_mod
 
 # owner: Opus for the vision read, after reviewing both models (Sonnet tried for cost)
 MODEL = "claude-opus-5-5"
@@ -234,6 +235,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     elements, res["relevance"] = in_range(obj, shown, elements, (data or {}).get("settings"), res["log"],
                                           relevance._f(((data or {}).get("gift") or {}).get("implied_open")))
     res["watch"] = relevance.watch_items(elements, shown)
+    res["layer"] = live_mod.layer_of(shown, elements)            # ATP's chart layer: what the Telegram charts draw
     res["json"] = obj
     res["status"] = obj["status"]
     res["mismatch"] = check_calcs(obj, (data or {}).get("chain"), (data or {}).get("trades"))
