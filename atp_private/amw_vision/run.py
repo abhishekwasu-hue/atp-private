@@ -25,8 +25,9 @@ class Settings:
     effort_full: str = "high"                                 # vision live: effort per mode (CHECK = owner setting)
     effort_revise: str = "high"
     effort_check: str = "medium"
+    effort_local: str = "medium"                              # addendum 7: the LOCAL read after a confirmed break
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # addendum 6: system_ew_v2.3.md
+    prompt: str = files.PROMPT                                # addendum 7: system_ew_v2.4.md
     image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
     lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
     margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars
@@ -35,7 +36,7 @@ class Settings:
     check_timeframes: tuple[str, ...] = ("15m", "5m")         # CHECK reads the 15m and 5m charts only
 
     def effort_for(self, mode: str) -> str:
-        return {"REVISE": self.effort_revise, "CHECK": self.effort_check}.get(mode, self.effort_full)
+        return {"REVISE": self.effort_revise, "CHECK": self.effort_check, "LOCAL": self.effort_local}.get(mode, self.effort_full)
 
 
 def cost_usd(model: str, u: dict) -> float:
@@ -103,10 +104,10 @@ def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | N
     """Vision live (prompt v1.7 section 0b): the content blocks that name the mode and carry its inputs (data only)."""
     out = [{"type": "text", "text": inputs.mode_text(mode)}]
     if break_event:                                           # addendum 3: the break that started this read
-        out.append({"type": "text", "text": inputs.break_text(break_event)})
+        out.append({"type": "text", "text": inputs.event_text(break_event) if mode == "CHECK" else inputs.break_text(break_event)})
     if data is None:                                          # no data: say plainly that no chain was given
         out.append({"type": "text", "text": inputs.chain_text(instrument, None)})
-    if mode in ("REVISE", "CHECK"):
+    if mode in ("REVISE", "CHECK", "LOCAL"):
         out.append({"type": "text", "text": inputs.plan_text(mode, plan or {}, plan_status)})
     if mode == "REVISE":
         c = correction or {}
@@ -155,6 +156,9 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     json + `correction` {"text", "image", "media_type"}; output = a complete FULL answer), CHECK (15m + 5m only + `plan` +
     plan status "APPROVED" | "NOT_REVIEWED" from `plan_status`, else plan["status"] / data["plan_status"], else
     NOT_REVIEWED). `history`: [{"at", "text"}] newest last (last 20 used); `typical_move`: e.g. "100-200".
+    Addendum 7 (prompt v2.4): LOCAL (15m + 5m only + `plan` = the current plan, its daily and 1h reading given as text;
+    output = a complete answer for the 15m / 5m degree, or "FULL read needed" - see live.full_needed); a CHECK may carry the
+    code's candle-pattern event in `break_event` ({"text", ...}, shown as "Event: ...").
     Addenda 2-3 (prompt v2.1): `break_event` {"text", ...} = the break that started this FULL read; `effort` overrides the
     mode's effort (break reads: the owner's break effort). The result adds "relevance" (the range) and "watch" (the drawn
     zones' distal lines and lines for ATP's break watcher)."""
@@ -166,7 +170,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     if mode not in inputs.MODES:
         res["note"] = f"AMW vision {instrument}: unknown read mode {mode}, no read."
         return res
-    if mode in ("REVISE", "CHECK"):
+    if mode in ("REVISE", "CHECK", "LOCAL"):
         if isinstance(plan, dict) and isinstance(plan.get("json"), dict):      # a stored plan row {json, status, ...}
             plan_status = plan_status or plan.get("status")
             plan = plan["json"]
@@ -183,7 +187,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         res["note"] = f"AMW vision {instrument}: not available ({e})."
         return res
     res["prompt_version"] = vf.version
-    shown = _frames(candles, as_of, s, close_at, res["log"], s.check_timeframes if mode == "CHECK" else None)
+    shown = _frames(candles, as_of, s, close_at, res["log"], s.check_timeframes if mode in ("CHECK", "LOCAL") else None)
     if not shown:
         res["note"] = f"AMW vision {instrument}: no candles."
         return res
