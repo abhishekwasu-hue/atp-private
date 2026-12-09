@@ -228,7 +228,8 @@ def margin_bars(span: int, pct: float) -> int:
 def in_view(el: dict, x0: int) -> dict:
     """The elements from the first shown bar on: labels before it are left out, a line that starts before it is cut at it
     (its price on the line), a zone starts at it."""
-    out = {"labels": [x for x in el["labels"] if x["bar"] >= x0], "levels": list(el["levels"]), "zones": [], "lines": []}
+    out = {"labels": [x for x in el["labels"] if x["bar"] >= x0], "levels": list(el["levels"]), "zones": [], "lines": [],
+           "expected_open": el.get("expected_open")}                # addendum 4: the GIFT implied-open tag
     for z in el["zones"]:
         out["zones"].append({**z, "from_bar": max(x0, z["from_bar"])} if z.get("from_bar") is not None else z)
     for ln in el["lines"]:

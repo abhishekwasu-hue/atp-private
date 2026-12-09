@@ -65,6 +65,10 @@ class Read(unittest.TestCase):
         self.assertIn(inputs.gift_text(GIFT), texts(client.requests[0]))
         self.assertEqual(r["relevance"]["implied_open"], 103.0)
         self.assertIn(("15m", 103.0, ["supply"]), drawn)                    # 105-106 is inside only with the implied open
+        el = {"labels": [], "levels": [], "zones": [], "lines": [], "expected_open": 103.0}
+        self.assertEqual(draw.in_view(el, 3)["expected_open"], 103.0)       # the drawn window keeps the tag
+        draw.annotated_png(frame("15m", 12, 15), "X", el, full_no_chain())
+        self.assertIn("Exp. open ~103", draw.LAST_LAYOUT["tag_texts"])
 
     def test_without_the_gift_key_nothing_is_said(self):
         client = FakeClient([json.dumps(full_no_chain())])
