@@ -25,7 +25,7 @@ class Settings:
     effort_revise: str = "high"
     effort_check: str = "medium"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # fix 1 addenda: system_ew_v2.1.md
+    prompt: str = files.PROMPT                                # fix 1 addenda: system_ew_v2.2.md
     image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
     lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
     margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars
@@ -67,7 +67,8 @@ def input_blocks(instrument: str, data: dict | None) -> list[str] | None:
     return [inputs.chain_text(instrument, data.get("chain")),
             *inputs.trades_text(instrument, read_last, data.get("trades")),
             inputs.settings_text(data.get("settings")), inputs.horizon_text(data.get("horizon")),
-            inputs.track_text(data.get("track"))]
+            inputs.track_text(data.get("track")),
+            *([inputs.gift_text(data.get("gift"))] if "gift" in data else [])]       # addendum 4: the 08:00 read
 
 
 def check_calcs(obj: dict, chain: dict | None, trades: list[dict] | None = None) -> dict[int, list[str]]:
@@ -116,12 +117,17 @@ def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | N
     return out
 
 
-def in_range(obj: dict, shown: dict, elements: dict, owner: dict | None, log: list[str]) -> tuple[dict, dict | None]:
-    """Addendum 2-3: the elements inside the relevance range (the owner's multiplier and %), and the range itself."""
+def in_range(obj: dict, shown: dict, elements: dict, owner: dict | None, log: list[str],
+             implied_open: float | None = None) -> tuple[dict, dict | None]:
+    """Addendum 2-3: the elements inside the relevance range (the owner's multiplier and %), and the range itself.
+    Addendum 4: with GIFT Nifty's implied open the range covers both the last close and the implied open."""
     last = relevance._f((obj.get("last") or {}).get("price"))
     rng = relevance.band(shown, last, multiplier=relevance.setting(owner, "relevance_multiplier", relevance.DEFAULT_MULTIPLIER),
-                         pct=relevance.setting(owner, "relevance_pct", relevance.DEFAULT_PCT))
-    return relevance.keep(elements, shown, rng, log), rng
+                         pct=relevance.setting(owner, "relevance_pct", relevance.DEFAULT_PCT), implied_open=implied_open)
+    kept = relevance.keep(elements, shown, rng, log)
+    if implied_open is not None:                              # addendum 4: one "Exp. open ~<price>" tag right of the last bar
+        kept = {tf: {**el, "expected_open": implied_open} for tf, el in kept.items()}
+    return kept, rng
 
 
 def redraw(instrument: str, candles: dict[str, list[dict]], as_of, obj: dict, *, settings: Settings | None = None,
@@ -225,7 +231,8 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         return res
     elements, log = output.mechanical(obj, shown)
     res["log"].extend(log)
-    elements, res["relevance"] = in_range(obj, shown, elements, (data or {}).get("settings"), res["log"])
+    elements, res["relevance"] = in_range(obj, shown, elements, (data or {}).get("settings"), res["log"],
+                                          relevance._f(((data or {}).get("gift") or {}).get("implied_open")))
     res["watch"] = relevance.watch_items(elements, shown)
     res["json"] = obj
     res["status"] = obj["status"]

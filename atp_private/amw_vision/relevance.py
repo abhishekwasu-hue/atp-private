@@ -10,7 +10,7 @@ from .frames import TF_MINUTES, Frame
 
 ADR_BARS = 10
 DEFAULT_MULTIPLIER = 1.0
-DEFAULT_PCT = 1.5                       # provisional owner default (addendum 3); his setting decides
+DEFAULT_PCT = 2.0                       # owner: "Relevance 2 percent"; his setting decides
 ZONE_KINDS = ("demand", "supply")
 
 
@@ -30,9 +30,9 @@ def setting(settings: dict | None, key: str, default: float) -> float:
 
 
 def band(frames: dict[str, Frame], last: float | None, *, multiplier: float = DEFAULT_MULTIPLIER,
-         pct: float = DEFAULT_PCT, n: int = ADR_BARS) -> dict | None:
+         pct: float = DEFAULT_PCT, n: int = ADR_BARS, implied_open: float | None = None) -> dict | None:
     """{"low", "high", "half", "adr", "by": "range" | "percent"} or None without a last price. Without daily bars the
-    percentage alone decides."""
+    percentage alone decides. Addendum 4: with an implied open (GIFT Nifty) the range is the union of the two bands."""
     if last is None:
         return None
     d = frames.get("1d")
@@ -41,8 +41,11 @@ def band(frames: dict[str, Frame], last: float | None, *, multiplier: float = DE
     a = adr * multiplier if adr is not None else 0.0
     p = abs(last) * pct / 100.0
     half = max(a, p)
-    return {"low": last - half, "high": last + half, "half": round(half, 2), "adr": None if adr is None else round(adr, 2),
-            "by": "range" if a >= p else "percent"}
+    lo, hi = last - half, last + half
+    if implied_open is not None:
+        lo, hi = min(lo, implied_open - half), max(hi, implied_open + half)
+    return {"low": lo, "high": hi, "half": round(half, 2), "adr": None if adr is None else round(adr, 2),
+            "by": "range" if a >= p else "percent", "implied_open": implied_open}
 
 
 def zone_kind(z: dict) -> str | None:

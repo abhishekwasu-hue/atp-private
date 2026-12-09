@@ -67,7 +67,7 @@ class Band(unittest.TestCase):
         self.assertEqual(relevance.setting({"relevance_pct": "2"}, "relevance_pct", 1.5), 2.0)
         self.assertEqual(relevance.setting({"relevance_pct": 0}, "relevance_pct", 1.5), 1.5)
         self.assertEqual(relevance.setting(None, "relevance_multiplier", 1.0), 1.0)
-        self.assertEqual(relevance.DEFAULT_PCT, 1.5)
+        self.assertEqual(relevance.DEFAULT_PCT, 2.0)
 
 
 class Keep(unittest.TestCase):
@@ -143,7 +143,7 @@ class Read(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(client.requests[0]["output_config"]["effort"], "high")
         self.assertFalse(any(x.startswith("Break event") for x in texts(client.requests[0])))
-        self.assertEqual(r["relevance"]["half"], 2.0)                    # defaults: 1 x ADR 2 > 1.5 % of ~100
+        self.assertAlmostEqual(r["relevance"]["half"], 2.02)          # defaults: 2 % of 101 > 1 x ADR 2
 
     def test_redraw_uses_the_owner_range(self):
         wide = run.redraw("X", self.c, self.at, self.obj(), settings=self.s, owner={"relevance_pct": 60})
