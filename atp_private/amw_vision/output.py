@@ -6,7 +6,7 @@ from __future__ import annotations
 from .frames import Frame, norm_tf
 
 STATUS = ("OK", "AMBIGUOUS", "UNVERIFIED")
-BUDGET = {"labels": 20, "zones": 2, "levels": 6, "lines": 3}
+BUDGET = {"labels": 20, "zones": 3, "levels": 6, "lines": 2}      # prompt v2.1: plan area + 2 fresh zones; 2 book lines
 LEVEL_KINDS = ("invalidation", "deciding", "projection")
 AT = ("high", "low")
 ACTIONS = ("TRADE_NOW", "WAIT", "NO_TRADE")
@@ -44,8 +44,10 @@ def check(obj, *, chain: bool = True) -> list[str]:
     e += _decision(obj)
     if not isinstance(obj.get("self_review"), (str, dict, list)) or not obj.get("self_review"):
         e.append("self_review must be given")
-    if not isinstance(obj.get("report_mr"), str) or not obj["report_mr"].strip():
-        e.append("report_mr must be a non-empty string")
+    if not isinstance(obj.get("card_mr"), str) or not obj["card_mr"].strip():      # prompt v1.8 (owner fix 1)
+        e.append("card_mr must be a non-empty string")
+    if obj.get("details_mr") is not None and not isinstance(obj["details_mr"], str):
+        e.append("details_mr must be a string")
     return e + _draw(obj.get("draw"))
 
 
@@ -98,8 +100,9 @@ def _draw(draw) -> list[str]:
                     x.get("from_at") not in AT or x.get("to_at") not in AT:
                 e.append(f"draw.{tf}.lines[{i}] needs from_bar, from_at, to_bar, to_at")
         for i, x in enumerate(d.get("zones") or []):
-            if not isinstance(x, dict) or not _num(x.get("low")) or not _num(x.get("high")):
-                e.append(f"draw.{tf}.zones[{i}] needs low, high")
+            if not isinstance(x, dict) or not ((_num(x.get("low")) and _num(x.get("high"))) or
+                                               (_num(x.get("proximal")) and _num(x.get("distal")))):
+                e.append(f"draw.{tf}.zones[{i}] needs proximal, distal (or low, high)")
         for i, x in enumerate(d.get("levels") or []):
             if not isinstance(x, dict) or not _num(x.get("price")) or x.get("kind") not in LEVEL_KINDS:
                 e.append(f"draw.{tf}.levels[{i}] needs kind ({'|'.join(LEVEL_KINDS)}) and price")
@@ -206,6 +209,43 @@ def check_option(o, where: str) -> list[str]:
     return e + _leg_errors(legs, where)
 
 
+def _right(g: dict) -> str:
+    return {"CALL": "CE", "PUT": "PE"}.get(str(g.get("type", "")).upper(), str(g.get("type", "")).upper())
+
+
+def method_mismatch(option) -> list[str]:
+    """Owner rule (prompt v1.9): an option trade is a hedged, net-credit option-selling structure. Lines (empty = fits):
+    a sold option without its own bought option of the same type (and expiry, when given) further out of the money, no
+    sold option at all, or - when every leg has a price - a net that is not a credit. A flag for the owner, never a
+    reason to drop the read."""
+    if not isinstance(option, dict) or not isinstance(option.get("legs"), list) or not option["legs"]:
+        return []
+    legs = [g for g in option["legs"] if isinstance(g, dict) and _num(g.get("strike"))
+            and str(g.get("action", "")).upper() in ("BUY", "SELL") and _right(g) in ("CE", "PE")]
+    sells = [g for g in legs if str(g["action"]).upper() == "SELL"]
+    if not sells:
+        return ["method mismatch: no sold option (owner rule: hedged net-credit option selling only)"]
+    out = []
+    for right in ("CE", "PE"):
+        sign = 1.0 if right == "CE" else -1.0                 # further out of the money: higher call, lower put
+        mine = sorted((g for g in sells if _right(g) == right), key=lambda g: sign * float(g["strike"]))
+        free = sorted((g for g in legs if str(g["action"]).upper() == "BUY" and _right(g) == right),
+                      key=lambda g: sign * float(g["strike"]))
+        for g in mine:                                         # each sold leg takes the nearest free hedge beyond it
+            hedge = next((b for b in free if sign * float(b["strike"]) > sign * float(g["strike"])
+                          and (g.get("expiry") is None or b.get("expiry") is None or b["expiry"] == g["expiry"])), None)
+            if hedge is None:
+                out.append(f"method mismatch: sold {right} {float(g['strike']):g} has no bought {right} further out of "
+                           "the money (owner rule: hedged only)")
+            else:
+                free.remove(hedge)
+    if all(_num(g.get("price")) for g in legs) and len(legs) == len(option["legs"]):
+        net = sum(float(g["price"]) * (1 if str(g["action"]).upper() == "SELL" else -1) for g in legs)
+        if net <= 0:
+            out.append(f"method mismatch: net {net:g} is not a credit (owner rule: net credit only)")
+    return out
+
+
 def _in(frame: Frame, bar) -> bool:
     return _num(bar) and float(bar).is_integer() and 0 <= int(bar) < len(frame.bars)
 
@@ -243,6 +283,9 @@ def mechanical(obj: dict, frames: dict[str, Frame]) -> tuple[dict[str, dict], li
             if fb is not None and not _in(f, fb):
                 log.append(f"{tf} zone {x.get('side')} from bar {fb} outside the chart, drawn from bar 0")
                 fb = 0
+            if not (_num(x.get("low")) and _num(x.get("high"))):         # prompt v2.0+: proximal / distal edges
+                x = {**x, "low": min(float(x["proximal"]), float(x["distal"])),
+                     "high": max(float(x["proximal"]), float(x["distal"]))}
             out[tf]["zones"].append({**x, "from_bar": int(fb) if fb is not None else None})
         out[tf]["levels"].extend(dict(x) for x in d.get("levels") or [])
         for key2, cap in BUDGET.items():

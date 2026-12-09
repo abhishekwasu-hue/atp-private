@@ -1,10 +1,15 @@
 """Draw exactly what the model returned, in the reference style (order 14 V4): bold coloured labels without boxes, lines
-between wave pivots, translucent zones, short dashed levels with the price at the right edge, a last-price tag and a bottom
-panel with one coloured line per Q1-Q6 element. Collisions: move vertically first, then horizontally."""
+between wave pivots, translucent zones, short dashed levels, a last-price tag. Vision live fix 1 (owner 9 Dec): no text panel -
+ONE line under the chart (decision · area · SL · T1); the empty space right of the last bar is at most 8 % of the shown bars;
+the level tags sit in the right gutter beside the price axis (never over candles or the price tag); the daily image shows its
+last 120 bars and an intraday image starts a few bars before its earliest label (settings); labels never overlap; tags are cut
+to 3 words + price. Collisions: move vertically first, then horizontally."""
 from __future__ import annotations
 
 import io
+import math
 import re
+from dataclasses import dataclass, field
 
 from . import frames as F
 
@@ -14,8 +19,28 @@ LINE_H = 40
 DPI = 100
 LABEL_PT = 17
 LEVEL_PT = 13
+LEVEL_MIN_PT = 9
 PANEL_PT = 14
+FOOT_PT = 15
+FOOT_H = 64
 WRAP = 78
+AX_LEFT, AX_WIDTH = 0.085, 0.70             # the price axis on the left; the right gutter (0.785-1.0) holds the tags
+TAG_WORDS = 3
+LAST_LAYOUT: dict = {}
+
+
+@dataclass
+class View:
+    """Fix 1: what part of a frame the drawn chart shows (run.Settings carries the owner's values)."""
+    image_bars: dict = field(default_factory=lambda: {"1d": 120})
+    lead_bars: int = 6
+    margin_pct: float = 8.0
+
+    @classmethod
+    def of(cls, s) -> View:
+        d = cls()
+        return cls(dict(getattr(s, "image_bars", d.image_bars) or {}), int(getattr(s, "lead_bars", d.lead_bars)),
+                   float(getattr(s, "margin_pct", d.margin_pct)))
 
 YELLOW, VIOLET, LIGHT_BLUE = "#ffd54f", "#ce93d8", "#81d4fa"
 GREEN, RED, ORANGE, BLUE, WHITE = "#4caf50", "#ef5350", "#ffa726", "#42a5f5", "#e0e0e0"
@@ -40,6 +65,10 @@ def level_colour(level: dict, last: float) -> str:
 
 
 def zone_colour(zone: dict) -> str:
+    """Addendum 2: demand green, supply red; the plan area by its side as before."""
+    k = str(zone.get("kind", "")).lower()
+    if k in ("demand", "supply"):
+        return GREEN if k == "demand" else RED
     s = str(zone.get("side", "")).lower()
     return GREEN if s.startswith("buy") else RED if s.startswith("sell") else BLUE
 
@@ -179,12 +208,107 @@ def _panel_q(obj: dict, last: float) -> list[tuple[str, str]]:
     return rows
 
 
-def _view(frame: F.Frame, el: dict) -> tuple[int, int]:
+def _view(frame: F.Frame, el: dict, view: View | None = None) -> tuple[int, int]:
+    """(first shown bar, last bar). A timeframe in view.image_bars shows its last N bars; any other starts view.lead_bars
+    bars before its earliest label (no label: the last 120 bars)."""
+    v = view or View()
     n = len(frame.bars)
-    refs = [x["bar"] for x in el["labels"]] + [x["from_bar"] for x in el["lines"]] + \
-           [x["from_bar"] for x in el["zones"] if x.get("from_bar") is not None]
-    x0 = max(0, min(refs) - 6) if refs else max(0, n - 120)
+    if frame.tf in v.image_bars:
+        return max(0, n - int(v.image_bars[frame.tf])), n - 1
+    refs = [x["bar"] for x in el["labels"]]
+    x0 = max(0, min(refs) - v.lead_bars) if refs else max(0, n - 120)
     return x0, n - 1
+
+
+def margin_bars(span: int, pct: float) -> int:
+    """Fix 1 (2): the empty bars right of the last bar - pct % of the shown bars, at least 2."""
+    return max(2, math.ceil(span * pct / 100.0))
+
+
+def in_view(el: dict, x0: int) -> dict:
+    """The elements from the first shown bar on: labels before it are left out, a line that starts before it is cut at it
+    (its price on the line), a zone starts at it."""
+    out = {"labels": [x for x in el["labels"] if x["bar"] >= x0], "levels": list(el["levels"]), "zones": [], "lines": []}
+    for z in el["zones"]:
+        out["zones"].append({**z, "from_bar": max(x0, z["from_bar"])} if z.get("from_bar") is not None else z)
+    for ln in el["lines"]:
+        end = ln.get("extend_to_bar") if ln.get("extend_to_bar") is not None else ln["to_bar"]
+        if max(ln["to_bar"], end) < x0:
+            continue
+        if ln["from_bar"] < x0 and ln["to_bar"] != ln["from_bar"]:
+            slope = (ln["p1"] - ln["p0"]) / (ln["to_bar"] - ln["from_bar"])
+            ln = {**ln, "from_bar": x0, "p0": ln["p0"] + slope * (x0 - ln["from_bar"])}
+        out["lines"].append(ln)
+    return out
+
+
+_NUM = r"(?:\d{1,3}(?:,\d{3})+|\d{3,})(?:\.\d+)?"
+_PRICE = re.compile(rf"(?<![\w.])(?<![A-Za-z]-){_NUM}\s*-\s*{_NUM}(?![\w.])|(?<![\w.])(?<![A-Za-z]-){_NUM}(?![\w.])")
+_OF = re.compile(r"\(\s*of\b[^)]*\)|\s+of\s+[^)]*(?=\))", re.IGNORECASE)
+_SYMBOL = re.compile(r"^[^\w(]+$")
+
+
+def short_label(text: str) -> str:
+    """Fix 1 (4): a wave label without "(of ...)" suffixes ("(iv of 5)" -> "(iv)", "iii (of 5)" -> "iii"), at most 3 words."""
+    t = _OF.sub("", str(text))
+    t = re.sub(r"\(\s*\)", "", t)
+    return " ".join(t.split()[:TAG_WORDS]) or str(text).strip()
+
+
+def tag_price(v) -> str:
+    return f"{float(v):,.0f}"
+
+
+def short_tag(text: str, price: str) -> str:
+    """Fix 1 (4, 5): a level / zone tag = the first 3 words of the model's tag (prices, brackets and "(of ...)" removed; a
+    trailing sign dropped) + the price."""
+    t = _OF.sub("", str(text))
+    t = re.sub(r"\([^)]*\)", "", t)
+    t = _PRICE.sub("", t)
+    words = [w for w in t.split() if w]
+    words = words[:TAG_WORDS]
+    while words and _SYMBOL.match(words[-1]):
+        words.pop()
+    return " ".join(words + [price]).strip()
+
+
+def _plan_of(obj: dict) -> dict | None:
+    plans = [p for p in ((obj.get("q") or {}).get("plans") or []) if isinstance(p, dict)]
+    if not plans:
+        return None
+    ref = str((obj.get("decision") or {}).get("plan_ref") or "").upper()
+    for p in plans:
+        if ref and str(p.get("type", "")).upper() and str(p.get("type", "")).upper() in ref.replace("PLAN", " ").split():
+            return p
+    return next((p for p in plans if str(p.get("type", "")).upper() == "A"), plans[0])
+
+
+def _side_word(side) -> str:
+    s = str(side or "").lower()
+    return "Buy" if s.startswith(("buy", "long", "bull", "up")) else "Sell" if s.startswith(("sell", "short", "bear", "down")) else ""
+
+
+def chart_line(obj: dict) -> tuple[str, str]:
+    """Fix 1 (1): (colour, the ONE line under every chart) = decision · area · SL · T1, from the JSON as given. SL = the
+    plan's stop (its "stop" / "sl", else the setup invalidation, section 8b); T1 = the plan's first projection."""
+    d = obj.get("decision") or {}
+    act = str(d.get("action") or "?")
+    c = d.get("confidence_pct")
+    parts = [act.replace("_", " ") + (f" {c:g}%" if isinstance(c, (int, float)) and not isinstance(c, bool) else "")]
+    p = _plan_of(obj)
+    a = (p or {}).get("area") if p else (obj.get("q") or {}).get("Q3")
+    if isinstance(a, dict) and _num_of(a.get("low")) is not None and _num_of(a.get("high")) is not None:
+        lo, hi = sorted((float(a["low"]), float(a["high"])))
+        word = _side_word((p or {}).get("side") or a.get("side")) or "Area"
+        parts.append(f"{word} {tag_price(lo)}-{tag_price(hi)}")
+    if p:
+        sl = next((x for x in (_num_of(p.get(k)) for k in ("stop", "sl", "stop_loss", "invalidation")) if x is not None), None)
+        if sl is not None:
+            parts.append(f"SL {tag_price(sl)}")
+        t1 = next((x for x in (_num_of(v) for v in p.get("projections") or []) if x is not None), None)
+        if t1 is not None:
+            parts.append(f"T1 {tag_price(t1)}")
+    return ACTION_COLOUR.get(act, ORANGE), " \u00b7 ".join(parts)
 
 
 def _overlaps(bb, placed, pad=2) -> bool:
@@ -239,9 +363,37 @@ class Board:
         for dx, dy in tries:
             if self._fits(it, self._put(it, dx, dy), ok_x):
                 return t
-        self._put(it, 0, sign * base)                                    # keep it at the pivot
-        for other in [i for i in self.items if i is not it and i["kind"] == "text" and _hit(it["bb"], [i["bb"]])]:
-            self.move_text(other)
+        # fix 1 (4): no two labels overlap - further out from the pivot (zones allowed), then sideways, until free
+        labels = [i["bb"] for i in self.items if i is not it and i["kind"] == "label"]
+        for k in range(1, 25):
+            for dx in (0, -size * 1.2, size * 1.2):
+                bb = self._put(it, dx, sign * (base + h * (1 + k / 2)))
+                if not _overlaps(bb, labels + self.reserved) and ok_x(bb):
+                    return t
+        self._put(it, 0, sign * base)                                    # nothing free: at the pivot
+        return t
+
+    def tag(self, text, price, colour, *, size, width):
+        """Fix 1 (2): a level / zone tag in the right gutter beside the price axis (never over the candles), at its price;
+        collisions with the price tag or another tag move it along the price axis only. The font shrinks to fit the gutter."""
+        t = self.ax.annotate(text, (1.0, price), xycoords=("axes fraction", "data"), xytext=(8, 0),
+                             textcoords="offset points", ha="left", va="center", color=colour, fontsize=size,
+                             fontweight="bold", zorder=7, annotation_clip=False,
+                             bbox={"boxstyle": "square,pad=0.08", "fc": F.BG, "ec": "none", "alpha": 0.9})
+        while t.get_window_extent(self.r).width > width and size > LEVEL_MIN_PT:
+            size -= 1
+            t.set_fontsize(size)
+        it = {"t": t, "kind": "tag", "bb": t.get_window_extent(self.r), "dy0": 0, "size": size}
+        self.items.append(it)
+        dy = 0.0
+        for k in range(30):
+            dy = (k + 1) // 2 * size * 1.25 * (1 if k % 2 else -1)
+            t.set_position((8, dy))
+            it["bb"] = t.get_window_extent(self.r)
+            if not _overlaps(it["bb"], self.reserved + [i["bb"] for i in self.items if i is not it and i["kind"] == "tag"]):
+                return t
+        t.set_position((8, 0))
+        it["bb"] = t.get_window_extent(self.r)
         return t
 
     def text(self, text, xy, colour, *, size, ha="right", va="bottom", dy0=2):
@@ -303,62 +455,38 @@ def with_price(name: str, price_text: str, prices: tuple) -> str:
     return f"{name} {price_text}"
 
 
-def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict) -> bytes:
+def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict, view: View | None = None) -> bytes:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.patches import Rectangle
 
+    v = view or View()
     last = frame.bars[-1]["close"]
-    rows = panel(obj, last)
-    lines = []
-    for col, text in rows:
-        wrapped = wrap(text)
-        lines.append((col, wrapped[0], True))
-        lines.extend((col, w, False) for w in wrapped[1:])
-    panel_h = LINE_H * len(lines) + 20
-    height = CHART_H + panel_h
+    height = CHART_H + FOOT_H
     fig = plt.figure(figsize=(WIDTH / DPI, height / DPI), dpi=DPI)
-    ax = fig.add_axes((0.02, panel_h / height + 0.03 * CHART_H / height, 0.83, CHART_H / height * 0.90))
-    pax = fig.add_axes((0.0, 0.0, 1.0, panel_h / height))
+    ax = fig.add_axes((AX_LEFT, (FOOT_H + 0.06 * CHART_H) / height, AX_WIDTH, CHART_H / height * 0.88))
     try:
         F.style(ax, fig)
-        x0, xl = _view(frame, el)
+        ax.yaxis.tick_left()                      # fix 1 (2): the right gutter holds the price tag and the level tags
+        x0, xl = _view(frame, el, v)
+        el = in_view(el, x0)
         span = xl - x0 + 1
         shown = frame.bars[x0:]
-        F.candles(ax, shown, frame.live, width=0.6)
+        F.candles(ax, shown, frame.live, width=0.6)      # x = each bar's table number, so a window keeps its bar numbers
         prices = [b["low"] for b in shown] + [b["high"] for b in shown]
-        prices += [float(v["price"]) for v in el["levels"]]
+        prices += [float(x["price"]) for x in el["levels"]]
         prices += [float(z[k]) for z in el["zones"] for k in ("low", "high")]
         lo, hi = min(prices), max(prices)
         pad = (hi - lo) * 0.07 or 1.0
         ax.set_ylim(lo - pad, hi + pad)
-        texts = []                                   # (kind, text, price, colour, zone or None)
-        for z in el["zones"]:
-            zlo, zhi = sorted((float(z["low"]), float(z["high"])))
-            name = strip_tf(z.get("text") or z.get("label") or str(z.get("side", "area")), frame.tf)
-            texts.append(("zone", with_price(name, f"{zlo:,.2f}-{zhi:,.2f}", (zlo, zhi)), zhi, zone_colour(z), z))
-        for v in el["levels"]:
-            pv = float(v["price"])
-            texts.append(("level", with_price(strip_tf(v.get("text") or v["kind"], frame.tf), f"{pv:,.2f}", (pv,)),
-                          pv, level_colour(v, last), v))
-        # drawing 4: the empty right margin is made wide enough for the widest level / zone text
-        fig.canvas.draw()
-        renderer = fig.canvas.get_renderer()
-        widest = 0.0
-        for _k, txt, *_ in texts:
-            probe = ax.text(0, 0, txt, fontsize=LEVEL_PT, fontweight="bold")
-            widest = max(widest, probe.get_window_extent(renderer).width)
-            probe.remove()
-        axw = ax.get_window_extent(renderer).width
-        n = span + 1
-        need = (widest + 16) * n / max(axw - widest - 16, axw * 0.25) if texts else 0
-        right = xl + max(8, int(span * 0.22), int(need) + 2)
+        right = xl + margin_bars(span, v.margin_pct)
         ax.set_xlim(x0 - 1, right)
         F.bar_ticks(ax, span)
         ax.tick_params(labelsize=12)
         ax.set_title(f"{instrument} {frame.tf} | {obj.get('status', '?')}", color=F.FG, fontsize=18,
                      fontweight="bold", loc="left")
+        texts = []                                   # (text, price, colour)
         zone_patches = []
         for z in el["zones"]:
             c = zone_colour(z)
@@ -366,20 +494,26 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict) -> bytes
             zlo, zhi = sorted((float(z["low"]), float(z["high"])))
             zone_patches.append(ax.add_patch(Rectangle((zx, zlo), right - zx, zhi - zlo, facecolor=c, alpha=0.16,
                                                        edgecolor=c, linewidth=1.0, zorder=1)))
+            name = strip_tf(z.get("text") or z.get("label") or str(z.get("kind") if str(z.get("kind", "")).lower() in
+                                                                   ("demand", "supply") else z.get("side", "area")), frame.tf)
+            texts.append((short_tag(name, f"{tag_price(zlo)}-{tag_price(zhi)}"), (zlo + zhi) / 2, c))
         for ln in el["lines"]:
             x1, y1 = ln["to_bar"], ln["p1"]
-            ext = ln.get("extend_to_bar")
-            if ext is not None and ext != ln["from_bar"] and ln["to_bar"] != ln["from_bar"]:
+            if ln["to_bar"] != ln["from_bar"]:              # addendum 2: a wave line runs on to the right margin
                 slope = (ln["p1"] - ln["p0"]) / (ln["to_bar"] - ln["from_bar"])
-                x1, y1 = ext, ln["p0"] + slope * (ext - ln["from_bar"])
+                x1, y1 = right, ln["p0"] + slope * (right - ln["from_bar"])
+                at_last = ln["p0"] + slope * (xl - ln["from_bar"])
+                texts.append((short_tag(strip_tf(ln.get("text") or ln.get("kind") or "line", frame.tf), tag_price(at_last)),
+                              y1, WHITE))
             ax.plot([ln["from_bar"], x1], [ln["p0"], y1], color=WHITE, linewidth=1.4, alpha=0.85, zorder=4)
-        for kind, _t, pv, c, _src in texts:
-            if kind == "level":
-                ax.plot([xl + 1, right], [pv, pv], color=c, linewidth=1.6, linestyle=(0, (5, 4)), zorder=4)
+        for lv in el["levels"]:
+            pv, c = float(lv["price"]), level_colour(lv, last)
+            ax.plot([xl + 1, right], [pv, pv], color=c, linewidth=1.6, linestyle=(0, (5, 4)), zorder=4)
+            texts.append((short_tag(strip_tf(lv.get("text") or lv["kind"], frame.tf), tag_price(pv)), pv, c))
         fig.canvas.draw()
         renderer = fig.canvas.get_renderer()
         board = Board(ax, renderer)
-        # drawing 5: the last-price tag and the live tag reserve their area; nothing is placed on them
+        # the last-price tag and the live tag reserve their area; nothing is placed on them
         up = frame.bars[-1]["close"] >= frame.bars[-1]["open"]
         tag = ax.annotate(f"{last:,.2f}", (1.0, last), xycoords=("axes fraction", "data"), xytext=(4, 0),
                           textcoords="offset points", va="center", ha="left", color="#0b0e14", fontsize=13,
@@ -389,22 +523,30 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict) -> bytes
         board.reserved.append(tag.get_window_extent(renderer))
         board.reserved += [t.get_window_extent(renderer) for t in ax.texts if t.get_text() == "live"]
         board.zones = [zp.get_window_extent(renderer) for zp in zone_patches]
-        for kind, txt, pv, c, _src in texts:
-            board.text(txt, (right, pv), c, size=LEVEL_PT, dy0=2 if kind == "level" else 3)
+        gutter = WIDTH * (1.0 - AX_LEFT - AX_WIDTH) - 16
+        for txt, pv, c in texts:
+            board.tag(txt, pv, c, size=LEVEL_PT, width=gutter)
         for lb in el["labels"]:
-            board.label(str(lb["text"]), (lb["bar"], lb["price"]), degree_colour(lb), up=lb["at"] == "high",
+            board.label(short_label(lb["text"]), (lb["bar"], lb["price"]), degree_colour(lb), up=lb["at"] == "high",
                         size=LABEL_PT, base=8, x_range=(x0, xl))
-        pax.set_facecolor("#05070b")
-        pax.set_xlim(0, 1)
-        pax.set_ylim(0, len(lines) + 0.5)
-        pax.axis("off")
-        for i, (col, text, first) in enumerate(lines):
-            y = len(lines) - i - 0.3
-            if first:
-                pax.text(0.018, y, "●", color=col, fontsize=PANEL_PT + 2, va="center")
-            pax.text(0.045, y, text, color=F.FG, fontsize=PANEL_PT, fontweight="bold", va="center")
+        col, line = chart_line(obj)
+        fig.text(0.02, (FOOT_H / 2) / height, "\u25cf", color=col, fontsize=FOOT_PT + 2, va="center")
+        foot = fig.text(0.05, (FOOT_H / 2) / height, line, color=F.FG, fontsize=FOOT_PT, fontweight="bold", va="center")
+        size = FOOT_PT
+        while foot.get_window_extent(renderer).width > WIDTH * 0.93 and size > 10:
+            size -= 1
+            foot.set_fontsize(size)
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        LAST_LAYOUT.clear()                      # the placed boxes in pixels (tests and the proof check read them)
+        LAST_LAYOUT.update(labels=[i["t"].get_window_extent(r) for i in board.items if i["kind"] == "label"],
+                           tags=[i["t"].get_window_extent(r) for i in board.items if i["kind"] == "tag"],
+                           price_tag=tag.get_window_extent(r), axes=ax.get_window_extent(r), view=(x0, xl, right),
+                           foot=line, label_texts=[i["t"].get_text() for i in board.items if i["kind"] == "label"],
+                           tag_texts=[i["t"].get_text() for i in board.items if i["kind"] == "tag"])
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=DPI, facecolor=F.BG)
         return buf.getvalue()
     finally:
         plt.close(fig)
+

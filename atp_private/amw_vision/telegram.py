@@ -243,22 +243,36 @@ def _instrument(res: dict) -> str:
     return str(res.get("instrument") or "NIFTY")
 
 
+def card_text(obj: dict) -> str:
+    """Prompt v1.8: the model's card (card_mr); an answer of an older prompt falls back to its report_mr."""
+    return str(obj.get("card_mr") or obj.get("report_mr") or "")
+
+
+def card_html(card: str) -> str:
+    """The card as given: escaped, table runs in <pre> (no status line - the card's first line is the decision)."""
+    return report_html("", card).split("\n", 1)[-1] if card else ""
+
+
+def details_html(obj: dict) -> str:
+    """[Details] (fix 1): the model's details_mr as given (tables in <pre>); none -> one line saying so."""
+    d = str((obj or {}).get("details_mr") or "").strip()
+    return card_html(d) if d else "No details in this read."
+
+
 def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_status: str | None, cost_line: str | None,
               label: str = LABEL, keyboard: dict | None = None, margins: dict | None = None,
               track_line: str | None = None) -> dict:
-    """FULL / REVISE: the album of annotated charts (label as the caption), then the head (mode, plan status, cost, the
-    decision, the plans and any option trades with margin and mismatch lines) and the model's Marathi report; the keyboard
-    on the last text message. A failed read (res["ok"] False) sends its one-line note with the cost line instead.
-    Returns {"ok", "message_ids"}."""
+    """FULL / REVISE (owner fix 1): message 1 = the album of annotated charts (label as the caption); message 2 = the card
+    (card_mr) only, then ONE short line (mode, plan status, cost), the keyboard ([Details] [Approve plan] [Correct], the
+    caller's) on it. A failed read (res["ok"] False) sends its one-line note with the cost line instead.
+    Returns {"ok", "message_ids"}. (margins / track_line: kept for callers; FULL / REVISE carry no option numbers.)"""
     if not res.get("ok") or not isinstance(res.get("json"), dict):
         return _failed(http, token, chat_id, res, cost_line, label, keyboard)
     obj = res["json"]
     replies = _album(http, token, chat_id, list(res.get("charts") or []), label or None)
-    meta = " | ".join(x for x in (f"{str(mode).upper()} read", plan_word(plan_status), cost_line) if x)
-    head = head_html(_instrument(res), obj, track_line=track_line, margins=margins, mismatch=res.get("mismatch"))
-    body = report_html(str(obj.get("status") or ""), str(obj.get("report_mr") or ""))
-    replies += _texts(http, token, chat_id, f"{html.escape(meta)}\n{head}\n\n{body}", label=label or None,
-                      keyboard=keyboard)
+    meta = " · ".join(x for x in (f"{str(mode).upper()}", plan_word(plan_status), cost_line) if x)
+    replies += _texts(http, token, chat_id, f"{card_html(card_text(obj))}\n\n<i>{html.escape(meta)}</i>",
+                      label=label or None, keyboard=keyboard)
     return _result(replies)
 
 
@@ -273,8 +287,8 @@ def send_check(http, token: str, chat_id: str, res: dict, *, plan_status: str | 
     head = head_html(_instrument(res), obj, track_line=None, margins=margins, mismatch=res.get("mismatch")).split("\n")
     meta = [html.escape(f"trigger: {trigger or '-'}")] + [html.escape(x) for x in (plan_word(plan_status), cost_line) if x]
     text = "\n".join(head[:1] + meta + head[1:])
-    if str(obj.get("report_mr") or "").strip():
-        text += "\n\n" + report_html(str(obj.get("status") or ""), str(obj["report_mr"]))
+    if card_text(obj).strip():                                            # v1.8 card_mr (older answers: report_mr)
+        text += "\n\n" + card_html(card_text(obj))
     replies = _texts(http, token, chat_id, text, label=label or None, keyboard=keyboard)
     replies += _album(http, token, chat_id, list(res.get("charts") or []), label or None)
     return _result(replies)

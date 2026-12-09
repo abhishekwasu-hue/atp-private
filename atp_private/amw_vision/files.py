@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "AMW_VISION_DIR"
-PROMPT = "system_ew_v1.7.md"        # vision live: the runtime prompt file in <AMW_VISION_DIR>/prompts/ (modes FULL / REVISE / CHECK)
+PROMPT = "system_ew_v2.1.md"        # fix 1 addenda 1-3 (owner 9 Dec): hedged credit only; zones / lines in the relevance range; break re-reads
 REFS = Path("references")
 _VERSION = re.compile(r"prompt_version:\s*([\w.-]+)")
 _REF_ROW = re.compile(r"^\|\s*(R\d+)\s*\|\s*([^|]+?\.(?:png|jpe?g|webp))\s*\|", re.IGNORECASE | re.MULTILINE)
