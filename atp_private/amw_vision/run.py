@@ -25,7 +25,7 @@ class Settings:
     effort_revise: str = "high"
     effort_check: str = "medium"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # vision live fix 1: system_ew_v1.8.md
+    prompt: str = files.PROMPT                                # fix 1 addendum: system_ew_v1.9.md
     image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
     lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
     margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars
@@ -71,16 +71,18 @@ def input_blocks(instrument: str, data: dict | None) -> list[str] | None:
 
 
 def check_calcs(obj: dict, chain: dict | None, trades: list[dict] | None = None) -> dict[int, list[str]]:
-    """Calc mismatch lines per plan: the read instrument's option, then each trade instrument's (order 16), each with its
+    """Method mismatch (owner rule: hedged net credit) and calc mismatch lines per plan: the read instrument's option, then each trade instrument's (order 16), each with its
     own lot size; a trade instrument's lines are prefixed with its name."""
     lot = (chain or {}).get("lot_size")
     lots_of = {str(t.get("instrument", "")).upper(): (t.get("chain") or {}).get("lot_size") for t in trades or []}
     out = {}
     for i, p in enumerate((obj.get("q") or {}).get("plans") or []):
         o0 = p.get("option") if isinstance(p.get("option"), dict) else {}
-        lines = verify.mismatches(o0, lot_size=lot) if o0.get("legs") else []     # no legs (no chain): nothing to check
+        lines = output.method_mismatch(o0)                                       # owner rule v1.9: hedged net credit
+        lines += verify.mismatches(o0, lot_size=lot) if o0.get("legs") else []    # no legs (no chain): nothing to check
         for name, o in (p.get("options") or {}).items() if isinstance(p.get("options"), dict) else ():
             if isinstance(o, dict) and o.get("legs"):
+                lines += [f"{str(name).upper()} {x}" for x in output.method_mismatch(o)]
                 lines += [f"{str(name).upper()} {x}" for x in verify.mismatches(o, lot_size=lots_of.get(str(name).upper()))]
         if lines:
             out[i] = lines

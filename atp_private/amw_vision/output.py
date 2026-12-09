@@ -208,6 +208,43 @@ def check_option(o, where: str) -> list[str]:
     return e + _leg_errors(legs, where)
 
 
+def _right(g: dict) -> str:
+    return {"CALL": "CE", "PUT": "PE"}.get(str(g.get("type", "")).upper(), str(g.get("type", "")).upper())
+
+
+def method_mismatch(option) -> list[str]:
+    """Owner rule (prompt v1.9): an option trade is a hedged, net-credit option-selling structure. Lines (empty = fits):
+    a sold option without its own bought option of the same type (and expiry, when given) further out of the money, no
+    sold option at all, or - when every leg has a price - a net that is not a credit. A flag for the owner, never a
+    reason to drop the read."""
+    if not isinstance(option, dict) or not isinstance(option.get("legs"), list) or not option["legs"]:
+        return []
+    legs = [g for g in option["legs"] if isinstance(g, dict) and _num(g.get("strike"))
+            and str(g.get("action", "")).upper() in ("BUY", "SELL") and _right(g) in ("CE", "PE")]
+    sells = [g for g in legs if str(g["action"]).upper() == "SELL"]
+    if not sells:
+        return ["method mismatch: no sold option (owner rule: hedged net-credit option selling only)"]
+    out = []
+    for right in ("CE", "PE"):
+        sign = 1.0 if right == "CE" else -1.0                 # further out of the money: higher call, lower put
+        mine = sorted((g for g in sells if _right(g) == right), key=lambda g: sign * float(g["strike"]))
+        free = sorted((g for g in legs if str(g["action"]).upper() == "BUY" and _right(g) == right),
+                      key=lambda g: sign * float(g["strike"]))
+        for g in mine:                                         # each sold leg takes the nearest free hedge beyond it
+            hedge = next((b for b in free if sign * float(b["strike"]) > sign * float(g["strike"])
+                          and (g.get("expiry") is None or b.get("expiry") is None or b["expiry"] == g["expiry"])), None)
+            if hedge is None:
+                out.append(f"method mismatch: sold {right} {float(g['strike']):g} has no bought {right} further out of "
+                           "the money (owner rule: hedged only)")
+            else:
+                free.remove(hedge)
+    if all(_num(g.get("price")) for g in legs) and len(legs) == len(option["legs"]):
+        net = sum(float(g["price"]) * (1 if str(g["action"]).upper() == "SELL" else -1) for g in legs)
+        if net <= 0:
+            out.append(f"method mismatch: net {net:g} is not a credit (owner rule: net credit only)")
+    return out
+
+
 def _in(frame: Frame, bar) -> bool:
     return _num(bar) and float(bar).is_integer() and 0 <= int(bar) < len(frame.bars)
 

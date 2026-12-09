@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "AMW_VISION_DIR"
-PROMPT = "system_ew_v1.8.md"        # vision live fix 1 (owner 9 Dec): card_mr + details_mr, SL / targets per the book (8b)
+PROMPT = "system_ew_v1.9.md"        # fix 1 addendum (owner 9 Dec): v1.8 + hedged net-credit option structures only
 REFS = Path("references")
 _VERSION = re.compile(r"prompt_version:\s*([\w.-]+)")
 _REF_ROW = re.compile(r"^\|\s*(R\d+)\s*\|\s*([^|]+?\.(?:png|jpe?g|webp))\s*\|", re.IGNORECASE | re.MULTILINE)
