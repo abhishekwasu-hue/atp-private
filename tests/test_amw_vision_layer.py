@@ -35,7 +35,7 @@ class Layer(unittest.TestCase):
         self.assertEqual(set(lay), {"1d", "1h", "15m", "5m"})
         m = lay["15m"]
         self.assertEqual(len(m["bars"]), 12)
-        t, hi, lo = m["bars"][4]
+        t, hi, _lo = m["bars"][4]
         self.assertEqual(m["labels"], [{"bar": 4, "at": "high", "text": "3", "degree": "current", "price": hi}])
         self.assertIsInstance(t, str)
         self.assertEqual([(z["kind"], z["distal"], z["from_bar"]) for z in m["zones"]], [("demand", 98.5, 3)])   # 150 out of range
