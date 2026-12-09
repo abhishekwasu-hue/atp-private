@@ -77,30 +77,50 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(kept["15m"]["zones"]), 1)
 
 
+HISTORY = ({"at": "t1", "text": "count from the low"}, {"at": "t2", "text": "see the base", "image": b"png", "media_type": "image/png"},
+         {"at": "t3", "text": "(chart image)", "chart": True})
+
+
 class History(unittest.TestCase):
+    H = HISTORY
+
     def test_chart_examples_are_marked_as_references_never_rules(self):
-        h = [{"at": "t1", "text": "count from the low"}, {"at": "t2", "text": "see the base", "image": b"png", "media_type": "image/png"},
-             {"at": "t3", "text": "(chart image)", "chart": True}]
-        t = inputs.history_text(h)
+        t = inputs.history_text(list(self.H))
         self.assertIn("his chart examples are references, never rules", t)
         self.assertIn("- t1: count from the low\n", t)
-        self.assertIn('- t2: see the base [owner chart example - a reference, never a rule; image "Owner chart example 1" below]', t)
+        self.assertIn('- t2: see the base [owner chart example - a reference, never a rule; image "Owner chart example 1" above]', t)
         self.assertIn("- t3: (chart image) [owner chart example - a reference, never a rule]", t)
+        self.assertNotIn("image", inputs.history_text(list(self.H), images=False).split("- t2:")[1].split("\n")[0])
 
-    def test_the_example_images_follow_the_history(self):
-        h = [{"at": "t2", "text": "see the base", "image": b"png", "media_type": "image/png"}]
-        blocks = run.mode_blocks("NIFTY", "FULL", data={}, plan=None, plan_status=None, correction=None, history=h,
-                                 typical_move=None)
-        kinds = [b["type"] for b in blocks]
-        i = next(n for n, b in enumerate(blocks) if b.get("text", "").startswith("Owner chart example 1"))
-        self.assertEqual(kinds[i + 1], "image")
-        self.assertEqual(blocks[i + 1]["source"]["media_type"], "image/png")
-        self.assertEqual(blocks[i]["text"], "Owner chart example 1 (owner chart example - a reference, never a rule)")
+    def _requests(self, mode, **kw):
+        import json
+        import tempfile
+        from datetime import timedelta
 
-    def test_text_only_history_is_unchanged_in_shape(self):
-        blocks = run.mode_blocks("NIFTY", "FULL", data={}, plan=None, plan_status=None, correction=None,
-                                 history=[{"at": "t1", "text": "x"}], typical_move=None)
-        self.assertNotIn("image", [b["type"] for b in blocks])
+        from tests.test_amw_vision import T0, FakeClient, candles, vision_dir
+        from tests.test_amw_vision_live import check_answer
+        with tempfile.TemporaryDirectory() as tmp:
+            client = FakeClient([json.dumps(check_answer() if mode == "CHECK" else full_no_chain())])
+            c = {"1d": candles(5, 1440), "1h": candles(10, 60), "15m": candles(12, 15), "5m": candles(12, 5)}
+            r = run.read("X", c, T0 + timedelta(days=10), client=client, settings=run.Settings(instruments=("X",)),
+                         vision_dir=vision_dir(tmp), mode=mode, history=list(self.H), **kw)
+        self.assertTrue(r["ok"], r)
+        return client.requests[0]["messages"][0]["content"]
+
+    def test_full_and_revise_carry_the_examples_after_the_references_inside_the_cached_prefix(self):
+        for mode, kw in (("FULL", {}), ("REVISE", {"plan": full_no_chain(), "correction": {"text": "x"}})):
+            blocks = self._requests(mode, **kw)
+            texts = [b.get("text") for b in blocks]
+            self.assertEqual(texts[:5], ["Reference R1 (style only)", None, "Reference R2 (style only)", None,
+                                         "Owner chart example 1 (a reference, never a rule)"])
+            self.assertEqual(blocks[5]["source"]["media_type"], "image/png")
+            cached = [n for n, b in enumerate(blocks) if b.get("cache_control")]
+            self.assertEqual(cached, [5])                           # one breakpoint: references + examples
+
+    def test_check_never_carries_the_examples(self):
+        blocks = self._requests("CHECK", plan={"json": full_no_chain(), "status": "APPROVED"})
+        self.assertFalse(any("Owner chart example" in (b.get("text") or "") for b in blocks))
+        self.assertEqual([n for n, b in enumerate(blocks) if b.get("cache_control")], [3])   # the references only
 
 
 if __name__ == "__main__":
