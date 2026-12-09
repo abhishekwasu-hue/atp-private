@@ -100,13 +100,34 @@ def keep(elements: dict[str, dict], frames: dict[str, Frame], rng: dict | None, 
     return out
 
 
+def rez_edges(z: dict) -> tuple[float | None, float | None]:
+    """Addendum 6: (proximal, distal) of a drawn REZ as the model gave them; from low / high by its side when only those
+    are given (buy / demand: distal = low); (None, None) otherwise."""
+    prox, dist = _f(z.get("proximal")), _f(z.get("distal"))
+    if prox is not None and dist is not None:
+        return prox, dist
+    lo, hi, s = _f(z.get("low")), _f(z.get("high")), str(z.get("side") or "").lower()
+    if lo is None or hi is None or not s.startswith(("buy", "sell", "demand", "supply", "long", "short")):
+        return None, None
+    lo, hi = min(lo, hi), max(lo, hi)
+    return (hi, lo) if s.startswith(("buy", "demand", "long")) else (lo, hi)
+
+
 def watch_items(elements: dict[str, dict], frames: dict[str, Frame]) -> dict:
-    """{"zones": [{tf, kind, proximal, distal}], "lines": [{tf, tf_minutes, kind, text, value_last, slope, last_t}]} - the
-    drawn demand / supply zones (one per kind and distal) and the drawn lines, for the watcher's break check."""
-    zones, lines, seen = [], [], set()
+    """{"zones": [{tf, kind, proximal, distal}], "lines": [{tf, tf_minutes, kind, text, value_last, slope, last_t}],
+    "rez": [{tf, side, proximal, distal}]} - the drawn demand / supply zones (one per kind and distal), the drawn lines and
+    (addendum 6) the drawn refined entry zones (one per proximal and distal), for the watcher."""
+    zones, lines, rez, seen = [], [], [], set()
     for tf, el in elements.items():
         f = frames[tf]
         for z in el["zones"]:
+            if str(z.get("kind") or "").lower() == "rez":
+                prox, dist = rez_edges(z)
+                if prox is not None and dist is not None and prox != dist and ("rez", prox, dist) not in seen:
+                    seen.add(("rez", prox, dist))
+                    rez.append({"tf": tf, "side": str(z.get("side") or ("buy" if prox > dist else "sell")),
+                                "proximal": prox, "distal": dist})
+                continue
             k = zone_kind(z)
             prox, dist = zone_edges(z)
             if k is None or dist is None or (k, dist) in seen:
@@ -121,7 +142,7 @@ def watch_items(elements: dict[str, dict], frames: dict[str, Frame]) -> dict:
             lines.append({"tf": tf, "tf_minutes": TF_MINUTES[tf], "kind": str(ln.get("kind") or "line"),
                           "text": ln.get("close_beyond_means"), "value_last": round(line_value(ln, last_bar), 2),
                           "slope": slope, "last_t": f.bars[-1]["t"].isoformat()})
-    return {"zones": zones, "lines": lines}
+    return {"zones": zones, "lines": lines, "rez": rez}
 
 
 __all__ = [
@@ -131,6 +152,7 @@ __all__ = [
     "band",
     "keep",
     "line_value",
+    "rez_edges",
     "setting",
     "watch_items",
     "zone_edges",
