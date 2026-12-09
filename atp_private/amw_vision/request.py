@@ -19,14 +19,19 @@ def image(data: bytes, media_type: str) -> dict:
 
 def content(files: VisionFiles, instrument: str, charts: list[tuple[str, bytes]], tables: list[str], *,
             trading_tf: str, rsi_period: int | None, inputs: list[str] | None = None,
-            extra: list[dict] | None = None) -> list[dict]:
+            extra: list[dict] | None = None, examples: list[dict] | None = None) -> list[dict]:
     """`extra` (vision live): ready content blocks after the data inputs - the mode, plan, owner correction text and his
-    "Owner chart" image, corrections history, typical move."""
+    "Owner chart" image, corrections history, typical move. `examples` (owner VL-Q25): the owner's chart examples
+    ({"image", "media_type"}), right after the references, inside the cached prefix."""
     out: list[dict] = []
     for ref in files.references:
         out.append({"type": "text", "text": f"Reference {ref.name} (style only)"})
         out.append(image(ref.data, ref.media_type))
-    out[-1]["cache_control"] = {"type": "ephemeral"}           # system + references = the cached prefix
+    for n, ex in enumerate(examples or [], 1):
+        out.append({"type": "text", "text": f"Owner chart example {n} (a reference, never a rule)"})
+        out.append(image(ex["image"], ex.get("media_type") or "image/jpeg"))
+    if out:
+        out[-1]["cache_control"] = {"type": "ephemeral"}       # system + references (+ examples) = the cached prefix
     for n, (tf, png) in enumerate(charts, start=1):
         out.append({"type": "text", "text": f"Image {n}: {instrument} {tf}"})
         out.append(image(png, "image/png"))

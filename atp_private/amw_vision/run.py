@@ -114,10 +114,7 @@ def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | N
         if c.get("image"):
             out.append({"type": "text", "text": "Owner chart"})
             out.append(request.image(c["image"], c.get("media_type") or "image/jpeg"))
-    out.append({"type": "text", "text": inputs.history_text(history)})
-    for n, h in enumerate(inputs.history_images(history), 1):    # addendum 6: references, never rules
-        out.append({"type": "text", "text": f"Owner chart example {n} ({inputs.EXAMPLE_NOTE})"})
-        out.append(request.image(h["image"], h.get("media_type") or "image/jpeg"))
+    out.append({"type": "text", "text": inputs.history_text(history, images=mode in inputs.EXAMPLES_MODES)})
     out.append({"type": "text", "text": inputs.typical_move_text(typical_move)})
     return out
 
@@ -196,7 +193,8 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
                               inputs=input_blocks(instrument, data),
                               extra=mode_blocks(instrument, mode, data=data, plan=plan, plan_status=plan_status,
                                                 correction=correction, history=history, typical_move=typical_move,
-                                                break_event=break_event))
+                                                break_event=break_event),
+                              examples=inputs.history_images(history) if mode in inputs.EXAMPLES_MODES else None)
     req = request.build(vf, content, model=s.model, effort=effort or s.effort_for(mode), max_tokens=s.max_tokens)
     chain = chain_given(data)
     if budget_ok is not None and not budget_ok(s.model):
