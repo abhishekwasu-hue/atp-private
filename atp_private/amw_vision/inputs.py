@@ -183,12 +183,34 @@ def correction_text(correction: dict | None) -> str:
     return f"Owner correction (his words): {text or NOT_GIVEN}\nOwner chart: {image}."
 
 
+EXAMPLE_NOTE = "owner chart example - a reference, never a rule"
+
+
 def history_text(history: list[dict] | None) -> str:
+    """Addendum 6: a correction that came with a chart is marked as the owner's chart example (a reference, never a rule);
+    the newest of those charts follow as images "Owner chart example n"."""
     items = [h for h in (history or []) if isinstance(h, dict) and str(h.get("text") or "").strip()][-HISTORY_LAST:]
     if not items:
         return "Owner corrections history: none yet."
-    return "\n".join([f"Owner corrections history (last {len(items)}, oldest first):"]
-                     + [f"- {h.get('at') or '-'}: {' '.join(str(h['text']).split())}" for h in items])
+    rows, n = [], 0
+    for h in items:
+        tag = ""
+        if h.get("chart") or h.get("image"):
+            tag = f" [{EXAMPLE_NOTE}"
+            if h.get("image"):
+                n += 1
+                tag += f"; image \"Owner chart example {n}\" below"
+            tag += "]"
+        rows.append(f"- {h.get('at') or '-'}: {' '.join(str(h['text']).split())}{tag}")
+    head = (f"Owner corrections history (last {len(items)}, oldest first; his chart examples are references, "
+            "never rules):")
+    return "\n".join([head, *rows])
+
+
+def history_images(history: list[dict] | None) -> list[dict]:
+    """The history items that carry a chart image, in the order history_text numbers them."""
+    items = [h for h in (history or []) if isinstance(h, dict) and str(h.get("text") or "").strip()][-HISTORY_LAST:]
+    return [h for h in items if h.get("image")]
 
 
 def typical_move_text(typical_move) -> str:

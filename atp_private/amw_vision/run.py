@@ -26,10 +26,11 @@ class Settings:
     effort_revise: str = "high"
     effort_check: str = "medium"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # fix 1 addenda: system_ew_v2.2.md
+    prompt: str = files.PROMPT                                # addendum 6: system_ew_v2.3.md
     image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
     lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
     margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars
+    zoom_tfs: tuple[str, ...] = ("5m",)                      # addendum 6: these images start at the plan area / REZ base
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
     check_timeframes: tuple[str, ...] = ("15m", "5m")         # CHECK reads the 15m and 5m charts only
 
@@ -114,6 +115,9 @@ def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | N
             out.append({"type": "text", "text": "Owner chart"})
             out.append(request.image(c["image"], c.get("media_type") or "image/jpeg"))
     out.append({"type": "text", "text": inputs.history_text(history)})
+    for n, h in enumerate(inputs.history_images(history), 1):    # addendum 6: references, never rules
+        out.append({"type": "text", "text": f"Owner chart example {n} ({inputs.EXAMPLE_NOTE})"})
+        out.append(request.image(h["image"], h.get("media_type") or "image/jpeg"))
     out.append({"type": "text", "text": inputs.typical_move_text(typical_move)})
     return out
 

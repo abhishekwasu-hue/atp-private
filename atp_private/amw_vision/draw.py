@@ -35,12 +35,13 @@ class View:
     image_bars: dict = field(default_factory=lambda: {"1d": 120})
     lead_bars: int = 6
     margin_pct: float = 8.0
+    zoom_tfs: tuple = ("5m",)          # addendum 6: start at the plan area / REZ base (the last impulse's origin)
 
     @classmethod
     def of(cls, s) -> View:
         d = cls()
         return cls(dict(getattr(s, "image_bars", d.image_bars) or {}), int(getattr(s, "lead_bars", d.lead_bars)),
-                   float(getattr(s, "margin_pct", d.margin_pct)))
+                   float(getattr(s, "margin_pct", d.margin_pct)), tuple(getattr(s, "zoom_tfs", d.zoom_tfs) or ()))
 
 YELLOW, VIOLET, LIGHT_BLUE = "#ffd54f", "#ce93d8", "#81d4fa"
 GREEN, RED, ORANGE, BLUE, WHITE = "#4caf50", "#ef5350", "#ffa726", "#42a5f5", "#e0e0e0"
@@ -64,11 +65,38 @@ def level_colour(level: dict, last: float) -> str:
     return GREEN if float(level["price"]) >= last else RED
 
 
+def rez_demand(zone: dict) -> bool | None:
+    """Addendum 6: a REZ is a demand zone (buy plan) or a supply zone (sell plan): by its side, else by its edges (a demand
+    zone's proximal line is above its distal line); None when neither tells."""
+    s = str(zone.get("side", "")).lower()
+    if s.startswith(("buy", "demand", "long")):
+        return True
+    if s.startswith(("sell", "supply", "short")):
+        return False
+    try:
+        p, d = float(zone["proximal"]), float(zone["distal"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None if p == d else p > d
+
+
+def rez_tag(zone: dict) -> str:
+    """Addendum 6: the REZ tag "REZ <proximal>-<distal>" (low-high when the edges are not given)."""
+    try:
+        a, b = float(zone["proximal"]), float(zone["distal"])
+    except (KeyError, TypeError, ValueError):
+        a, b = float(zone["low"]), float(zone["high"])
+    return f"REZ {tag_price(a)}-{tag_price(b)}"
+
+
 def zone_colour(zone: dict) -> str:
-    """Addendum 2: demand green, supply red; the plan area by its side as before."""
+    """Addendum 2: demand green, supply red; the plan area by its side as before. Addendum 6: a REZ by demand / supply."""
     k = str(zone.get("kind", "")).lower()
     if k in ("demand", "supply"):
         return GREEN if k == "demand" else RED
+    if k == "rez":
+        d = rez_demand(zone)
+        return BLUE if d is None else GREEN if d else RED
     s = str(zone.get("side", "")).lower()
     return GREEN if s.startswith("buy") else RED if s.startswith("sell") else BLUE
 
@@ -215,6 +243,11 @@ def _view(frame: F.Frame, el: dict, view: View | None = None) -> tuple[int, int]
     n = len(frame.bars)
     if frame.tf in v.image_bars:
         return max(0, n - int(v.image_bars[frame.tf])), n - 1
+    if frame.tf in v.zoom_tfs:                  # addendum 6: from the plan area / REZ base (the last impulse's origin)
+        base = [int(z["from_bar"]) for z in el["zones"] if str(z.get("kind", "")).lower() in ("rez", "plan_area")
+                and z.get("from_bar") is not None]
+        if base:
+            return max(0, min(base) - v.lead_bars), n - 1
     refs = [x["bar"] for x in el["labels"]]
     x0 = max(0, min(refs) - v.lead_bars) if refs else max(0, n - 120)
     return x0, n - 1
@@ -497,6 +530,9 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict, view: Vi
             zlo, zhi = sorted((float(z["low"]), float(z["high"])))
             zone_patches.append(ax.add_patch(Rectangle((zx, zlo), right - zx, zhi - zlo, facecolor=c, alpha=0.16,
                                                        edgecolor=c, linewidth=1.0, zorder=1)))
+            if str(z.get("kind", "")).lower() == "rez":            # addendum 6: "REZ <proximal>-<distal>"
+                texts.append((rez_tag(z), (zlo + zhi) / 2, c))
+                continue
             name = strip_tf(z.get("text") or z.get("label") or str(z.get("kind") if str(z.get("kind", "")).lower() in
                                                                    ("demand", "supply") else z.get("side", "area")), frame.tf)
             texts.append((short_tag(name, f"{tag_price(zlo)}-{tag_price(zhi)}"), (zlo + zhi) / 2, c))
