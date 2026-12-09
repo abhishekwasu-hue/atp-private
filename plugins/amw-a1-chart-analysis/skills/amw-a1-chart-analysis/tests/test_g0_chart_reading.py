@@ -410,17 +410,18 @@ class WholePath(unittest.TestCase):
                           {"t": 50, "price": 2.0, "label": "B", "degree": 0},
                           {"t": 90, "price": 1.5, "label": "C?", "degree": 0}],
                "wave": {"label": "C", "state": "forming", "pattern": "zigzag"}, "trend": "down"}
-        own = {"labels": [{"t": 60, "price": 1.9, "label": "W", "degree": 0},
-                          {"t": 70, "price": 1.95, "label": "X", "degree": 0},
-                          {"t": 40, "price": 1.2, "label": "Y", "degree": 0}], "key_highs": [], "key_lows": []}
+        # round 7 F1: C of a zigzag holds a five - its subdivision is (i)-(v) (a W-X-Y inside it would mix degrees)
+        own = {"labels": [{"t": 60, "price": 1.9, "label": "1", "degree": 0},
+                          {"t": 70, "price": 1.95, "label": "2", "degree": 0},
+                          {"t": 40, "price": 1.2, "label": "3", "degree": 0}], "key_highs": [], "key_lows": []}
         r = CR.one_count(top, "big", own, first_t=30)
         self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 0], ["B", "C?"])
         # round 4 fix 3: Y lies before the wave - the pattern is not whole inside it, so it is not drawn at all
         self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], [])
         self.assertEqual(r["trend"], "down")
-        own["labels"][2] = {"t": 85, "price": 1.5, "label": "Y", "degree": 0}
+        own["labels"][2] = {"t": 85, "price": 1.5, "label": "3", "degree": 0}
         r = CR.one_count(top, "big", own, first_t=30)
-        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], ["(w)", "(x)", "(y)"])
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], ["(i)", "(ii)", "(iii)"])
 
     def test_every_leg_or_none_and_nothing_after_the_wave(self):
         """Owner G0 round 4 fix 3: (a) ... (c) without (b) is never drawn; a label after the wave's end is not its

@@ -342,7 +342,9 @@ def test_every_timeframe_gets_a_chart_reading_from_its_own_bars(frames5):
         assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if set(r["reasons"]) - {"largest_unresolved"}
                                else "PRIMARY") \
             or r["status"] == "NONE"
-        assert r["pending"] in (None, "zone visit", "closed break", "retest close")
+        # round 7: the reading's own commitment condition (F3) or the two Q1 sources (F4) go first
+        assert r["pending"] in (None, "zone visit", "closed break", "retest close") \
+            or str(r["pending"]).startswith(("commitment", "Trend: EW"))
     if "1D" in got and got["1H"]["context"]:
         assert got["1H"]["context"]["timeframe"] == "1D"
 

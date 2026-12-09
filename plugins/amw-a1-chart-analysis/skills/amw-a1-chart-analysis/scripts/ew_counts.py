@@ -418,6 +418,7 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
                 leg_memo[leg] = got[0] if isinstance(got, list) else "UNVERIFIED"
             merged.append(leg_memo[leg] if isinstance(leg_memo[leg], dict) else "UNVERIFIED")
         count["subdivisions"] = merged
+        count["evidence_read"] = True                      # owner G0 round 7 F1: the legs were read
         return judge(count, complete)
 
     swings = _usable(middle, cutoff)
