@@ -19,7 +19,7 @@ import json
 NOT_GIVEN = "not given"
 SIDE_KEYS = ("bid", "ask", "ltp", "iv", "delta", "oi")
 SETTING_NAMES = ("lots", "stop_loss_rule", "risk_reward", "exit_rules", "spread_width", "iv_high_threshold", "strike_rule",
-                 "allowed_structures")                       # order 16: owner settings, inputs only
+                 "allowed_structures", "relevance_multiplier", "relevance_pct")   # order 16 / addenda 2-3: owner settings, inputs only
 VOL_WORDS = (("atm_iv", "ATM IV %"), ("atm_iv_percentile", "ATM IV percentile"), ("hv", "HV %"), ("iv_minus_hv", "IV - HV"),
              ("skew", "skew (OTM put IV - OTM call IV, points)"), ("india_vix", "India VIX"))
 TRACK_LAST = 20
@@ -90,6 +90,14 @@ def trades_text(read_instrument: str, read_last: float | None, trades: list[dict
                    f"Give its option trade for every plan in plan.options.{name} with the same fields as plan.option.")
         out.append(chain_text(name, t.get("chain")))
     return out
+
+
+def break_text(event: dict | None) -> str:
+    """Addendum 3: the break that started this FULL read (found by code on a closed 15m bar or the open)."""
+    e = event or {}
+    return ("Break event: " + str(e.get("text") or "not given") +
+            ". Re-mark the zones and lines from the new structure: the broken item is gone; update the plan if the count "
+            "changed.")
 
 
 def settings_text(settings: dict | None) -> str:

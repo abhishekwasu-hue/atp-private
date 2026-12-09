@@ -65,6 +65,10 @@ def level_colour(level: dict, last: float) -> str:
 
 
 def zone_colour(zone: dict) -> str:
+    """Addendum 2: demand green, supply red; the plan area by its side as before."""
+    k = str(zone.get("kind", "")).lower()
+    if k in ("demand", "supply"):
+        return GREEN if k == "demand" else RED
     s = str(zone.get("side", "")).lower()
     return GREEN if s.startswith("buy") else RED if s.startswith("sell") else BLUE
 
@@ -490,14 +494,17 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict, view: Vi
             zlo, zhi = sorted((float(z["low"]), float(z["high"])))
             zone_patches.append(ax.add_patch(Rectangle((zx, zlo), right - zx, zhi - zlo, facecolor=c, alpha=0.16,
                                                        edgecolor=c, linewidth=1.0, zorder=1)))
-            name = strip_tf(z.get("text") or z.get("label") or str(z.get("side", "area")), frame.tf)
+            name = strip_tf(z.get("text") or z.get("label") or str(z.get("kind") if str(z.get("kind", "")).lower() in
+                                                                   ("demand", "supply") else z.get("side", "area")), frame.tf)
             texts.append((short_tag(name, f"{tag_price(zlo)}-{tag_price(zhi)}"), (zlo + zhi) / 2, c))
         for ln in el["lines"]:
             x1, y1 = ln["to_bar"], ln["p1"]
-            ext = ln.get("extend_to_bar")
-            if ext is not None and ext != ln["from_bar"] and ln["to_bar"] != ln["from_bar"]:
+            if ln["to_bar"] != ln["from_bar"]:              # addendum 2: a wave line runs on to the right margin
                 slope = (ln["p1"] - ln["p0"]) / (ln["to_bar"] - ln["from_bar"])
-                x1, y1 = ext, ln["p0"] + slope * (ext - ln["from_bar"])
+                x1, y1 = right, ln["p0"] + slope * (right - ln["from_bar"])
+                at_last = ln["p0"] + slope * (xl - ln["from_bar"])
+                texts.append((short_tag(strip_tf(ln.get("text") or ln.get("kind") or "line", frame.tf), tag_price(at_last)),
+                              y1, WHITE))
             ax.plot([ln["from_bar"], x1], [ln["p0"], y1], color=WHITE, linewidth=1.4, alpha=0.85, zorder=4)
         for lv in el["levels"]:
             pv, c = float(lv["price"]), level_colour(lv, last)

@@ -6,7 +6,7 @@ from __future__ import annotations
 from .frames import Frame, norm_tf
 
 STATUS = ("OK", "AMBIGUOUS", "UNVERIFIED")
-BUDGET = {"labels": 20, "zones": 2, "levels": 6, "lines": 3}
+BUDGET = {"labels": 20, "zones": 3, "levels": 6, "lines": 2}      # prompt v2.1: plan area + 2 fresh zones; 2 book lines
 LEVEL_KINDS = ("invalidation", "deciding", "projection")
 AT = ("high", "low")
 ACTIONS = ("TRADE_NOW", "WAIT", "NO_TRADE")
@@ -100,8 +100,9 @@ def _draw(draw) -> list[str]:
                     x.get("from_at") not in AT or x.get("to_at") not in AT:
                 e.append(f"draw.{tf}.lines[{i}] needs from_bar, from_at, to_bar, to_at")
         for i, x in enumerate(d.get("zones") or []):
-            if not isinstance(x, dict) or not _num(x.get("low")) or not _num(x.get("high")):
-                e.append(f"draw.{tf}.zones[{i}] needs low, high")
+            if not isinstance(x, dict) or not ((_num(x.get("low")) and _num(x.get("high"))) or
+                                               (_num(x.get("proximal")) and _num(x.get("distal")))):
+                e.append(f"draw.{tf}.zones[{i}] needs proximal, distal (or low, high)")
         for i, x in enumerate(d.get("levels") or []):
             if not isinstance(x, dict) or not _num(x.get("price")) or x.get("kind") not in LEVEL_KINDS:
                 e.append(f"draw.{tf}.levels[{i}] needs kind ({'|'.join(LEVEL_KINDS)}) and price")
@@ -282,6 +283,9 @@ def mechanical(obj: dict, frames: dict[str, Frame]) -> tuple[dict[str, dict], li
             if fb is not None and not _in(f, fb):
                 log.append(f"{tf} zone {x.get('side')} from bar {fb} outside the chart, drawn from bar 0")
                 fb = 0
+            if not (_num(x.get("low")) and _num(x.get("high"))):         # prompt v2.0+: proximal / distal edges
+                x = {**x, "low": min(float(x["proximal"]), float(x["distal"])),
+                     "high": max(float(x["proximal"]), float(x["distal"]))}
             out[tf]["zones"].append({**x, "from_bar": int(fb) if fb is not None else None})
         out[tf]["levels"].extend(dict(x) for x in d.get("levels") or [])
         for key2, cap in BUDGET.items():

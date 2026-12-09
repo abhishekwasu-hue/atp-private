@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import draw, files, frames, inputs, output, request, verify
+from . import draw, files, frames, inputs, output, relevance, request, verify
 
 # owner: Opus for the vision read, after reviewing both models (Sonnet tried for cost)
 MODEL = "claude-opus-5-5"
@@ -25,7 +25,7 @@ class Settings:
     effort_revise: str = "high"
     effort_check: str = "medium"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # fix 1 addendum: system_ew_v1.9.md
+    prompt: str = files.PROMPT                                # fix 1 addenda: system_ew_v2.1.md
     image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
     lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
     margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars
@@ -96,9 +96,11 @@ def chain_given(data: dict | None) -> bool:
 
 
 def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | None, plan_status: str | None,
-                correction: dict | None, history: list[dict] | None, typical_move) -> list[dict]:
+                correction: dict | None, history: list[dict] | None, typical_move, break_event: dict | None = None) -> list[dict]:
     """Vision live (prompt v1.7 section 0b): the content blocks that name the mode and carry its inputs (data only)."""
     out = [{"type": "text", "text": inputs.mode_text(mode)}]
+    if break_event:                                           # addendum 3: the break that started this read
+        out.append({"type": "text", "text": inputs.break_text(break_event)})
     if data is None:                                          # no data: say plainly that no chain was given
         out.append({"type": "text", "text": inputs.chain_text(instrument, None)})
     if mode in ("REVISE", "CHECK"):
@@ -114,19 +116,29 @@ def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | N
     return out
 
 
+def in_range(obj: dict, shown: dict, elements: dict, owner: dict | None, log: list[str]) -> tuple[dict, dict | None]:
+    """Addendum 2-3: the elements inside the relevance range (the owner's multiplier and %), and the range itself."""
+    last = relevance._f((obj.get("last") or {}).get("price"))
+    rng = relevance.band(shown, last, multiplier=relevance.setting(owner, "relevance_multiplier", relevance.DEFAULT_MULTIPLIER),
+                         pct=relevance.setting(owner, "relevance_pct", relevance.DEFAULT_PCT))
+    return relevance.keep(elements, shown, rng, log), rng
+
+
 def redraw(instrument: str, candles: dict[str, list[dict]], as_of, obj: dict, *, settings: Settings | None = None,
-           close_at: datetime | None = None) -> list[tuple[str, bytes]]:
-    """Draw a saved answer again on the same frames (no model call): [(tf, png)]."""
+           close_at: datetime | None = None, owner: dict | None = None) -> list[tuple[str, bytes]]:
+    """Draw a saved answer again on the same frames (no model call): [(tf, png)]. `owner`: the owner's settings."""
     s = settings or Settings()
     shown = _frames(candles, as_of, s, close_at, [])
     elements, _ = output.mechanical(obj, shown)
+    elements, _ = in_range(obj, shown, elements, owner, [])
     return [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj, view=draw.View.of(s))) for tf in shown]
 
 
 def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, settings: Settings | None = None,
          vision_dir=None, close_at: datetime | None = None, budget_ok=None, on_usage=None,
          data: dict | None = None, mode: str = "FULL", plan: dict | None = None, correction: dict | None = None,
-         history: list[dict] | None = None, typical_move=None, plan_status: str | None = None) -> dict:
+         history: list[dict] | None = None, typical_move=None, plan_status: str | None = None,
+         break_event: dict | None = None, effort: str | None = None) -> dict:
     """Returns {"ok", "status", "note", "json", "charts": [(tf, png)], "clean": [(tf, png)], "log", "usage", "cost_usd",
     "seconds", "calls", "prompt_version", "mismatch", "mode", "instrument"}. `data` (order 15, from the caller; data only):
     {"chain", "settings", "horizon", "track", "trades", "read_last"} - see inputs.py. "mismatch" = {plan index: [calc
@@ -134,12 +146,15 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     Vision live modes (prompt v1.7): FULL (all timeframes; no chain needed), REVISE (FULL + `plan` = the last FULL / REVISE
     json + `correction` {"text", "image", "media_type"}; output = a complete FULL answer), CHECK (15m + 5m only + `plan` +
     plan status "APPROVED" | "NOT_REVIEWED" from `plan_status`, else plan["status"] / data["plan_status"], else
-    NOT_REVIEWED). `history`: [{"at", "text"}] newest last (last 20 used); `typical_move`: e.g. "100-200"."""
+    NOT_REVIEWED). `history`: [{"at", "text"}] newest last (last 20 used); `typical_move`: e.g. "100-200".
+    Addenda 2-3 (prompt v2.1): `break_event` {"text", ...} = the break that started this FULL read; `effort` overrides the
+    mode's effort (break reads: the owner's break effort). The result adds "relevance" (the range) and "watch" (the drawn
+    zones' distal lines and lines for ATP's break watcher)."""
     s = settings or Settings()
     mode = str(mode or "FULL").upper()
     res: dict = {"ok": False, "status": None, "note": None, "json": None, "charts": [], "clean": [], "log": [],
                  "usage": {}, "cost_usd": 0.0, "seconds": 0.0, "calls": 0, "prompt_version": None, "model": s.model,
-                 "mismatch": {}, "mode": mode, "instrument": str(instrument).upper()}
+                 "mismatch": {}, "mode": mode, "instrument": str(instrument).upper(), "relevance": None, "watch": None}
     if mode not in inputs.MODES:
         res["note"] = f"AMW vision {instrument}: unknown read mode {mode}, no read."
         return res
@@ -169,8 +184,9 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     content = request.content(vf, instrument, res["clean"], tables, trading_tf=s.trading_tf, rsi_period=s.rsi_period,
                               inputs=input_blocks(instrument, data),
                               extra=mode_blocks(instrument, mode, data=data, plan=plan, plan_status=plan_status,
-                                                correction=correction, history=history, typical_move=typical_move))
-    req = request.build(vf, content, model=s.model, effort=s.effort_for(mode), max_tokens=s.max_tokens)
+                                                correction=correction, history=history, typical_move=typical_move,
+                                                break_event=break_event))
+    req = request.build(vf, content, model=s.model, effort=effort or s.effort_for(mode), max_tokens=s.max_tokens)
     chain = chain_given(data)
     if budget_ok is not None and not budget_ok(s.model):
         res["note"] = f"AMW vision {instrument}: vision budget reached, no read."
@@ -209,6 +225,8 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         return res
     elements, log = output.mechanical(obj, shown)
     res["log"].extend(log)
+    elements, res["relevance"] = in_range(obj, shown, elements, (data or {}).get("settings"), res["log"])
+    res["watch"] = relevance.watch_items(elements, shown)
     res["json"] = obj
     res["status"] = obj["status"]
     res["mismatch"] = check_calcs(obj, (data or {}).get("chain"), (data or {}).get("trades"))
