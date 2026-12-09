@@ -76,7 +76,7 @@ def answer(**over):
                            "lines": [], "zones": [{"side": "buyer", "low": 99, "high": 100, "from_bar": 3}],
                            "levels": [{"kind": "invalidation", "price": 98, "text": "inval"}]},
                     "4h": {"labels": [], "lines": [], "zones": [], "levels": []}},
-           "report_mr": "| Q | x |\n|---|---|\n| Q1 | up |\nnote", "cannot_read": None}
+           "card_mr": "| Q | x |\n|---|---|\n| Q1 | up |\nnote", "details_mr": "| readings | % |", "cannot_read": None}
     obj.update(over)
     return obj
 

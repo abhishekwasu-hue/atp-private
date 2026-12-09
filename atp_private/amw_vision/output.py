@@ -44,8 +44,10 @@ def check(obj, *, chain: bool = True) -> list[str]:
     e += _decision(obj)
     if not isinstance(obj.get("self_review"), (str, dict, list)) or not obj.get("self_review"):
         e.append("self_review must be given")
-    if not isinstance(obj.get("report_mr"), str) or not obj["report_mr"].strip():
-        e.append("report_mr must be a non-empty string")
+    if not isinstance(obj.get("card_mr"), str) or not obj["card_mr"].strip():      # prompt v1.8 (owner fix 1)
+        e.append("card_mr must be a non-empty string")
+    if obj.get("details_mr") is not None and not isinstance(obj["details_mr"], str):
+        e.append("details_mr must be a string")
     return e + _draw(obj.get("draw"))
 
 

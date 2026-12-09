@@ -1,4 +1,4 @@
-"""Vision live (prompt v1.7 modes FULL / REVISE / CHECK): validators, mode inputs, plan levels, Telegram messages.
+"""Vision live (prompt v1.7+ modes FULL / REVISE / CHECK): validators, mode inputs, plan levels, Telegram messages.
 Fake client / fake http, made-up neutral prices only."""
 import json
 import tempfile
@@ -25,7 +25,7 @@ def full_no_chain():
 def check_answer(**over):
     a = {"status": "OK", "decision": {"action": "WAIT", "plan_ref": "A", "confidence_pct": 55, "wrong_if": "x",
                                       "ready_condition": "commitment candle"},
-         "report_mr": "| a | b |\n|---|---|", "draw": {"15m": {"labels": [], "lines": [], "zones": [], "levels": []}}}
+         "card_mr": "| a | b |\n|---|---|", "draw": {"15m": {"labels": [], "lines": [], "zones": [], "levels": []}}}
     a.update(over)
     return a
 
@@ -96,7 +96,7 @@ class Modes(unittest.TestCase):
 
     def test_defaults(self):
         s = run.Settings()
-        self.assertEqual((s.prompt, files.PROMPT), ("system_ew_v1.7.md", "system_ew_v1.7.md"))
+        self.assertEqual((s.prompt, files.PROMPT), ("system_ew_v1.8.md", "system_ew_v1.8.md"))
         self.assertEqual((s.effort_full, s.effort_revise, s.effort_check), ("high", "high", "medium"))
         self.assertEqual(s.model, run.MODEL)
         self.assertEqual(s.effort_for("CHECK"), "medium")
@@ -254,7 +254,7 @@ class TelegramLive(unittest.TestCase):
 
     def test_send_read_album_then_text_with_keyboard_last(self):
         http = FakeHttp()
-        a = answer(report_mr="\n".join(f"| row {i} | {'x' * 60} |" for i in range(120)))
+        a = answer(card_mr="\n".join(f"| row {i} | {'x' * 60} |" for i in range(120)))
         out = telegram.send_read(http, "T", "1", read_res(a), mode="FULL", plan_status="NOT_REVIEWED",
                                  cost_line="cost $1.00", keyboard=KB)
         methods = [m for m, _, _ in http.sent]
@@ -267,7 +267,7 @@ class TelegramLive(unittest.TestCase):
             self.assertLessEqual(len(d["text"]), telegram.LIMIT)
         self.assertEqual([("reply_markup" in d) for d in msgs], [False] * (len(msgs) - 1) + [True])
         self.assertEqual(json.loads(msgs[-1]["reply_markup"]), KB)
-        self.assertIn("FULL read | plan: not reviewed | cost $1.00", msgs[0]["text"])
+        self.assertIn("FULL · plan: not reviewed · cost $1.00", msgs[-1]["text"])       # fix 1: one short line, last
         self.assertTrue(out["ok"])
         self.assertEqual(out["message_ids"][:2], [10, 11])
 
@@ -279,7 +279,7 @@ class TelegramLive(unittest.TestCase):
         text = http.sent[1][1]["text"]
         self.assertNotIn("Broker margin", text)
         self.assertNotIn("Track record", text)
-        self.assertIn("REVISE read", text)
+        self.assertIn("REVISE", text)
 
     def test_failed_read_sends_its_note(self):
         http = FakeHttp()

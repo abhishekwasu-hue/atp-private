@@ -25,7 +25,10 @@ class Settings:
     effort_revise: str = "high"
     effort_check: str = "medium"
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # vision live: system_ew_v1.7.md
+    prompt: str = files.PROMPT                                # vision live fix 1: system_ew_v1.8.md
+    image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
+    lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
+    margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
     check_timeframes: tuple[str, ...] = ("15m", "5m")         # CHECK reads the 15m and 5m charts only
 
@@ -115,7 +118,7 @@ def redraw(instrument: str, candles: dict[str, list[dict]], as_of, obj: dict, *,
     s = settings or Settings()
     shown = _frames(candles, as_of, s, close_at, [])
     elements, _ = output.mechanical(obj, shown)
-    return [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj)) for tf in shown]
+    return [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj, view=draw.View.of(s))) for tf in shown]
 
 
 def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, settings: Settings | None = None,
@@ -207,6 +210,6 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     res["json"] = obj
     res["status"] = obj["status"]
     res["mismatch"] = check_calcs(obj, (data or {}).get("chain"), (data or {}).get("trades"))
-    res["charts"] = [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj)) for tf in shown]
+    res["charts"] = [(tf, draw.annotated_png(shown[tf], instrument, elements[tf], obj, view=draw.View.of(s))) for tf in shown]
     res["ok"] = True
     return res
