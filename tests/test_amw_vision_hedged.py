@@ -60,8 +60,8 @@ class Hedged(unittest.TestCase):
         self.assertIn("method mismatch: sold PE 100 has no bought PE further out of the money (owner rule: hedged only)", lines)
         self.assertFalse(any(x.startswith("SENSEX method mismatch") for x in lines))
 
-    def test_the_runtime_prompt_is_v2_6_which_keeps_the_v1_9_rule(self):
-        self.assertEqual(files.PROMPT, "system_ew_v2.6.md")
+    def test_the_runtime_prompt_is_v2_7_which_keeps_the_v1_9_rule(self):
+        self.assertEqual(files.PROMPT, "system_ew_v2.7.md")
 
 
 if __name__ == "__main__":

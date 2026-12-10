@@ -13,8 +13,8 @@ def rez(prox, dist, side="buy", **kw):
 
 
 class Prompt(unittest.TestCase):
-    def test_the_runtime_prompt_is_v2_6(self):
-        self.assertEqual((files.PROMPT, run.Settings().prompt), ("system_ew_v2.6.md", "system_ew_v2.6.md"))
+    def test_the_runtime_prompt_is_v2_7(self):
+        self.assertEqual((files.PROMPT, run.Settings().prompt), ("system_ew_v2.7.md", "system_ew_v2.7.md"))
 
 
 class Drawing(unittest.TestCase):

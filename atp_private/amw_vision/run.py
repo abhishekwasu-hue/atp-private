@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import draw, files, frames, inputs, output, relevance, request, verify
+from . import draw, files, frames, inputs, keep, output, relevance, request, verify
 from . import live as live_mod
 
 # owner: Opus for the vision read, after reviewing both models (Sonnet tried for cost)
@@ -147,7 +147,7 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
          vision_dir=None, close_at: datetime | None = None, budget_ok=None, on_usage=None,
          data: dict | None = None, mode: str = "FULL", plan: dict | None = None, correction: dict | None = None,
          history: list[dict] | None = None, typical_move=None, plan_status: str | None = None,
-         break_event: dict | None = None, effort: str | None = None) -> dict:
+         break_event: dict | None = None, effort: str | None = None, previous_layer: dict | None = None) -> dict:
     """Returns {"ok", "status", "note", "json", "charts": [(tf, png)], "clean": [(tf, png)], "log", "usage", "cost_usd",
     "seconds", "calls", "prompt_version", "mismatch", "mode", "instrument"}. `data` (order 15, from the caller; data only):
     {"chain", "settings", "horizon", "track", "trades", "read_last"} - see inputs.py. "mismatch" = {plan index: [calc
@@ -161,7 +161,10 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     code's candle-pattern event in `break_event` ({"text", ...}, shown as "Event: ...").
     Addenda 2-3 (prompt v2.1): `break_event` {"text", ...} = the break that started this FULL read; `effort` overrides the
     mode's effort (break reads: the owner's break effort). The result adds "relevance" (the range) and "watch" (the drawn
-    zones' distal lines and lines for ATP's break watcher)."""
+    zones' distal lines and lines for ATP's break watcher).
+    Owner 10 Dec (LOCAL keeps the plan): `previous_layer` = ATP's stored chart layer of the current plan; a LOCAL read keeps
+    its 15m / 5m items (keep.py) except the ids the answer lists in "remove"; the result adds "changes" (the answer's
+    lines) and "removed" (the ids taken out)."""
     s = settings or Settings()
     mode = str(mode or "FULL").upper()
     res: dict = {"ok": False, "status": None, "note": None, "json": None, "charts": [], "clean": [], "log": [],
@@ -191,13 +194,16 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     if not shown:
         res["note"] = f"AMW vision {instrument}: no candles."
         return res
+    kept = keep.earlier(previous_layer, shown) if mode == "LOCAL" and isinstance(previous_layer, dict) else {}
     res["clean"] = [(tf, frames.clean_png(f, instrument)) for tf, f in shown.items()]
     tables = [frames.table(f, instrument) for f in shown.values()]
     content = request.content(vf, instrument, res["clean"], tables, trading_tf=s.trading_tf, rsi_period=s.rsi_period,
                               inputs=input_blocks(instrument, data),
                               extra=mode_blocks(instrument, mode, data=data, plan=plan, plan_status=plan_status,
                                                 correction=correction, history=history, typical_move=typical_move,
-                                                break_event=break_event),
+                                                break_event=break_event)
+                              + ([{"type": "text", "text": keep.earlier_text(kept)}] if mode == "LOCAL" and previous_layer
+                                 is not None else []),
                               examples=inputs.history_images(history) if mode in inputs.EXAMPLES_MODES else None)
     req = request.build(vf, content, model=s.model, effort=effort or s.effort_for(mode), max_tokens=s.max_tokens)
     chain = chain_given(data)
@@ -238,6 +244,9 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
         return res
     elements, log = output.mechanical(obj, shown)
     res["log"].extend(log)
+    if mode == "LOCAL" and previous_layer is not None:          # owner 10 Dec: the earlier marking stays, only changes
+        elements, res["removed"] = keep.merged(kept, elements, obj.get("remove"))
+        res["changes"] = [str(x) for x in obj.get("changes") or [] if str(x).strip()][:12]
     elements, res["relevance"] = in_range(obj, shown, elements, (data or {}).get("settings"), res["log"],
                                           relevance._f(((data or {}).get("gift") or {}).get("implied_open")))
     res["watch"] = relevance.watch_items(elements, shown)
