@@ -16,8 +16,8 @@ GIFT = {"last": 104.0, "quote_at": "08:00", "at_prev_close": 101.0, "snapshot_at
 
 
 class Gift(unittest.TestCase):
-    def test_prompt_is_v2_4(self):
-        self.assertEqual(files.PROMPT, "system_ew_v2.4.md")
+    def test_prompt_is_v2_5(self):
+        self.assertEqual(files.PROMPT, "system_ew_v2.5.md")
 
     def test_text_with_and_without_a_quote(self):
         self.assertEqual(inputs.gift_text(GIFT),
@@ -25,6 +25,16 @@ class Gift(unittest.TestCase):
                          "(2.97 %); previous NIFTY close 100; implied open 103.")
         self.assertEqual(inputs.gift_text(None), "GIFT Nifty: GIFT not available.")
         self.assertEqual(inputs.gift_text({"note": "no 15:30 snapshot"}), "GIFT Nifty: GIFT not available (no 15:30 snapshot).")
+
+    def test_no_snapshot_still_gives_the_quote_and_its_change(self):
+        # owner 10 Dec: GIFT must reach the read even when the snapshot at the previous NIFTY close is missing
+        g = {"last": 104.0, "quote_at": "08:00", "note": "no GIFT snapshot at the previous NIFTY close", "broker_prev_close": 102.0,
+             "change_points": 2.0, "change_pct": 1.96, "prev_close": 100.0}
+        self.assertEqual(inputs.gift_text(g),
+                         "GIFT Nifty: last 104 at 08:00; no snapshot at the previous NIFTY close (no GIFT snapshot at the previous "
+                         "NIFTY close); change against GIFT's own broker previous close 102: 2 points (1.96 %); previous NIFTY "
+                         "close 100; no implied open.")
+        self.assertNotIn("implied open 1", inputs.gift_text(g))
 
     def test_range_is_the_union_of_close_and_implied_open(self):
         d = frame("1d", 12, 1440)
