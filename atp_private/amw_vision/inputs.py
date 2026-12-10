@@ -95,6 +95,13 @@ def trades_text(read_instrument: str, read_last: float | None, trades: list[dict
 def gift_text(gift: dict | None) -> str:
     """Addendum 4: GIFT Nifty for the pre-open read (data only; the code computes nothing beyond the gap arithmetic)."""
     g = gift or {}
+    if g.get("last") is not None and g.get("at_prev_close") is None and g.get("broker_prev_close") is not None:
+        # owner 10 Dec ("Gift Niftycha data ha Vision kade gela pahije"): no snapshot at the previous NIFTY close - the raw
+        # quote and its change against GIFT's own broker previous close still reach the read (no implied open)
+        return (f"GIFT Nifty: last {_n(g['last'])} at {g.get('quote_at') or NOT_GIVEN}; no snapshot at the previous NIFTY close "
+                f"({g.get('note') or NOT_GIVEN}); change against GIFT's own broker previous close {_n(g['broker_prev_close'])}: "
+                f"{_n(g.get('change_points'))} points ({_n(g.get('change_pct'))} %); previous NIFTY close "
+                f"{_n(g.get('prev_close'))}; no implied open.")
     if g.get("last") is None or g.get("at_prev_close") is None:
         return "GIFT Nifty: GIFT not available" + (f" ({g['note']})" if g.get("note") else "") + "."
     return (f"GIFT Nifty: last {_n(g['last'])} at {g.get('quote_at') or NOT_GIVEN}; at the previous NIFTY close "
