@@ -46,7 +46,22 @@ def plan_levels(obj) -> dict:
     levels = [x for a in areas for x in (a["low"], a["high"])] + [x["price"] for x in projections + plan_inval]
     levels += [x for x in (invalidation, deciding) if x is not None]
     return {"areas": areas, "invalidation": invalidation, "deciding": deciding, "projections": projections,
-            "plan_inval": plan_inval, "levels": sorted(set(levels))}
+            "plan_inval": plan_inval, "levels": sorted(set(levels)), "trigger": trigger_of(obj)}
+
+
+def trigger_of(obj) -> dict | None:
+    """Owner 10 Dec ("Ho", prompt v2.6): the WAIT's own trigger, decision.trigger_level = {"price", "close": "above" |
+    "below"} - the closed 5m bar the read waits for; None when the answer is not a WAIT or gives no usable level."""
+    d = obj.get("decision") if isinstance(obj, dict) else None
+    if not isinstance(d, dict) or d.get("action") != "WAIT":
+        return None
+    t = d.get("trigger_level")
+    if not isinstance(t, dict):
+        return None
+    price, close = _f(t.get("price")), str(t.get("close") or "").strip().lower()
+    if price is None or close not in ("above", "below"):
+        return None
+    return {"price": price, "close": close}
 
 
 LAYER_KEYS = {"labels": ("bar", "at", "text", "degree", "price"),

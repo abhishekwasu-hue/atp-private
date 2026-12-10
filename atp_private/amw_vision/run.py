@@ -27,7 +27,7 @@ class Settings:
     effort_check: str = "medium"
     effort_local: str = "medium"                              # addendum 7: the LOCAL read after a confirmed break
     max_tokens: int = 128000                                 # model output limit; 64000 cut one read (V6)
-    prompt: str = files.PROMPT                                # owner 10 Dec: system_ew_v2.5.md
+    prompt: str = files.PROMPT                                # owner 10 Dec: system_ew_v2.6.md
     image_bars: dict = field(default_factory=lambda: {"1d": 120})   # fix 1 (3): the drawn daily chart shows its last 120 bars
     lead_bars: int = 6                                        # fix 1 (3): intraday charts start this many bars before the earliest label
     margin_pct: float = 8.0                                   # fix 1 (2): empty space right of the last bar, % of the shown bars

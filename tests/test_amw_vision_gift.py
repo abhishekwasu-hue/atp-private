@@ -16,8 +16,8 @@ GIFT = {"last": 104.0, "quote_at": "08:00", "at_prev_close": 101.0, "snapshot_at
 
 
 class Gift(unittest.TestCase):
-    def test_prompt_is_v2_5(self):
-        self.assertEqual(files.PROMPT, "system_ew_v2.5.md")
+    def test_prompt_is_v2_6(self):
+        self.assertEqual(files.PROMPT, "system_ew_v2.6.md")
 
     def test_text_with_and_without_a_quote(self):
         self.assertEqual(inputs.gift_text(GIFT),
