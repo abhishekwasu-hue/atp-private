@@ -264,13 +264,20 @@ def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_stat
               track_line: str | None = None) -> dict:
     """FULL / REVISE (owner fix 1): message 1 = the album of annotated charts (label as the caption); message 2 = the card
     (card_mr) only, then ONE short line (mode, plan status, cost), the keyboard ([Details] [Approve plan] [Correct], the
-    caller's) on it. A failed read (res["ok"] False) sends its one-line note with the cost line instead.
+    caller's) on it. A failed read (res["ok"] False) sends its one-line note with the cost line instead. A LOCAL read that
+    kept the earlier marking (res["changes"], owner 10 Dec): the 5m chart, then only the change lines and the short line.
     Returns {"ok", "message_ids"}. (margins / track_line: kept for callers; FULL / REVISE carry no option numbers.)"""
     if not res.get("ok") or not isinstance(res.get("json"), dict):
         return _failed(http, token, chat_id, res, cost_line, label, keyboard)
     obj = res["json"]
-    replies = _album(http, token, chat_id, list(res.get("charts") or []), label or None)
     meta = " · ".join(x for x in (f"{str(mode).upper()}", plan_word(plan_status), cost_line) if x)
+    if str(mode).upper() == "LOCAL" and res.get("changes") is not None:   # owner 10 Dec: only the changes + the 5m chart
+        lines = [f"• {html.escape(x)}" for x in res["changes"]] or ["• no change to the marking"]
+        replies = _album(http, token, chat_id, [c for c in res.get("charts") or [] if c[0] == "5m"], label or None)
+        replies += _texts(http, token, chat_id, "<b>Plan updated - changes:</b>\n" + "\n".join(lines)
+                          + f"\n\n<i>{html.escape(meta)}</i>", label=label or None, keyboard=keyboard)
+        return _result(replies)
+    replies = _album(http, token, chat_id, list(res.get("charts") or []), label or None)
     replies += _texts(http, token, chat_id, f"{card_html(card_text(obj))}\n\n<i>{html.escape(meta)}</i>",
                       label=label or None, keyboard=keyboard)
     return _result(replies)

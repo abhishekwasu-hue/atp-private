@@ -66,7 +66,7 @@ def trigger_of(obj) -> dict | None:
 
 LAYER_KEYS = {"labels": ("bar", "at", "text", "degree", "price"),
               "lines": ("from_bar", "from_at", "to_bar", "to_at", "p0", "p1", "kind", "text", "extend_to_bar",
-                        "value_at_last_bar"),
+                        "value_at_last_bar", "close_beyond_means"),
               "zones": ("side", "kind", "proximal", "distal", "low", "high", "from_bar", "role", "text"),
               "levels": ("kind", "price", "text")}
 
