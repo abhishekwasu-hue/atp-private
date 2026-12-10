@@ -419,6 +419,19 @@ def _subdivision_fit(c: dict) -> tuple[int, int]:
     return bad, good
 
 
+def legs_clean(c: dict) -> bool:
+    """Owner G0 round 4 fix 2: every leg of a completed count holds its book inner count (SUBDIVISION) on the smaller
+    readings - the largest structure is resolved only then."""
+    name = c["pattern"]
+    form = SUBDIVISION.get("impulse" if name in ("extended_1", "extended_3", "extended_5", "truncated") else name)
+    subs = c.get("subdivisions") if isinstance(c.get("subdivisions"), list) else []
+    for k in range(len(c["anchors"]) - 1):
+        waves = subs[k].get("waves") if k < len(subs) and isinstance(subs[k], dict) else None
+        if waves not in (3, 5) or (form and k < len(form) and waves not in form[k]):
+            return False
+    return True
+
+
 def _key_largest(c: dict, extremes: set, range_span: float, policy: Policy) -> tuple:
     """From a range extreme; ending at the OTHER range extreme (X2.2: the move between the visible extremes is the
     largest completed move - a count that runs past the far extreme into the reaction mixes the move with what follows
@@ -539,7 +552,8 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
             if strict and a0 not in ext:
                 continue
             key = _key_largest(c, ext, range_span, policy)
-            key = key[:3] + (0,) + key[3:] + (0,)
+            # owner G0 round 4 fix 2: among the same span, a count whose legs all hold their inner counts first
+            key = key[:3] + (0 if legs_clean(c) else 1, 0) + key[3:] + (0,)
             if best is None or key < best[0]:
                 best = (key, c, 0)
         for k, rd in enumerate(rds):
@@ -567,7 +581,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                 # timeframe's structure (same form, same anchor prices) is read first - the larger timeframe sets the
                 # degree; a smaller timeframe never renames the same move.
                 key = _key_largest(c, extremes, range_span, policy)
-                key = key[:3] + (0 if _same_as_context(c, context) else 1,) + key[3:] + (k,)
+                key = key[:3] + (0 if legs_clean(c) else 1, 0 if _same_as_context(c, context) else 1) + key[3:] + (k,)
                 if best is None or key < best[0]:
                     best = (key, c, k)
         if best is not None:
@@ -704,6 +718,50 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                           "following": context.get("following")}
         out["nested_in_context"] = nested_in(largest, context)
     return out
+
+
+def after_count(bars, policy: Policy, start_t: int, d: int) -> dict | None:
+    """Owner G0 round 5 fix 2: the count of the move that starts at `start_t` (the end of a completed correction) in
+    direction `d`, on this series' own readings: of the readings where that point is a swing and the first leg after it
+    runs in `d`, the coarsest swing size first (its degree) and, within one size, the bar width that reaches the latest
+    swing (the current position) first; the first with 3+ legs is judged like the
+    forming leg (M3 rules, subdivisions, guides, weights; the best weight wins). With fewer legs on every such reading,
+    the bare legs (`pattern` None). None when no reading has a leg after the point."""
+    from ew_compose import Composer
+    rows = [SimpleNamespace(**b) if isinstance(b, dict) else b for b in bars]
+    rds = readings(rows, policy)
+    if not rds:
+        return None
+    judge = Judge(rows, policy)
+    finest = _finest(rows, policy)
+    order, size_rank = [], {}
+    for k, rd in enumerate(rds):
+        size_rank.setdefault(str(rd["name"]).split(" / ")[0], k)
+        sw = rd["_swings"]
+        idx = [i for i, p in enumerate(sw) if int(p.t) == int(start_t)]
+        if not idx or idx[0] >= len(sw) - 1 or d * (float(sw[idx[0] + 1].price) - float(sw[idx[0]].price)) <= 0:
+            continue
+        order.append((size_rank[str(rd["name"]).split(" / ")[0]], -int(sw[-1].t), k, idx[0]))
+    short = None
+    for _, _, k, s in sorted(order):
+        sw = rds[k]["_swings"]
+        n = len(sw)
+        if n - 1 - s < 3:
+            short = short or {"pattern": None, "anchors": [(p.t, float(p.price), p.t) for p in sw[s:]],
+                              "direction": d, "_reading": rds[k]["name"]}
+            continue
+        lower = (k, [rd["_swings"] for rd in rds[k + 1:]] + [finest])
+        cands = [c for c in span_counts(sw, s, n - 1, policy, judge, lower, Composer(sw, policy), forming=True) if _ok(c)]
+        if cands:
+            _weigh(cands, policy)
+            # owner G0 round 6 fix 1: every rule of the main count - the counts whose legs hold their inner counts are
+            # weighed first, as the main count's primary (ew_chart_reading.readings)
+            from ew_chart_reading import leg_problems
+            clean = [c for c in cands if not leg_problems(c, forming=True)]
+            best = _best(clean or cands)
+            best["_reading"] = rds[k]["name"]
+            return best
+    return short
 
 
 def _weigh(pool: list[dict], policy: Policy) -> None:

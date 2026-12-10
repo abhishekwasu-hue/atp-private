@@ -338,7 +338,9 @@ def test_every_timeframe_gets_a_chart_reading_from_its_own_bars(frames5):
         assert all(x["t"] in closes for x in r["labels"]), tf
         # owner G0 round 2b fixes 2-3: an origin not visible or a leg without its inner count makes it UNVERIFIED
         unverified = {"origin_not_visible", "leg_unchecked"} & set(r["reasons"])
-        assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if r["reasons"] else "PRIMARY") \
+        # round 4 fix 2: an unresolved largest structure is a note in Details, not a doubt about the working count
+        assert r["status"] == ("UNVERIFIED" if unverified else "AMBIGUOUS" if set(r["reasons"]) - {"largest_unresolved"}
+                               else "PRIMARY") \
             or r["status"] == "NONE"
         assert r["pending"] in (None, "zone visit", "closed break", "retest close")
     if "1D" in got and got["1H"]["context"]:
@@ -358,3 +360,69 @@ def test_readings_map_to_the_contract():
     assert (got.timeframe, got.status, got.trend, got.next_levels, got.context_timeframe) == \
         ("1h", "AMBIGUOUS", "up", (11.0, 12.0), "1d")
     assert got.labels[0].at == datetime.fromtimestamp(1_700_000_000, UTC) and got.alternate_b_pct == 80.0
+
+
+def test_readings_map_range_and_the_unresolved_largest_where_atp_knows_them():
+    """Owner G0 round 4 fixes 1-2: "range" and the unresolved legs reach an ATP contract that has them; an older
+    contract gets neither (and no reason id it does not know), so the reading itself is never refused."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "AMBIGUOUS", "trend": "range", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": ["margin", "largest_unresolved"],
+         "unresolved": {"pattern": "flat", "direction": "up", "legs": ["Leg B: 5 waves, needs 3"]}}
+
+    class New:
+        READING_TRENDS = ("up", "down", "range")
+        READING_REASONS = ("margin", "largest_unresolved")
+
+        class ChartReading(NS):
+            __dataclass_fields__ = {"unresolved_pattern": None}
+        CountLabel = KeyPoint = NS
+
+    class Old:
+        READING_TRENDS = ("up", "down")
+        READING_REASONS = ("margin",)
+        ChartReading = CountLabel = KeyPoint = NS
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert (got.trend, got.unresolved_pattern, got.unresolved_direction, got.unresolved_legs, got.reasons) == \
+        ("range", "flat", "up", ("Leg B: 5 waves, needs 3",), ("margin", "largest_unresolved"))
+    (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
+    assert (old.trend, old.reasons, hasattr(old, "unresolved_pattern")) == (None, ("margin",), False)
+
+
+def test_readings_map_the_trade_side_plan_where_atp_knows_it():
+    """Owner G0 round 5 fixes 1-2: the count's own invalidation and the new move reach an ATP contract with the fields;
+    an older contract gets neither."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "AMBIGUOUS", "trend": "up", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": [], "invalidation": 1.0, "count_invalidation": 2.0,
+         "new_move": {"direction": "up", "wave": "4", "pattern": "impulse", "timeframe": "1H",
+                      "legs": ["1 at 1.50", "2 at 1.20 (PR 0.60 of 1, TR 0.50)"]}}
+
+    class New:
+        class ChartReading(NS):
+            __dataclass_fields__ = {"count_invalidation": None, "move_wave": None}
+        CountLabel = KeyPoint = NS
+
+    class Old:
+        ChartReading = CountLabel = KeyPoint = NS
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert (got.invalidation, got.count_invalidation, got.move_direction, got.move_wave, got.move_pattern,
+            got.move_timeframe, len(got.move_legs)) == (1.0, 2.0, "up", "4", "impulse", A.TO_ATP["1H"], 2)
+    (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
+    assert not hasattr(old, "count_invalidation") and not hasattr(old, "move_wave")
+
+
+def test_readings_map_the_new_move_points_where_atp_draws_them():
+    """Owner G0 round 6 fix 2: the new move's pivots go to an ATP contract with `move_points` as degree-1 labels."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "PRIMARY", "trend": "up", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": [], "new_move": {"direction": "up", "wave": "3", "pattern": "impulse", "timeframe": "1H", "legs": []},
+         "move_points": [{"t": 1_800_000_000, "price": 1.5, "label": "1"}, {"t": 1_800_003_600, "price": 1.2, "label": "2"}]}
+
+    class New:
+        class ChartReading(NS):
+            __dataclass_fields__ = {"move_wave": None, "move_points": None}
+        CountLabel = KeyPoint = NS
+
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert [(p.label, p.price, p.degree) for p in got.move_points] == [("1", 1.5, 1), ("2", 1.2, 1)]

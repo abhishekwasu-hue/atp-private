@@ -65,12 +65,12 @@ class Checks(unittest.TestCase):
 
 class Readings(unittest.TestCase):
     def assert_consistent(self, r, rows):
+        """R3 on the count (the next levels away from its invalidation); the trend word is Q1 (R7, round 4 fix 1)."""
         last = rows[-1].close
         if r["invalidation"] is not None:
             for x in r["next"]:
                 self.assertLess((r["invalidation"] - last) * (x - last), 0, r)
-            self.assertEqual(r["trend"], "up" if r["invalidation"] < last else "down", r)
-        self.assertEqual(r["status"], "AMBIGUOUS" if r["reasons"] else "PRIMARY")
+        self.assertEqual(r["status"], "AMBIGUOUS" if set(r["reasons"]) - {"largest_unresolved"} else "PRIMARY")
 
     def test_last_wave_beyond_the_previous_wave_is_complete_or_extending(self):
         cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=False, inval=1040)
@@ -112,7 +112,7 @@ class Readings(unittest.TestCase):
                     [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
                      (8, 1120, 1105, 1115)])
         r = CR.build(td(cur), rows, P)
-        self.assertEqual(r["trend"], "up")
+        self.assertEqual(r["trend"], "range")          # round 4 fix 1: a zigzag inside a larger zigzag - both corrective
         self.assertEqual(r["labels"][-1]["price"], 1120)              # the C label moves to the new extreme
         self.assertEqual(r["wave"]["state"], "complete_or_extending")
 
@@ -123,7 +123,7 @@ class Readings(unittest.TestCase):
                     [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095),
                      (8, 1085, 1080, 1082), (9, 1090, 1085, 1088), (10, 1075, 1070, 1072)])
         r = CR.build(td(cur, forming=sub), rows, P)
-        self.assertEqual((r["wave"]["state"], r["trend"], r["invalidation"]), ("complete", "down", 1100.0))
+        self.assertEqual((r["wave"]["state"], r["trend"], r["invalidation"]), ("complete", "range", 1100.0))
         self.assertFalse([x for x in r["labels"] if x["degree"] == 1])   # its parent leg has no label yet
         self.assertTrue(all(x < 1070 for x in r["next"]))                # retracement levels not yet reached
         self.assert_consistent(r, rows)
@@ -138,7 +138,7 @@ class Readings(unittest.TestCase):
         zero = [x for x in r["labels"] if x["degree"] == 0]
         one = [x for x in r["labels"] if x["degree"] == 1]
         self.assertTrue(one and zero)
-        self.assertEqual([x["label"] for x in one], ["(i)", "(ii)"])     # the shared end keeps the parent's label
+        self.assertEqual([x["label"] for x in one], ["(i)", "(ii)", "(iii)?"])   # round 4 fix 3: every leg labelled
         self.assertTrue(all(6 < x["t"] <= 9 for x in one))                # inside the parent leg B..C
         self.assertLessEqual(len(r["labels"]), CR.MAX_LABELS)
 
@@ -220,32 +220,77 @@ class Subdivision(unittest.TestCase):
 
 
 class ActionArea(unittest.TestCase):
-    """Owner G0 round 2b fix 4."""
-    ROWS = bars([(t, 1000 + t + 10, 1000 + t - 10, 1000 + t) for t in range(1, 30)])     # typical range 20
+    """Owner G0 round 4 fix 5 (round 2b fix 4; order 16 item 12): the trend side, two measurements, edges = lowest /
+    highest member, no tolerance, no minimum width."""
+    FIBS = [1100.0 - 100.0 * float(r) for r in P.prior_retracements]
 
-    def test_two_measurements_that_agree_make_the_area_spanning_them(self):
-        """Order 16 (C12): no minimum width - the area is the two agreeing measurements (the pair nearest the price)."""
-        sw = [NS(price=1052.0, kind="HIGH", t=5)]
-        a = CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), sw, self.ROWS, P)
-        self.assertEqual(a["side"], "demand")
+    def test_nearest_retracement_and_nearest_swing_make_the_band(self):
+        sw = [NS(price=1020.0, kind="LOW", t=5), NS(price=1090.0, kind="HIGH", t=6)]
+        a = CR.action_area(1, 1095.0, (1000.0, 1100.0), sw, P)
+        f = min((x for x in self.FIBS if 1000 < x < 1095), key=lambda x: abs(x - 1095.0))
+        self.assertEqual((a["side"], a["low"], a["high"]), ("demand", round(min(f, 1090.0), 2), round(max(f, 1090.0), 2)))
         self.assertEqual(a["measures"], ["retracement", "swing"])
-        fibs = [1100.0 - 100.0 * float(r) for r in P.prior_retracements]
-        f = min((x for x in fibs if abs(x - 1052.0) <= 20.0), key=lambda x: abs((x + 1052.0) / 2 - 1100.0))
-        self.assertEqual((a["low"], a["high"]), (round(min(f, 1052.0), 2), round(max(f, 1052.0), 2)))
+        wide = CR.action_area(1, 1095.0, (1000.0, 1100.0), [NS(price=1001.0, kind="LOW", t=5)], P)
+        self.assertEqual((wide["low"], wide["high"]), (1001.0, round(f, 2)))     # far apart: no tolerance drops it
 
-    def test_one_measurement_alone_or_the_wrong_side_gives_no_area(self):
-        far = [NS(price=1090.0, kind="HIGH", t=5)]                                      # no retracement within 20
-        self.assertIsNone(CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), far, self.ROWS, P))
-        above = [NS(price=1150.0, kind="HIGH", t=5)]                                    # beyond the price: not trend side
-        self.assertIsNone(CR.action_area(1, 1000.0, 1100.0, (1000.0, 1100.0), above, self.ROWS, P))
-        self.assertIsNone(CR.action_area(None, 1000.0, 1100.0, (1000.0, 1100.0), far, self.ROWS, P))
+    def test_no_area_in_a_range_on_the_wrong_side_or_with_one_measurement(self):
+        sw = [NS(price=1050.0, kind="LOW", t=5)]
+        self.assertIsNone(CR.action_area(0, 1095.0, (1000.0, 1100.0), sw, P))                 # range
+        self.assertIsNone(CR.action_area(1, 1095.0, (1000.0, 1100.0), [NS(price=1150.0, kind="HIGH", t=5)], P))
+        self.assertIsNone(CR.action_area(1, 1095.0, (1000.0, 1100.0), [], P))                  # retracement alone
+        down = CR.action_area(-1, 1005.0, (1100.0, 1000.0), [NS(price=1060.0, kind="HIGH", t=5)], P)
+        self.assertEqual(down["side"], "supply")
+        self.assertTrue(1005.0 < down["low"] < down["high"] < 1100.0)
 
-    def test_a_smaller_timeframe_keeps_its_area_only_on_the_one_counts_trend_side(self):
-        top = {"labels": [], "trend": "up", "wave": None}
-        own = {"labels": [], "area": {"side": "supply", "low": 1.0, "high": 2.0}, "key_highs": [], "key_lows": []}
-        self.assertIsNone(CR.one_count(top, "big", own, 0)["area"])
-        own["area"]["side"] = "demand"
-        self.assertEqual(CR.one_count(top, "big", own, 0)["area"]["side"], "demand")
+    def test_the_latest_leg_in_the_trend_direction(self):
+        rows = bars([(1, 1100, 1090, 1095), (2, 1060, 1000, 1005), (3, 1050, 1010, 1040)])
+        anchors = [(0, 1200.0), (1, 1100.0), (2, 1000.0)]            # a correction down ...
+        self.assertEqual(CR.trend_leg(1, anchors, rows), (1000.0, 1050.0))   # ... the up move since its end
+        self.assertEqual(CR.trend_leg(-1, anchors, rows), (1100.0, 1000.0))
+        self.assertIsNone(CR.trend_leg(0, anchors, rows))
+
+
+class TrendFromLarger(unittest.TestCase):
+    """Owner G0 round 4 fix 1: Q1 from the larger structure, never from the current wave."""
+    def test_a_correction_gives_the_trend_it_corrects_or_range(self):
+        down_wxy = count("double_three", -1, [(1, 300), (2, 200), (3, 260), (4, 190)], complete=False)
+        imp_up = count("impulse", 1, [(0, 100), (1, 300)], complete=True)
+        flat_up = count("flat", 1, [(0, 100), (1, 300)], complete=True)
+        self.assertEqual(CR.q1_trend(down_wxy, None), 1)            # never "down" from the correction itself
+        self.assertEqual(CR.q1_trend(down_wxy, imp_up), 1)
+        self.assertEqual(CR.q1_trend(down_wxy, flat_up), 0)         # the larger is corrective too: range
+        self.assertEqual(CR.q1_trend(count("impulse", -1, [(1, 300), (2, 200)], complete=False), flat_up), -1)
+
+    def test_the_reading_says_range(self):
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=False, inval=1040)
+        rows = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                    [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095)])
+        r = CR.build(td(cur), rows, P)
+        self.assertEqual(r["trend"], "range")
+        self.assertIsNone(r["area"])                                   # no trend side in a range
+
+
+class LargestUnresolved(unittest.TestCase):
+    """Owner G0 round 4 fix 2."""
+    ROWS = bars([(t, 1210 - 10 * t, 1190 - 10 * t, 1200 - 10 * t) for t in (1, 2, 3)] +
+                [(4, 1010, 1000, 1005), (5, 1080, 1070, 1075), (6, 1050, 1040, 1045), (7, 1100, 1090, 1095)])
+
+    def test_named_in_details_not_drawn_and_the_working_count_carries_on(self):
+        bad = count("flat", -1, [(1, 1200), (2, 1100), (3, 1150), (4, 1000)], complete=True, subs=[3, 5, None])
+        cur = count("zigzag", 1, [(4, 1000), (5, 1080), (6, 1040), (7, 1100)], complete=False, inval=1040)
+        r = CR.build(dict(td(cur), _largest=bad), self.ROWS, P)
+        self.assertEqual(r["unresolved"], {"pattern": "flat", "direction": "down",
+                                           "legs": ["Leg B: 5 waves, needs 3", "Leg C: inner waves not readable as 3 or 5"]})
+        self.assertIn("largest_unresolved", r["reasons"])
+        self.assertNotEqual(r["status"], "UNVERIFIED")                 # the working count's own legs pass
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 0], ["A", "B", "C?"])   # flat not drawn
+        self.assertIsNone(r["larger"])
+        self.assertEqual(r["trend"], "down")                           # the working zigzag up corrects a down trend
+
+    def test_a_clean_count_of_the_same_span_is_preferred(self):
+        self.assertTrue(TD.legs_clean(count("flat", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=True)))
+        self.assertFalse(TD.legs_clean(count("flat", 1, [(1, 10), (2, 20), (3, 15), (4, 30)], complete=True,
+                                             subs=[3, 5, 5])))
 
 
 class NextOrReason(unittest.TestCase):
@@ -356,8 +401,9 @@ class WholePath(unittest.TestCase):
         first = rows[0]["t"]
         self.assertEqual([x for x in small["labels"] if x["degree"] == 0],
                          [x for x in big["labels"] if x["degree"] == 0 and x["t"] >= first])
-        start = CR._leg_start(big)
-        self.assertTrue(all(x["t"] > start for x in small["labels"] if x["degree"] == 1))
+        window = CR._leg_window(big, 4 * NB.STEP)
+        one = [x for x in small["labels"] if x["degree"] == 1]
+        self.assertTrue(not one or (window and all(window[0] < x["t"] <= window[1] for x in one)))
 
     def test_a_label_before_the_first_bar_is_not_on_the_smaller_chart(self):
         top = {"labels": [{"t": 10, "price": 1.0, "label": "A", "degree": 0},
@@ -369,8 +415,150 @@ class WholePath(unittest.TestCase):
                           {"t": 40, "price": 1.2, "label": "Y", "degree": 0}], "key_highs": [], "key_lows": []}
         r = CR.one_count(top, "big", own, first_t=30)
         self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 0], ["B", "C?"])
-        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], ["(w)", "(x)"])   # inside leg C only
+        # round 4 fix 3: Y lies before the wave - the pattern is not whole inside it, so it is not drawn at all
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], [])
         self.assertEqual(r["trend"], "down")
+        own["labels"][2] = {"t": 85, "price": 1.5, "label": "Y", "degree": 0}
+        r = CR.one_count(top, "big", own, first_t=30)
+        self.assertEqual([x["label"] for x in r["labels"] if x["degree"] == 1], ["(w)", "(x)", "(y)"])
+
+    def test_every_leg_or_none_and_nothing_after_the_wave(self):
+        """Owner G0 round 4 fix 3: (a) ... (c) without (b) is never drawn; a label after the wave's end is not its
+        subdivision; a larger chart's degree-1 count is shown at the same prices on a smaller chart."""
+        self.assertTrue(CR._whole(["(a)", "(b)", "(c)"]) and CR._whole(["(i)", "(ii)", "(iii)?"]))
+        self.assertFalse(CR._whole(["(a)", "(c)"]) or CR._whole(["(c)", "(c)"]) or CR._whole(["(a)?", "(b)"]))
+        top = {"labels": [{"t": 50, "price": 2.0, "label": "X", "degree": 0}, {"t": 90, "price": 1.0, "label": "Y?", "degree": 0}],
+               "wave": {"label": "Y", "state": "complete_or_extending"}, "trend": "up"}
+        own = {"labels": [{"t": 60, "price": 1.6, "label": "A", "degree": 0, "g": 1},
+                          {"t": 70, "price": 1.8, "label": "B", "degree": 0, "g": 1},
+                          {"t": 90, "price": 1.0, "label": "C", "degree": 0, "g": 1},
+                          {"t": 95, "price": 1.3, "label": "A", "degree": 0, "g": 2},
+                          {"t": 99, "price": 1.1, "label": "B", "degree": 0, "g": 2}]}
+        r = CR.one_count(top, "big", own, first_t=0, span=1)
+        self.assertEqual([(x["t"], x["label"]) for x in r["labels"] if x["degree"] == 1], [(60, "(a)"), (70, "(b)"), (90, "(c)")])
+        # a bar's t is its close time (as ATP sends it): the larger bar closing at t holds the smaller bars of (t - 5, t]
+        rows = [NS(t=t, high=h, low=lo) for t, h, lo in ((58, 1.65, 1.6), (61, 1.7, 1.62), (71, 1.8, 1.7), (88, 1.2, 1.0))]
+        shared = ([{"t": 60, "price": 1.6, "label": "(a)", "degree": 1}, {"t": 70, "price": 1.8, "label": "(b)", "degree": 1},
+                   {"t": 90, "price": 1.0, "label": "(c)", "degree": 1}], 5)
+        self.assertEqual(CR._mapped(shared[0], 5, rows), None)            # 1.8 is only in the NEXT larger bar (71)
+        rows.append(NS(t=68, high=1.8, low=1.75))
+        self.assertEqual([x["t"] for x in CR._mapped(shared[0], 5, rows)], [58, 68, 88])
+
+
+
+class TradeSide(unittest.TestCase):
+    """Owner G0 round 5 fixes 1-3 (R10-R12): the Q1-side plan after a correction."""
+
+    ROWS = [NS(t=t, open=c, high=h, low=lo, close=c) for t, h, lo, c in
+            ((1, 20, 19, 19.5), (2, 19.6, 12, 12.5), (3, 16, 12.4, 15.5), (4, 15.8, 10, 10.2), (5, 13, 10.1, 12.8),
+             (6, 12.9, 11.2, 11.4), (7, 14.2, 11.3, 14.0), (8, 14.1, 12.6, 12.9))]
+
+    def test_the_correction_end_only_when_q1_is_against_the_corrective_wave(self):
+        zz = {"pattern": "zigzag"}
+        a = [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)]
+        self.assertEqual(CR.correction_end(zz, a, self.ROWS, 1), (4, 10.0))
+        self.assertIsNone(CR.correction_end(zz, a, self.ROWS, -1))          # Q1 with the wave: the count's own plan
+        self.assertIsNone(CR.correction_end({"pattern": "impulse"}, a, self.ROWS, 1))
+        self.assertIsNone(CR.correction_end(zz, a, self.ROWS, 0))
+
+    def test_the_new_move_states_its_wave_with_pr_and_tr(self):
+        got = CR.new_move({"pattern": "impulse", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]}, self.ROWS, 1)
+        # the pullback to 12.6 (bar 8) is not beyond wave 2's end 11.2: wave 3 is still the forming wave (R5)
+        self.assertEqual((got["wave"], got["direction"]), ("3", "up"))
+        self.assertEqual([x.split(" (")[0] for x in got["legs"]], ["1 at 13.00", "2 at 11.20", "3 at 14.20"])
+        self.assertIn("PR 0.60 of 1", got["legs"][1])                          # wave 2 against wave 1
+        self.assertIn("PR 1.00 of 1", got["legs"][2])                          # wave 3 against wave 1 (3.0 / 3.0)
+        four = CR.new_move({"pattern": "impulse", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2), (8, 12.6)]},
+                           self.ROWS, 1)
+        self.assertEqual(four["wave"], "4")
+        self.assertIn("PR 0.53 of 3", four["legs"][3])                         # wave 4 against wave 3
+        bare = CR.new_move({"pattern": None, "anchors": [(4, 10.0), (7, 14.2)]}, self.ROWS, 1)
+        self.assertEqual(bare["wave"], "1 (or A)")                             # no judged count: the bare leg
+        self.assertIsNone(CR.new_move(None, self.ROWS, 1))
+
+    def test_plan_levels_lie_beyond_the_extreme_reached_or_say_why_not(self):
+        pol = Policy()
+        count = [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)]
+        nxt, note = CR.plan_levels(None, count, (4, 10.0), 14.2, 1, [NS(kind="HIGH", price=19.0), NS(kind="LOW", price=9.0)], pol)
+        self.assertEqual((nxt, note), ([15.0, 16.0], None))                  # 50 % of the correction, then B's end
+        self.assertTrue(all(x > 14.2 for x in nxt))
+        nxt, note = CR.plan_levels(None, count, (4, 10.0), 25.0, 1, [], pol)
+        self.assertEqual((nxt, note), ([], "passed"))
+        self.assertEqual(CR.plan_levels(None, [(4, 10.0)], (4, 10.0), 10.0, 1, [], pol), ([], "none"))
+
+    def test_the_panel_shows_the_plan_and_checks_its_own_values(self):
+        rows = [{"t": r.t, "open": r.open, "high": r.high, "low": r.low, "close": r.close} for r in self.ROWS]
+        top = {"status": "AMBIGUOUS", "trend": "up", "invalidation": 20.0, "next": [8.0], "reasons": ["inval_side", "margin"],
+               "_count_checks": ["inval_side"], "_anchors": [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)], "_end": (4, 10.0)}
+        real = TD.after_count
+        TD.after_count = lambda *a, **k: {"pattern": "impulse", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]}
+        try:
+            CR.trade_side(top, "big", ["big"], {"big": rows}, {"big": []}, Policy(), 1)
+        finally:
+            TD.after_count = real
+        self.assertEqual((top["invalidation"], top["count_invalidation"]), (10.0, 20.0))
+        self.assertEqual(top["new_move"]["wave"], "3")
+        self.assertTrue(top["next"] and all(x > 14.2 for x in top["next"]))
+        self.assertNotIn("inval_side", top["reasons"])                          # the count's own check no longer applies
+        self.assertEqual(top["reasons"], ["margin"])
+        self.assertEqual(CR.checks(1, 10.0, [9.0], 12.9, 14.2)[:1], ["inval_side"])  # a failure would be AMBIGUOUS
+
+class Round6(unittest.TestCase):
+    """Owner G0 round 6 fixes 1-3 (R13, R14): every rule on the new move (R-D3), its form checks Q1, it is drawn."""
+
+    def test_r_d3_a_mixed_diagonal_fails_and_both_proper_ones_pass(self):
+        from ew_rules import evaluate
+        from ew_types import FAIL, PASS
+        mixed = [0.0, 471.0, 108.0, 995.0, 665.0]               # 3 > 1 but 4 < 2, no 4-1 overlap
+        self.assertEqual(evaluate("leading", mixed)["rules"]["diagonal_lengths"], FAIL)
+        self.assertEqual(evaluate("impulse", mixed)["rules"]["wave_4_territory"], PASS)
+        self.assertEqual(evaluate("leading", [0.0, 100.0, 20.0, 170.0, 80.0])["rules"]["diagonal_lengths"], PASS)  # expanding
+        self.assertEqual(evaluate("leading", [0.0, 200.0, 50.0, 200.0, 120.0])["rules"]["diagonal_lengths"], PASS)  # contracting
+        self.assertEqual(evaluate("leading", [0.0, 100.0, 20.0, 170.0, 110.0])["rules"]["diagonal_lengths"], FAIL)  # 3 > 1, 4 < 2
+
+    def _side(self, after):
+        rows = [{"t": r.t, "open": r.open, "high": r.high, "low": r.low, "close": r.close} for r in TradeSide.ROWS]
+        top = {"status": "PRIMARY", "trend": "up", "invalidation": 20.0, "reasons": [], "_count_checks": [],
+               "deciding_level": None, "_anchors": [(1, 20.0), (2, 12.0), (3, 16.0), (4, 10.0)], "_end": (4, 10.0)}
+        real = TD.after_count
+        TD.after_count = lambda *a, **k: after
+        try:
+            CR.trade_side(top, "big", ["big"], {"big": rows}, {"big": []}, Policy(), 1)
+        finally:
+            TD.after_count = real
+        return top
+
+    def test_a_corrective_new_move_is_counter_trend_evidence(self):
+        top = self._side({"pattern": "double_three", "anchors": [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]})
+        self.assertIn("new_move_corrective", top["reasons"])
+        self.assertEqual((top["status"], top["deciding_level"], top["invalidation"]), ("AMBIGUOUS", 10.0, 10.0))
+        motive_a = [(4, 10.0), (5, 13.0), (6, 11.2), (7, 14.2)]
+        motive = self._side({"pattern": "impulse", "anchors": motive_a})
+        self.assertNotIn("new_move_corrective", motive["reasons"])
+        for form in ("leading", "extended_3"):
+            self.assertNotIn("new_move_corrective", self._side({"pattern": form, "anchors": motive_a})["reasons"])
+        self.assertIn("new_move_corrective", self._side({"pattern": "ending", "anchors": motive_a})["reasons"])
+        short = self._side({"pattern": None, "anchors": [(4, 10.0), (7, 14.2)]})
+        self.assertIn("new_move_unreadable", short["reasons"])
+        self.assertNotIn("new_move_corrective", short["reasons"])
+        self.assertEqual(short["status"], "PRIMARY" if set(short["reasons"]) == {"new_move_unreadable"} else "AMBIGUOUS")
+        self.assertIsNone(short["_move"])                          # bare legs are stated, not drawn
+
+    def test_the_new_move_goes_onto_every_chart_that_holds_it_whole(self):
+        small = [{"t": t, "open": 0, "high": h, "low": lo, "close": 0} for t, h, lo in
+                 ((10, 5, 4), (20, 9, 5), (30, 8, 6), (40, 12, 7), (50, 11, 8))]          # 10-unit bars
+        big = [{"t": t, "open": 0, "high": 0, "low": 0, "close": 0} for t in (20, 40, 60)]   # 20-unit bars
+        a = [(10, 4.0), (20, 9.0), (30, 6.0), (40, 12.0)]
+        names = ["0", "1", "2", "3", "4", "5"]
+        self.assertEqual(CR.move_points(a, small, small, names),
+                         [{"t": 20, "price": 9.0, "label": "1"}, {"t": 30, "price": 6.0, "label": "2"},
+                          {"t": 40, "price": 12.0, "label": "3"}])
+        # a larger chart: 2 and 3 close in one bar -> the pattern cannot be drawn whole there
+        self.assertEqual(CR.move_points(a, small, big, names), [])
+        fine = [{"t": t, "open": 0, "high": h, "low": lo, "close": 0} for t, h, lo in
+                ((15, 5, 4), (20, 9, 5), (25, 8, 6.5), (30, 7, 6), (35, 10, 7), (40, 12, 9))]  # 5-unit bars
+        self.assertEqual([p["t"] for p in CR.move_points(a, small, fine, names)], [20, 30, 40])
+        self.assertEqual(CR.move_points(a, small, fine[3:], names), [])               # pivot 1 not on this chart
 
 
 if __name__ == "__main__":
