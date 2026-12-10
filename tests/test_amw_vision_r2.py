@@ -38,6 +38,18 @@ class Verify(unittest.TestCase):
         self.assertTrue(any("max_loss" in x for x in lines) and any("breakeven" in x for x in lines), lines)
         self.assertEqual(o["max_loss"], 4.0)
 
+    def test_worked_text_all_lots_and_bracket_notes_are_not_false_lines(self):
+        # synthetic numbers: spread 100/95 for 2.0 credit, lot 20, 5 lots
+        legs = [leg(SELL, "PE", 100, 3.0), leg(BUY, "PE", 95, 1.0)]
+        o = {"legs": legs, "lots": 5, "net_per_lot": "2.0 x 20 = 40", "net_total": "40 x 5 = 200",
+             "max_profit": "2 x 20 x 5 = 200", "max_loss": "(5 - 2) x 20 x 5 = 300", "breakeven": "98 (index ~ 99)"}
+        self.assertEqual(verify.mismatches(o, lot_size=20), [])
+        self.assertTrue(any("max_loss" in x for x in verify.mismatches(dict(o, max_loss=999), lot_size=20)))
+
+    def test_legs_without_prices_give_no_line(self):
+        o = {"legs": [{"action": "SELL", "type": "PE", "strike": 100}], "max_loss": 5}
+        self.assertEqual(verify.mismatches(o, lot_size=20), [])
+
 
 class Track(unittest.TestCase):
     item: ClassVar[dict] = {"invalidation": 98.0, "projections": [{"price": 104}], "option": {}}

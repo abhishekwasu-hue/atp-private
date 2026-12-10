@@ -290,23 +290,22 @@ class TelegramLive(unittest.TestCase):
         self.assertIn("reply_markup", http.sent[0][1])
         self.assertTrue(out["ok"])
 
-    def test_send_check_decision_first_then_trigger_and_both_instruments(self):
+    def test_send_check_short_card_and_5m_chart_only(self):
         p = dict(plan(), options={"SENSEX": plan()["option"]})
         obj = check_answer(q={"plans": [p]})
         http = FakeHttp()
         res = dict(read_res(obj, charts=[("15m", b"a"), ("5m", b"b")]), mismatch={0: ["calc mismatch: x"]})
         out = telegram.send_check(http, "T", "1", res, plan_status="APPROVED", trigger="price in plan area",
                                   cost_line="cost $0.40", keyboard=KB, margins={0: "Rs 1,000"})
-        self.assertEqual([m for m, _, _ in http.sent], ["sendMessage", "sendMediaGroup"])
+        self.assertEqual([m for m, _, _ in http.sent], ["sendMessage", "sendPhoto"])     # owner: the 5m chart only
+        self.assertEqual([f[1] if isinstance(f, tuple) else f for f in http.sent[1][2].values()], [b"b"])
         lines = http.sent[0][1]["text"].split("\n")
         self.assertEqual(lines[0], "<b>VISION LIVE TEST</b>")
         self.assertTrue(lines[1].startswith("<b>NIFTY | WAIT 55%"))
         self.assertEqual(lines[2:5], ["trigger: price in plan area", "plan: approved", "cost $0.40"])
         text = http.sent[0][1]["text"]
-        self.assertIn("NIFTY bull put spread", text)
-        self.assertIn("SENSEX bull put spread", text)
-        self.assertIn("Broker margin: Rs 1,000", text)
-        self.assertIn("calc mismatch: x", text)
+        for gone in ("bull put spread", "Broker margin", "calc mismatch"):              # details sit behind Details
+            self.assertNotIn(gone, text)
         self.assertIn("reply_markup", http.sent[0][1])
         self.assertTrue(out["ok"])
 
