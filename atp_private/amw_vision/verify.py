@@ -1,8 +1,11 @@
 """Order 15 (f): verification only. Recompute net credit / debit, max profit, max loss and breakeven from the leg prices
 the model used (payoff at expiry) and list every difference as a "calc mismatch" line. The model's answer is never changed.
 
-The model may state money per lot either in index points or in rupees (points x lot size); a value matching either one is
-not a mismatch. A sign is not compared for net / max loss (credit vs debit is read from the legs)."""
+The model may state money per lot either in index points or in rupees (points x lot size), and max profit / max loss also for
+all lots (points x lot size x lots); a value matching any of them is not a mismatch. A sign is not compared for net / max loss
+(credit vs debit is read from the legs). A worked text ("(300 - 116.35) x 20 x 5 = 18,365") is read by its result after the
+last "="; a note in brackets ("83,683.65 (NIFTY ~25,661)") is not a value. Legs without prices: nothing to check, no line
+(owner 10 Dec: no noise lines)."""
 from __future__ import annotations
 
 import re
@@ -26,18 +29,24 @@ def _first_num(v):
             if k in v:
                 return _first_num(v[k])
         return None
-    s = str(v)
+    s = _plain(str(v))
     if re.search(r"unlimit|infinite|∞", s, re.IGNORECASE):
         return UNLIMITED
     m = _NUM.search(s)
     return float(m.group().replace(",", "")) if m else None
 
 
+def _plain(s: str) -> str:
+    """The result of a worked text (after the last "=") without bracketed notes."""
+    s = s.rsplit("=", 1)[-1]
+    return re.sub(r"\([^()]*\)", " ", s)
+
+
 def _nums(v) -> list[float]:
     if isinstance(v, list):
         return [x for x in (_first_num(i) for i in v) if x is not None]
     if isinstance(v, str):
-        return [float(m.replace(",", "")) for m in _NUM.findall(v)]
+        return [float(m.replace(",", "")) for m in _NUM.findall(_plain(v))]
     x = _first_num(v)
     return [] if x is None else [x]
 
@@ -73,11 +82,12 @@ def compute(legs: list[dict]) -> dict:
             "max_loss": UNLIMITED if mn == -UNLIMITED else round(-mn, 2), "breakeven": sorted(set(bes))}
 
 
-def _close(model: float, pts: float, lot: int, tol: float) -> bool:
+def _close(model: float, pts: float, lot: int, tol: float, lots: float | None = None) -> bool:
     if model == UNLIMITED or pts == UNLIMITED:
         return model == pts
     m = abs(model)
-    return any(abs(m - abs(c)) <= max(tol * u, 0.01 * abs(c)) for c, u in ((pts, 1), (pts * lot, lot)))
+    ways = [(pts, 1), (pts * lot, lot)] + ([(pts * lot * lots, lot * lots)] if lots and lots != UNLIMITED else [])
+    return any(abs(m - abs(c)) <= max(tol * u, 0.01 * abs(c)) for c, u in ways)
 
 
 def mismatches(option: dict, *, lot_size: int | None, tol: float = 0.5) -> list[str]:
@@ -86,20 +96,20 @@ def mismatches(option: dict, *, lot_size: int | None, tol: float = 0.5) -> list[
     try:
         c = compute(legs)
     except (KeyError, TypeError, ValueError):
-        return ["calc mismatch: the legs cannot be recomputed (strike / price missing)"]
+        return []                                          # no leg prices (no chain): nothing to check - the legs show "-"
     lot = int(lot_size or 1)
+    lots = _first_num(option.get("lots"))
     out = []
     for key, mine in (("net_per_lot", c["net"]), ("max_profit", c["max_profit"]), ("max_loss", c["max_loss"])):
         v = _first_num(option.get(key))
         if v is None:
             out.append(f"calc mismatch: {key} not given (legs give {_show(mine)})")
-        elif not _close(v, mine, lot, tol):
+        elif not _close(v, mine, lot, tol, None if key == "net_per_lot" else lots):
             out.append(f"calc mismatch: {key} {_show(v)} vs legs {_show(mine)} pts"
                        + ("" if mine == UNLIMITED else f" / {_show(mine * lot)} per lot"))
-    lots = _first_num(option.get("lots"))
     nt, npl = _first_num(option.get("net_total")), _first_num(option.get("net_per_lot"))
     if None not in (lots, nt, npl) and UNLIMITED not in (lots, nt, npl) and \
-            abs(abs(nt) - abs(npl) * lots) > max(tol * lot, 0.01 * abs(nt)):
+            not any(abs(abs(nt) - abs(npl) * k * lots) <= max(tol * lot, 0.01 * abs(nt)) for k in (1, lot)):
         out.append(f"calc mismatch: net_total {_show(nt)} vs net_per_lot x lots {_show(abs(npl) * lots)}")
     model_be = sorted(_nums(option.get("breakeven")))
     if not (len(model_be) == len(c["breakeven"]) and all(abs(a - b) <= tol for a, b in zip(model_be, c["breakeven"]))):

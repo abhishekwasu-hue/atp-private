@@ -278,17 +278,19 @@ def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_stat
 
 def send_check(http, token: str, chat_id: str, res: dict, *, plan_status: str | None, trigger: str | None,
                cost_line: str | None, label: str = LABEL, keyboard: dict | None = None, margins: dict | None = None) -> dict:
-    """CHECK: the decision line first, then "trigger: <event>", the plan status, the cost line, the option trade per plan for
-    the read and each trade instrument (NIFTY and SENSEX) with broker margin and calc mismatch lines, then the model's
-    report if any; the keyboard on the last text message; then the 15m / 5m annotated charts if present."""
+    """CHECK (owner 10 Dec: "itke jast explanation chi aavashyakta nahi", "5 minute cha asta tar theek aahe"): the decision
+    line, "trigger: <event>", the plan status, the cost line, then the short Marathi card - the option trade details, broker
+    margin and calc lines are not repeated here (the card names the trade); the keyboard on the text; then the 5m chart
+    only (the 15m chart is still read by the model, not sent)."""
     if not res.get("ok") or not isinstance(res.get("json"), dict):
         return _failed(http, token, chat_id, res, cost_line, label, keyboard)
     obj = res["json"]
     head = head_html(_instrument(res), obj, track_line=None, margins=margins, mismatch=res.get("mismatch")).split("\n")
     meta = [html.escape(f"trigger: {trigger or '-'}")] + [html.escape(x) for x in (plan_word(plan_status), cost_line) if x]
-    text = "\n".join(head[:1] + meta + head[1:])
+    text = "\n".join(head[:1] + meta)
     if card_text(obj).strip():                                            # v1.8 card_mr (older answers: report_mr)
         text += "\n\n" + card_html(card_text(obj))
     replies = _texts(http, token, chat_id, text, label=label or None, keyboard=keyboard)
-    replies += _album(http, token, chat_id, list(res.get("charts") or []), label or None)
+    charts = [c for c in res.get("charts") or [] if c[0] == "5m"] or list(res.get("charts") or [])[-1:]
+    replies += _album(http, token, chat_id, charts, label or None)
     return _result(replies)
