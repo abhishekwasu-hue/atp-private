@@ -6,8 +6,13 @@ from __future__ import annotations
 from .frames import Frame, norm_tf
 
 STATUS = ("OK", "AMBIGUOUS", "UNVERIFIED")
-BUDGET = {"labels": 20, "zones": 3, "levels": 6, "lines": 2}      # prompt v2.1: plan area + 2 fresh zones; 2 book lines
-LEVEL_KINDS = ("invalidation", "deciding", "projection")
+BUDGET = {"labels": 20, "zones": 3, "levels": 9, "lines": 4}      # prompt v2.1: plan area + 2 fresh zones, 6 levels, 2 book
+# lines; prompt v2.9 (8f, owner 11 Dec): + 1 channel (2 lines) or 2 trend lines and 3 horizontal support / resistance levels
+LEVEL_KINDS = ("invalidation", "deciding", "projection", "support", "resistance")      # v2.9: classic S/R levels
+LINE_FAMILIES = ("elliott", "trendline", "channel_upper", "channel_lower")              # v2.9 (8f)
+CLASSIC = ("trendline", "channel_upper", "channel_lower")
+VERDICTS = ("PASS", "FIX")                                                              # v2.9 (0b): the REVIEW read
+REVIEW_ANSWERS = ("fixed", "kept")
 AT = ("high", "low")
 ACTIONS = ("TRADE_NOW", "WAIT", "NO_TRADE")
 PLAN_TYPES = ("A", "B")
@@ -99,6 +104,8 @@ def _draw(draw) -> list[str]:
             if not isinstance(x, dict) or not all(_num(x.get(k)) for k in ("from_bar", "to_bar")) or \
                     x.get("from_at") not in AT or x.get("to_at") not in AT:
                 e.append(f"draw.{tf}.lines[{i}] needs from_bar, from_at, to_bar, to_at")
+            elif x.get("family") is not None and x.get("family") not in LINE_FAMILIES:
+                e.append(f"draw.{tf}.lines[{i}].family must be one of {', '.join(LINE_FAMILIES)}")
         for i, x in enumerate(d.get("zones") or []):
             if not isinstance(x, dict) or not ((_num(x.get("low")) and _num(x.get("high"))) or
                                                (_num(x.get("proximal")) and _num(x.get("distal")))):
@@ -244,6 +251,54 @@ def method_mismatch(option) -> list[str]:
         if net <= 0:
             out.append(f"method mismatch: net {net:g} is not a credit (owner rule: net credit only)")
     return out
+
+
+def check_review(obj) -> list[str]:
+    """Prompt v2.9 (0b) REVIEW output: {verdict: PASS | FIX, findings: [{id, item, wrong, correct, rule}], recomputed: [...]}."""
+    if not isinstance(obj, dict):
+        return ["the output is not a JSON object"]
+    e: list[str] = []
+    if obj.get("verdict") not in VERDICTS:
+        e.append(f"verdict must be one of {', '.join(VERDICTS)}")
+    f = obj.get("findings")
+    if not isinstance(f, list) or any(not isinstance(x, dict) for x in f):
+        e.append("findings must be a list of {id, item, wrong, correct, rule}")
+    elif obj.get("verdict") == "FIX" and not f:
+        e.append("a FIX verdict needs its findings")
+    if obj.get("recomputed") is not None and not isinstance(obj["recomputed"], list):
+        e.append("recomputed must be a list")
+    return e
+
+
+def check_fix(obj, *, mode: str, chain: bool = True) -> list[str]:
+    """Prompt v2.9 (0b) FIX output: the complete answer in the analyst's schema plus review_response [{id, fixed | kept, why}]."""
+    e = check_check(obj, chain=chain) if mode == "CHECK" else check(obj, chain=chain)
+    rr = obj.get("review_response") if isinstance(obj, dict) else None
+    if not isinstance(rr, list) or any(not isinstance(x, dict) for x in rr):
+        e.append("review_response must be a list of {id, fixed | kept, why}")
+    return e
+
+
+def review_counts(fixed_obj: dict | None, findings: list) -> tuple[int, int]:
+    """(fixed, kept) from the FIX answer's review_response: an item is "kept" when the answer says kept, else fixed; a finding
+    the response does not mention counts as fixed (the complete answer replaced the analyst's)."""
+    answers = {}
+    for x in (fixed_obj or {}).get("review_response") or []:
+        if isinstance(x, dict):
+            said = {str(v).strip().lower() for v in x.values() if isinstance(v, str)}
+            answers[str(x.get("id"))] = "kept" if "kept" in said or x.get("kept") not in (None, False, "") else "fixed"
+    kept = sum(1 for f in findings if isinstance(f, dict) and answers.get(str(f.get("id"))) == "kept")
+    return len([f for f in findings if isinstance(f, dict)]) - kept, kept
+
+
+def review_line(verdict: str | None, fixed: int = 0, kept: int = 0, note: str | None = None) -> str:
+    """The card's first line (owner order): "Review: PASS" | "Review: 3 fixed" | "Review: 1 kept (analyst disagreed)"."""
+    if note:
+        return f"Review: {note}"
+    if verdict == "PASS":
+        return "Review: PASS"
+    parts = ([f"{fixed} fixed"] if fixed else []) + ([f"{kept} kept (analyst disagreed)"] if kept else [])
+    return "Review: " + (", ".join(parts) or "PASS")
 
 
 def _in(frame: Frame, bar) -> bool:

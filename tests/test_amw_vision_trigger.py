@@ -10,7 +10,7 @@ def answer(action="WAIT", t=None):
 
 class Trigger(unittest.TestCase):
     def test_prompt_is_v2_7(self):
-        self.assertEqual(files.PROMPT, "system_ew_v2.7.md")
+        self.assertEqual(files.PROMPT, "system_ew_v2.9.md")
 
     def test_the_wait_trigger_is_read_as_given(self):
         self.assertEqual(live.trigger_of(answer(t={"price": "25,777.30", "close": "above"})), {"price": 25777.3, "close": "above"})

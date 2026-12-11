@@ -34,9 +34,25 @@ class Settings:
     zoom_tfs: tuple[str, ...] = ("5m",)                      # addendum 6: these images start at the plan area / REZ base
     rsi_period: int | None = 14                               # owner (5 Dec): standard RSI 14; None = not checked
     check_timeframes: tuple[str, ...] = ("15m", "5m")         # CHECK reads the 15m and 5m charts only
+    review: bool = False                                      # prompt v2.9 (0b, owner 11 Dec): ATP's live reads turn it on
+    effort_review: str | None = None                          # None = the analyst mode's own effort
+    effort_review_check: str = "low"                          # owner: a TRADE_NOW CHECK is reviewed at low effort
 
     def effort_for(self, mode: str) -> str:
         return {"REVISE": self.effort_revise, "CHECK": self.effort_check, "LOCAL": self.effort_local}.get(mode, self.effort_full)
+
+    def review_effort(self, mode: str) -> str:
+        return self.effort_review_check if mode == "CHECK" else (self.effort_review or self.effort_for(mode))
+
+
+REVIEWED = ("FULL", "REVISE", "LOCAL")                      # owner 11 Dec: always; CHECK only when TRADE_NOW
+
+
+def needs_review(mode: str, obj: dict | None) -> bool:
+    """Owner order (prompt v2.9 0b): FULL, REVISE, LOCAL always; a CHECK only when its decision is TRADE_NOW."""
+    if mode in REVIEWED:
+        return True
+    return mode == "CHECK" and ((obj or {}).get("decision") or {}).get("action") == "TRADE_NOW"
 
 
 def cost_usd(model: str, u: dict) -> float:
@@ -47,6 +63,41 @@ def cost_usd(model: str, u: dict) -> float:
 
 def _add(a: dict, b: dict) -> dict:
     return {k: a.get(k, 0) + b.get(k, 0) for k in set(a) | set(b)}
+
+
+def _ask(client, req: dict, validate, acc: dict, model: str, on_usage, log: list, tag: str):
+    """One model answer with one schema retry (the same rule as the analyst read). Adds usage / cost / time / calls to
+    `acc`. Returns (obj, msg, req_used, note): obj None with a one-line note when the call failed, was declined or could
+    not be read twice."""
+    obj, error, msg, used = None, None, None, req
+    for attempt in (0, 1):
+        used = req if attempt == 0 else request.retry_request(req, msg, error)
+        try:
+            msg, secs = request.call(client, used)
+        except Exception as e:  # noqa: BLE001 - any API / network failure is one line
+            return None, msg, used, f"model call failed ({type(e).__name__})"
+        u = request.usage_of(msg)
+        acc["calls"] += 1
+        acc["seconds"] += secs
+        acc["usage"] = _add(acc["usage"], u)
+        c = cost_usd(getattr(msg, "model", model), u)
+        acc["cost_usd"] += c
+        if on_usage is not None:
+            on_usage(model, u, c)
+        if msg.stop_reason == "refusal":
+            return None, msg, used, "the model declined the read"
+        if msg.stop_reason == "max_tokens":
+            error = "the output was cut at the token limit; return a shorter JSON"
+        else:
+            obj, error = request.parse_json(request.text_of(msg))
+            if error is None:
+                errs = validate(obj)
+                error = "; ".join(errs) if errs else None
+        if error is None:
+            return obj, msg, used, None
+        log.append(f"{tag + ' ' if tag else ''}attempt {attempt + 1}: {error}")
+        obj = None
+    return None, msg, used, "the model output could not be read twice"
 
 
 def _frames(candles, as_of, s: Settings, close_at, log: list, timeframes=None) -> dict[str, frames.Frame]:
@@ -133,6 +184,49 @@ def in_range(obj: dict, shown: dict, elements: dict, owner: dict | None, log: li
     return kept, rng
 
 
+def review_and_fix(client, obj: dict, analyst_msg, analyst_req: dict, rv_req: dict, *, mode: str, chain: bool, s: Settings,
+                   on_usage=None, log: list | None = None) -> tuple[dict, dict]:
+    """Prompt v2.9 (0b, owner 11 Dec): REVIEW the analyst's answer in a separate call; PASS -> the answer as it is; FIX -> one
+    FIX answer (the analyst's own conversation + the findings), no second review. A review or FIX that fails never stops the
+    read: the analyst's answer goes out with the review line saying so, and `entry_ok` stays False (the auto entry waits for
+    a review: PASS, or the FIX answer still TRADE_NOW). Returns (final answer, review) with review = {"verdict", "findings",
+    "recomputed", "response", "fixed", "kept", "line", "note", "entry_ok", "analyst" (the analyst's answer when FIX replaced
+    it), "calls", "seconds", "cost_usd", "usage", "review_seconds", "fix_seconds"}."""
+    log = log if log is not None else []
+    rv = {"verdict": None, "findings": [], "recomputed": [], "response": [], "fixed": 0, "kept": 0, "line": None,
+          "note": None, "entry_ok": False, "analyst": None, "calls": 0, "seconds": 0.0, "cost_usd": 0.0, "usage": {},
+          "review_seconds": 0.0, "fix_seconds": 0.0}
+    got, _, _, note = _ask(client, rv_req, output.check_review, rv, s.model, on_usage, log, "review")
+    rv["review_seconds"] = rv["seconds"]
+    if got is None:
+        rv["note"] = f"not done - {note}"
+        rv["line"] = output.review_line(None, note=rv["note"])
+        return obj, rv
+    rv["verdict"], rv["findings"] = got["verdict"], [f for f in got.get("findings") or [] if isinstance(f, dict)]
+    rv["recomputed"] = [x for x in got.get("recomputed") or [] if isinstance(x, dict)]
+    if rv["verdict"] == "PASS":
+        rv["line"], rv["entry_ok"] = output.review_line("PASS"), True
+        return obj, rv
+    fix_req = {**analyst_req, "messages": list(analyst_req["messages"]) + [
+        {"role": "assistant", "content": analyst_msg.content},
+        {"role": "user", "content": [{"type": "text", "text": inputs.mode_text("FIX")},
+                                     {"type": "text", "text": inputs.findings_text(got)}]}]}
+    before = rv["seconds"]
+    fixed, _, _, note = _ask(client, fix_req, lambda o: output.check_fix(o, mode=mode, chain=chain), rv, s.model, on_usage,
+                             log, "fix")
+    rv["fix_seconds"] = rv["seconds"] - before
+    if fixed is None:
+        rv["note"] = f"{len(rv['findings'])} found, FIX failed ({note}) - analyst answer sent"
+        rv["line"] = output.review_line("FIX", note=rv["note"])
+        return obj, rv
+    rv["response"] = [x for x in fixed.get("review_response") or [] if isinstance(x, dict)]
+    rv["fixed"], rv["kept"] = output.review_counts(fixed, rv["findings"])
+    rv["line"] = output.review_line("FIX", rv["fixed"], rv["kept"])
+    rv["analyst"] = obj
+    rv["entry_ok"] = mode != "CHECK" or ((fixed.get("decision") or {}).get("action") == "TRADE_NOW")
+    return fixed, rv
+
+
 def redraw(instrument: str, candles: dict[str, list[dict]], as_of, obj: dict, *, settings: Settings | None = None,
            close_at: datetime | None = None, owner: dict | None = None) -> list[tuple[str, bytes]]:
     """Draw a saved answer again on the same frames (no model call): [(tf, png)]. `owner`: the owner's settings."""
@@ -147,7 +241,8 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
          vision_dir=None, close_at: datetime | None = None, budget_ok=None, on_usage=None,
          data: dict | None = None, mode: str = "FULL", plan: dict | None = None, correction: dict | None = None,
          history: list[dict] | None = None, typical_move=None, plan_status: str | None = None,
-         break_event: dict | None = None, effort: str | None = None, previous_layer: dict | None = None) -> dict:
+         break_event: dict | None = None, effort: str | None = None, previous_layer: dict | None = None,
+         review: bool | None = None) -> dict:
     """Returns {"ok", "status", "note", "json", "charts": [(tf, png)], "clean": [(tf, png)], "log", "usage", "cost_usd",
     "seconds", "calls", "prompt_version", "mismatch", "mode", "instrument"}. `data` (order 15, from the caller; data only):
     {"chain", "settings", "horizon", "track", "trades", "read_last"} - see inputs.py. "mismatch" = {plan index: [calc
@@ -164,7 +259,13 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     zones' distal lines and lines for ATP's break watcher).
     Owner 10 Dec (LOCAL keeps the plan): `previous_layer` = ATP's stored chart layer of the current plan; a LOCAL read keeps
     its 15m / 5m items (keep.py) except the ids the answer lists in "remove"; the result adds "changes" (the answer's
-    lines) and "removed" (the ids taken out)."""
+    lines) and "removed" (the ids taken out).
+    Prompt v2.9 (0b, owner 11 Dec): with `review` (default Settings.review; ATP's live reads turn it on) a FULL / REVISE /
+    LOCAL answer and a TRADE_NOW CHECK answer go to a separate REVIEW call (the JSON answer only, the same charts / tables /
+    chain, the same cached prefix); FIX -> one FIX answer from the analyst's own conversation; the result is the final answer
+    (mechanical checks run on it). The result adds "review" (see review_and_fix) and "read_cost_usd" / "read_seconds" (the
+    analyst read alone); "cost_usd" / "seconds" / "calls" are the totals. The final json carries "review" {line, verdict,
+    findings, recomputed, response} for the card and [Details]."""
     s = settings or Settings()
     mode = str(mode or "FULL").upper()
     res: dict = {"ok": False, "status": None, "note": None, "json": None, "charts": [], "clean": [], "log": [],
@@ -197,51 +298,37 @@ def read(instrument: str, candles: dict[str, list[dict]], as_of, *, client, sett
     kept = keep.earlier(previous_layer, shown) if mode == "LOCAL" and isinstance(previous_layer, dict) else {}
     res["clean"] = [(tf, frames.clean_png(f, instrument)) for tf, f in shown.items()]
     tables = [frames.table(f, instrument) for f in shown.values()]
+    ctx = mode_blocks(instrument, mode, data=data, plan=plan, plan_status=plan_status, correction=correction,
+                      history=history, typical_move=typical_move, break_event=break_event) \
+        + ([{"type": "text", "text": keep.earlier_text(kept)}] if mode == "LOCAL" and previous_layer is not None else [])
     content = request.content(vf, instrument, res["clean"], tables, trading_tf=s.trading_tf, rsi_period=s.rsi_period,
-                              inputs=input_blocks(instrument, data),
-                              extra=mode_blocks(instrument, mode, data=data, plan=plan, plan_status=plan_status,
-                                                correction=correction, history=history, typical_move=typical_move,
-                                                break_event=break_event)
-                              + ([{"type": "text", "text": keep.earlier_text(kept)}] if mode == "LOCAL" and previous_layer
-                                 is not None else []),
+                              inputs=input_blocks(instrument, data), extra=ctx,
                               examples=inputs.history_images(history) if mode in inputs.EXAMPLES_MODES else None)
     req = request.build(vf, content, model=s.model, effort=effort or s.effort_for(mode), max_tokens=s.max_tokens)
     chain = chain_given(data)
     if budget_ok is not None and not budget_ok(s.model):
         res["note"] = f"AMW vision {instrument}: vision budget reached, no read."
         return res
-    obj, error, msg = None, None, None
-    for attempt in (0, 1):
-        try:
-            msg, secs = request.call(client, req if attempt == 0 else request.retry_request(req, msg, error))
-        except Exception as e:  # noqa: BLE001 - any API / network failure is one line to the owner
-            res["note"] = f"AMW vision {instrument}: model call failed ({type(e).__name__})."
-            return res
-        u = request.usage_of(msg)
-        res["calls"] += 1
-        res["seconds"] += secs
-        res["usage"] = _add(res["usage"], u)
-        c = cost_usd(getattr(msg, "model", s.model), u)
-        res["cost_usd"] += c
-        if on_usage is not None:
-            on_usage(s.model, u, c)
-        if msg.stop_reason == "refusal":
-            res["note"] = f"AMW vision {instrument}: the model declined the read."
-            return res
-        if msg.stop_reason == "max_tokens":
-            error = "the output was cut at the token limit; return a shorter JSON"
-        else:
-            obj, error = request.parse_json(request.text_of(msg))
-            if error is None:
-                errs = output.check_check(obj, chain=chain) if mode == "CHECK" else output.check(obj, chain=chain)
-                error = "; ".join(errs) if errs else None
-        if error is None:
-            break
-        res["log"].append(f"attempt {attempt + 1}: {error}")
-        obj = None
+    def validate(o):
+        return output.check_check(o, chain=chain) if mode == "CHECK" else output.check(o, chain=chain)
+    obj, msg, used, note = _ask(client, req, validate, res, s.model, on_usage, res["log"], "")
     if obj is None:
-        res["note"] = f"AMW vision {instrument}: the model output could not be read twice."
+        res["note"] = f"AMW vision {instrument}: {note}."
         return res
+    res["read_cost_usd"], res["read_seconds"] = res["cost_usd"], res["seconds"]
+    if (s.review if review is None else review) and needs_review(mode, obj):   # prompt v2.9 (0b, owner 11 Dec)
+        extra = [{"type": "text", "text": inputs.mode_text("REVIEW")}, *ctx[1:],
+                 {"type": "text", "text": inputs.answer_text(mode, obj)}]
+        rv_content = request.content(vf, instrument, res["clean"], tables, trading_tf=s.trading_tf, rsi_period=s.rsi_period,
+                                     inputs=input_blocks(instrument, data), extra=extra,
+                                     examples=inputs.history_images(history) if mode in inputs.EXAMPLES_MODES else None)
+        rv_req = request.build(vf, rv_content, model=s.model, effort=s.review_effort(mode), max_tokens=s.max_tokens)
+        obj, res["review"] = review_and_fix(client, obj, msg, used, rv_req, mode=mode, chain=chain, s=s, on_usage=on_usage,
+                                            log=res["log"])
+        for k in ("calls", "seconds", "cost_usd"):
+            res[k] += res["review"][k]
+        res["usage"] = _add(res["usage"], res["review"]["usage"])
+        obj = {**obj, "review": {k: res["review"][k] for k in ("line", "verdict", "findings", "recomputed", "response")}}
     elements, log = output.mechanical(obj, shown)
     res["log"].extend(log)
     if mode == "LOCAL" and previous_layer is not None:          # owner 10 Dec: the earlier marking stays, only changes

@@ -47,6 +47,67 @@ YELLOW, VIOLET, LIGHT_BLUE = "#ffd54f", "#ce93d8", "#81d4fa"
 GREEN, RED, ORANGE, BLUE, WHITE = "#4caf50", "#ef5350", "#ffa726", "#42a5f5", "#e0e0e0"
 
 
+CLASSIC = ("trendline", "channel_upper", "channel_lower")     # prompt v2.9 (8f): classic lines (Murphy / ChartSchool)
+SR_KINDS = ("support", "resistance")
+
+
+def classic(line: dict) -> bool:
+    return str(line.get("family") or "").lower() in CLASSIC
+
+
+def tentative(line: dict) -> bool:
+    """8f: two touches = TENTATIVE (dashed), three or more = VALID (solid); `valid` false or touches < 3 = tentative."""
+    if line.get("valid") is False:
+        return True
+    t = line.get("touches")
+    return isinstance(t, (int, float)) and not isinstance(t, bool) and t < 3
+
+
+def line_colour(line: dict) -> str:
+    """Owner 11 Dec: support / lower line green, resistance / upper line red; a plain trend line by its slope (an up line
+    is support); an Elliott line keeps the white wave-line colour."""
+    fam = str(line.get("family") or "").lower()
+    if fam == "channel_lower":
+        return GREEN
+    if fam == "channel_upper":
+        return RED
+    if fam == "trendline":
+        return GREEN if float(line["p1"]) >= float(line["p0"]) else RED
+    return WHITE
+
+
+def _n_touches(x: dict) -> int | None:
+    t = x.get("touches")
+    return int(t) if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+
+
+def _also(line: dict) -> str:
+    """One line that is both an Elliott and a classic line is drawn once with both names (8f): the Elliott name = its kind
+    when that is not a classic word."""
+    k = str(line.get("kind") or "").strip()
+    return "" if not k or k.lower() in ("line", "trendline", "trend line", "channel", "channel_upper", "channel_lower",
+                                          "support", "resistance", "tl") else f" · {short_label(k)}"
+
+
+def line_tag(line: dict, value: float, tf: str) -> str:
+    """Tags (owner 11 Dec): "Channel low 25,640", "Channel high 26,120", "TL 25,700 (3)"; an Elliott line keeps its own tag."""
+    fam = str(line.get("family") or "").lower()
+    n = _n_touches(line)
+    if fam == "channel_lower":
+        return f"Channel low {tag_price(value)}{_also(line)}"
+    if fam == "channel_upper":
+        return f"Channel high {tag_price(value)}{_also(line)}"
+    if fam == "trendline":
+        return f"TL {tag_price(value)}{f' ({n})' if n else ''}{_also(line)}"
+    return short_tag(strip_tf(line.get("text") or line.get("kind") or "line", tf), tag_price(value))
+
+
+def sr_tag(level: dict) -> str:
+    """"S 25,350 (3x)" / "R 26,140 (2x)" (owner 11 Dec)."""
+    n = _n_touches(level)
+    return f"{'S' if level.get('kind') == 'support' else 'R'} {tag_price(level['price'])}{f' ({n}x)' if n else ''}"
+
+
 def degree_colour(label: dict) -> str:
     d = str(label.get("degree", "")).strip().lower()
     if d in ("0", "larger", "large", "higher") or d.startswith("larg"):
@@ -58,6 +119,8 @@ def degree_colour(label: dict) -> str:
 
 def level_colour(level: dict, last: float) -> str:
     k = level.get("kind")
+    if k in SR_KINDS:                                       # v2.9: support green, resistance red
+        return GREEN if k == "support" else RED
     if k == "invalidation":
         return RED
     if k == "deciding":
@@ -267,7 +330,7 @@ def in_view(el: dict, x0: int) -> dict:
         out["zones"].append({**z, "from_bar": max(x0, z["from_bar"])} if z.get("from_bar") is not None else z)
     for ln in el["lines"]:
         end = ln.get("extend_to_bar") if ln.get("extend_to_bar") is not None else ln["to_bar"]
-        if max(ln["to_bar"], end) < x0:
+        if max(ln["to_bar"], end) < x0 and not classic(ln):     # v2.9: a classic line is extended right - always shown
             continue
         if ln["from_bar"] < x0 and ln["to_bar"] != ln["from_bar"]:
             slope = (ln["p1"] - ln["p0"]) / (ln["to_bar"] - ln["from_bar"])
@@ -537,16 +600,22 @@ def annotated_png(frame: F.Frame, instrument: str, el: dict, obj: dict, view: Vi
                                                                    ("demand", "supply") else z.get("side", "area")), frame.tf)
             texts.append((short_tag(name, f"{tag_price(zlo)}-{tag_price(zhi)}"), (zlo + zhi) / 2, c))
         for ln in el["lines"]:
+            c = line_colour(ln)
+            style = (0, (6, 4)) if classic(ln) and tentative(ln) else "-"     # v2.9: tentative dashed, valid solid
             x1, y1 = ln["to_bar"], ln["p1"]
             if ln["to_bar"] != ln["from_bar"]:              # addendum 2: a wave line runs on to the right margin
                 slope = (ln["p1"] - ln["p0"]) / (ln["to_bar"] - ln["from_bar"])
                 x1, y1 = right, ln["p0"] + slope * (right - ln["from_bar"])
-                at_last = ln["p0"] + slope * (xl - ln["from_bar"])
-                texts.append((short_tag(strip_tf(ln.get("text") or ln.get("kind") or "line", frame.tf), tag_price(at_last)),
-                              y1, WHITE))
-            ax.plot([ln["from_bar"], x1], [ln["p0"], y1], color=WHITE, linewidth=1.4, alpha=0.85, zorder=4)
+                at_last = ln["p0"] + slope * (xl - ln["from_bar"])       # from the two anchors, never the model's value
+                texts.append((line_tag(ln, at_last, frame.tf), y1, c))
+            ax.plot([ln["from_bar"], x1], [ln["p0"], y1], color=c, linewidth=1.6 if classic(ln) else 1.4,
+                    linestyle=style, alpha=0.9 if classic(ln) else 0.85, zorder=4)
         for lv in el["levels"]:
             pv, c = float(lv["price"]), level_colour(lv, last)
+            if lv.get("kind") in SR_KINDS:                   # v2.9: a horizontal S/R line across the window
+                ax.plot([x0, right], [pv, pv], color=c, linewidth=1.3, alpha=0.8, zorder=3)
+                texts.append((sr_tag(lv), pv, c))
+                continue
             ax.plot([xl + 1, right], [pv, pv], color=c, linewidth=1.6, linestyle=(0, (5, 4)), zorder=4)
             texts.append((short_tag(strip_tf(lv.get("text") or lv["kind"], frame.tf), tag_price(pv)), pv, c))
         if el.get("expected_open") is not None:          # addendum 4: GIFT Nifty's implied open, a tag only (no bar there)

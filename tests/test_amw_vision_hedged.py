@@ -61,7 +61,7 @@ class Hedged(unittest.TestCase):
         self.assertFalse(any(x.startswith("SENSEX method mismatch") for x in lines))
 
     def test_the_runtime_prompt_is_v2_7_which_keeps_the_v1_9_rule(self):
-        self.assertEqual(files.PROMPT, "system_ew_v2.7.md")
+        self.assertEqual(files.PROMPT, "system_ew_v2.9.md")
 
 
 if __name__ == "__main__":

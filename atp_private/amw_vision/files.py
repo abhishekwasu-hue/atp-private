@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "AMW_VISION_DIR"
-PROMPT = "system_ew_v2.7.md"        # owner 10 Dec: v2.6 + LOCAL keeps the earlier marking (remove / changes); v2.6: decision.trigger_level; v2.5: strong zones + GIFT fallback
+PROMPT = "system_ew_v2.9.md"        # owner 11 Dec: v2.7 + 8f classic S/R / trend lines / channels + 0b REVIEW / FIX; v2.7: LOCAL keeps the earlier marking
 REFS = Path("references")
 _VERSION = re.compile(r"prompt_version:\s*([\w.-]+)")
 _REF_ROW = re.compile(r"^\|\s*(R\d+)\s*\|\s*([^|]+?\.(?:png|jpe?g|webp))\s*\|", re.IGNORECASE | re.MULTILINE)

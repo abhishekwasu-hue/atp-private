@@ -19,7 +19,8 @@ import json
 NOT_GIVEN = "not given"
 SIDE_KEYS = ("bid", "ask", "ltp", "iv", "delta", "oi")
 SETTING_NAMES = ("lots", "stop_loss_rule", "risk_reward", "exit_rules", "spread_width", "iv_high_threshold", "strike_rule",
-                 "allowed_structures", "relevance_multiplier", "relevance_pct")   # order 16 / addenda 2-3: owner settings, inputs only
+                 "allowed_structures", "relevance_multiplier", "relevance_pct",   # order 16 / addenda 2-3: owner settings, inputs only
+                 "sr_tolerance_pct")                                            # v2.9 (8f): "S/R tolerance %" (owner setting)
 VOL_WORDS = (("atm_iv", "ATM IV %"), ("atm_iv_percentile", "ATM IV percentile"), ("hv", "HV %"), ("iv_minus_hv", "IV - HV"),
              ("skew", "skew (OTM put IV - OTM call IV, points)"), ("india_vix", "India VIX"))
 TRACK_LAST = 20
@@ -175,8 +176,24 @@ PLAN_STATUS = ("APPROVED", "NOT_REVIEWED")
 HISTORY_LAST = 20
 
 
+REVIEW_MODES = ("REVIEW", "FIX")                 # prompt v2.9 (0b): run by the code after an analyst read
+
+
 def mode_text(mode: str) -> str:
     return f"Mode: {mode}."
+
+
+def answer_text(analyst_mode: str, answer: dict) -> str:
+    """Prompt v2.9 (0b) REVIEW: the analyst's JSON answer only (never its reasoning), with the mode it answered."""
+    body = json.dumps(answer, ensure_ascii=False, separators=(",", ":"))
+    return f"Analyst mode: {analyst_mode}. The analyst's JSON answer under review (you did not make it):\n{body}"
+
+
+def findings_text(review: dict) -> str:
+    """Prompt v2.9 (0b) FIX: the reviewer's findings (and its recomputed numbers) for the analyst's own answer."""
+    body = json.dumps({"findings": review.get("findings") or [], "recomputed": review.get("recomputed") or []},
+                      ensure_ascii=False, separators=(",", ":"))
+    return f"Reviewer's findings on your answer:\n{body}"
 
 
 def plan_text(mode: str, plan: dict, status: str | None = None) -> str:
