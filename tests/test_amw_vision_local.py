@@ -21,7 +21,7 @@ class Local(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_the_prompt_is_v2_7_and_local_is_a_mode(self):
-        self.assertEqual(files.PROMPT, "system_ew_v2.7.md")
+        self.assertEqual(files.PROMPT, "system_ew_v2.9.md")
         self.assertIn("LOCAL", inputs.MODES)
         self.assertEqual(run.Settings().effort_for("LOCAL"), "medium")
 

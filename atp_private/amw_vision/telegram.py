@@ -147,8 +147,9 @@ def plan_word(status: str | None) -> str | None:
     return PLAN_WORDS.get(str(status).upper().replace(" ", "_"), f"plan: {str(status).lower()}")
 
 
-def cost_text(cost_usd: float, day_total_usd: float, used: dict, caps: dict) -> str:
-    """'cost $1.84 · today $3.10 · FULL 1/1 REVISE 0/3 CHECK 1/4' (keys full / revise / check, any case)."""
+def cost_text(cost_usd: float, day_total_usd: float, used: dict, caps: dict, review_usd: float | None = None) -> str:
+    """'cost $1.84 · today $3.10 · FULL 1/1 REVISE 0/3 CHECK 1/4' (keys full / revise / check, any case). Prompt v2.9 (owner
+    11 Dec): with `review_usd` (the read was reviewed) the first part is 'read $1.84 + review $0.62'."""
     def get(d, k):
         d = d or {}
         return d.get(k, d.get(k.upper()))
@@ -158,7 +159,11 @@ def cost_text(cost_usd: float, day_total_usd: float, used: dict, caps: dict) -> 
         return "-" if c is None else f"{c:g}" if isinstance(c, (int, float)) else str(c)
 
     counts = " ".join(f"{k.upper()} {int(get(used, k) or 0)}/{cap(k)}" for k in ("full", "revise", "check"))
-    return f"cost ${float(cost_usd or 0):.2f} · today ${float(day_total_usd or 0):.2f} · {counts}"
+    if review_usd is not None:
+        first = f"read ${float(cost_usd or 0) - float(review_usd):.2f} + review ${float(review_usd):.2f}"
+    else:
+        first = f"cost ${float(cost_usd or 0):.2f}"
+    return f"{first} · today ${float(day_total_usd or 0):.2f} · {counts}"
 
 
 def broken_text(kind: str, level, close, label: str = LABEL) -> str:
@@ -253,10 +258,39 @@ def card_html(card: str) -> str:
     return report_html("", card).split("\n", 1)[-1] if card else ""
 
 
+def review_head(obj: dict) -> str:
+    """Prompt v2.9 (owner 11 Dec): the card's first line, "Review: PASS" | "Review: 3 fixed" | ...; "" when not reviewed."""
+    line = ((obj or {}).get("review") or {}).get("line") if isinstance((obj or {}).get("review"), dict) else None
+    return f"<b>{html.escape(str(line))}</b>\n" if line else ""
+
+
+def findings_html(obj: dict) -> str:
+    """[Details] (owner 11 Dec): the reviewer's findings - item, wrong -> correct, rule (and kept / fixed)."""
+    rv = (obj or {}).get("review") if isinstance((obj or {}).get("review"), dict) else {}
+    found = [f for f in rv.get("findings") or [] if isinstance(f, dict)]
+    if not rv.get("line"):
+        return ""
+    if not found:
+        return f"<b>{html.escape(str(rv['line']))}</b>"
+    said = {str(x.get("id")): x for x in rv.get("response") or [] if isinstance(x, dict)}
+    rows = []
+    for f in found:
+        r = said.get(str(f.get("id"))) or {}
+        kept = "kept" in {str(v).strip().lower() for v in r.values() if isinstance(v, str)} or \
+            r.get("kept") not in (None, False, "")
+        mark = " (kept)" if kept else ""
+        rows.append(f"• {html.escape(str(f.get('item') or f.get('id') or '-'))}: {html.escape(str(f.get('wrong') or '-'))}"
+                    f" -> {html.escape(str(f.get('correct') or '-'))} ({html.escape(str(f.get('rule') or '-'))}){mark}")
+    return f"<b>{html.escape(str(rv['line']))}</b>\n" + "\n".join(rows)
+
+
 def details_html(obj: dict) -> str:
-    """[Details] (fix 1): the model's details_mr as given (tables in <pre>); none -> one line saying so."""
+    """[Details] (fix 1): the model's details_mr as given (tables in <pre>); none -> one line saying so. Prompt v2.9: the
+    reviewer's findings follow."""
     d = str((obj or {}).get("details_mr") or "").strip()
-    return card_html(d) if d else "No details in this read."
+    body = card_html(d) if d else "No details in this read."
+    f = findings_html(obj)
+    return f"{body}\n\n{f}" if f else body
 
 
 def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_status: str | None, cost_line: str | None,
@@ -274,11 +308,11 @@ def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_stat
     if str(mode).upper() == "LOCAL" and res.get("changes") is not None:   # owner 10 Dec: only the changes + the 5m chart
         lines = [f"• {html.escape(x)}" for x in res["changes"]] or ["• no change to the marking"]
         replies = _album(http, token, chat_id, [c for c in res.get("charts") or [] if c[0] == "5m"], label or None)
-        replies += _texts(http, token, chat_id, "<b>Plan updated - changes:</b>\n" + "\n".join(lines)
+        replies += _texts(http, token, chat_id, review_head(obj) + "<b>Plan updated - changes:</b>\n" + "\n".join(lines)
                           + f"\n\n<i>{html.escape(meta)}</i>", label=label or None, keyboard=keyboard)
         return _result(replies)
     replies = _album(http, token, chat_id, list(res.get("charts") or []), label or None)
-    replies += _texts(http, token, chat_id, f"{card_html(card_text(obj))}\n\n<i>{html.escape(meta)}</i>",
+    replies += _texts(http, token, chat_id, f"{review_head(obj)}{card_html(card_text(obj))}\n\n<i>{html.escape(meta)}</i>",
                       label=label or None, keyboard=keyboard)
     return _result(replies)
 
@@ -294,7 +328,7 @@ def send_check(http, token: str, chat_id: str, res: dict, *, plan_status: str | 
     obj = res["json"]
     head = head_html(_instrument(res), obj, track_line=None, margins=margins, mismatch=res.get("mismatch")).split("\n")
     meta = [html.escape(f"trigger: {trigger or '-'}")] + [html.escape(x) for x in (plan_word(plan_status), cost_line) if x]
-    text = "\n".join(head[:1] + meta)
+    text = review_head(obj) + "\n".join(head[:1] + meta)
     if card_text(obj).strip():                                            # v1.8 card_mr (older answers: report_mr)
         text += "\n\n" + card_html(card_text(obj))
     replies = _texts(http, token, chat_id, text, label=label or None, keyboard=keyboard)

@@ -41,7 +41,7 @@ class Schema(unittest.TestCase):
         self.assertEqual((z["low"], z["high"], z["proximal"], z["distal"]), (103, 104, 103, 104))
 
     def test_budget_is_plan_area_plus_two_zones_and_two_lines(self):
-        self.assertEqual((output.BUDGET["zones"], output.BUDGET["lines"]), (3, 2))
+        self.assertEqual((output.BUDGET["zones"], output.BUDGET["lines"]), (3, 4))   # v2.9: + 1 channel or 2 trend lines
 
 
 class Band(unittest.TestCase):

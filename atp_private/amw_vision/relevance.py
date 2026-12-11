@@ -96,7 +96,14 @@ def keep(elements: dict[str, dict], frames: dict[str, Frame], rng: dict | None, 
                            f"{lo:.0f}-{hi:.0f}, dropped")
                 continue
             lines.append(ln)
-        out[tf] = {**el, "zones": zones, "lines": lines}
+        levels = []
+        for lv in el.get("levels") or []:              # v2.9 (8f, display): classic S/R only inside the range
+            p = _f(lv.get("price"))
+            if lv.get("kind") in ("support", "resistance") and p is not None and not lo <= p <= hi:
+                log.append(f"{tf} {lv.get('kind')} {p:g} outside the relevance range {lo:.0f}-{hi:.0f}, dropped")
+                continue
+            levels.append(lv)
+        out[tf] = {**el, "zones": zones, "lines": lines, "levels": levels}
     return out
 
 
@@ -113,8 +120,21 @@ def rez_edges(z: dict) -> tuple[float | None, float | None]:
     return (hi, lo) if s.startswith(("buy", "demand", "long")) else (lo, hi)
 
 
+def classic_valid(ln: dict) -> bool | None:
+    """8f: a classic line is VALID with 3+ touches (or `valid` true); None for an Elliott line (not a classic rule)."""
+    if str(ln.get("family") or "elliott").lower() == "elliott":
+        return None
+    t = ln.get("touches")
+    n = t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+    if ln.get("valid") is False:
+        return False
+    return (n is not None and n >= 3) or (ln.get("valid") is True and n is None)
+
+
 def watch_items(elements: dict[str, dict], frames: dict[str, Frame]) -> dict:
-    """{"zones": [{tf, kind, proximal, distal}], "lines": [{tf, tf_minutes, kind, text, value_last, slope, last_t}],
+    """{"zones": [{tf, kind, proximal, distal}], "lines": [{tf, tf_minutes, kind, text, value_last, slope, last_t, family,
+    touches, valid}] (v2.9: family elliott | trendline | channel_upper | channel_lower | support | resistance; a drawn S/R
+    level is a flat line; valid = the 8f rule for a classic line, None for an Elliott line),
     "rez": [{tf, side, proximal, distal}]} - the drawn demand / supply zones (one per kind and distal), the drawn lines and
     (addendum 6) the drawn refined entry zones (one per proximal and distal), for the watcher."""
     zones, lines, rez, seen = [], [], [], set()
@@ -141,7 +161,16 @@ def watch_items(elements: dict[str, dict], frames: dict[str, Frame]) -> dict:
             slope = 0.0 if ln["to_bar"] == ln["from_bar"] else (ln["p1"] - ln["p0"]) / (ln["to_bar"] - ln["from_bar"])
             lines.append({"tf": tf, "tf_minutes": TF_MINUTES[tf], "kind": str(ln.get("kind") or "line"),
                           "text": ln.get("close_beyond_means"), "value_last": round(line_value(ln, last_bar), 2),
-                          "slope": slope, "last_t": f.bars[-1]["t"].isoformat()})
+                          "slope": slope, "last_t": f.bars[-1]["t"].isoformat(),
+                          "family": str(ln.get("family") or "elliott").lower(), "touches": ln.get("touches"),
+                          "valid": classic_valid(ln)})
+        for lv in el.get("levels") or []:              # v2.9: a drawn S/R level, watched as a flat line
+            p = _f(lv.get("price"))
+            if lv.get("kind") in ("support", "resistance") and p is not None and ("sr", tf, p) not in seen:
+                seen.add(("sr", tf, p))
+                lines.append({"tf": tf, "tf_minutes": TF_MINUTES[tf], "kind": lv["kind"], "text": lv.get("text"),
+                              "value_last": round(p, 2), "slope": 0.0, "last_t": f.bars[-1]["t"].isoformat(),
+                              "family": lv["kind"], "touches": lv.get("touches"), "valid": True})
     return {"zones": zones, "lines": lines, "rez": rez}
 
 
@@ -150,6 +179,7 @@ __all__ = [
     "DEFAULT_MULTIPLIER",
     "DEFAULT_PCT",
     "band",
+    "classic_valid",
     "keep",
     "line_value",
     "rez_edges",
