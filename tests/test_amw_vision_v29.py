@@ -96,6 +96,17 @@ class Review(unittest.TestCase):
         self.assertFalse(r["review"]["entry_ok"])
         self.assertTrue(r["charts"])
 
+    def test_a_failed_analyst_call_logs_the_provider_reason(self):
+        class BadRequest(Exception):
+            status_code = 400
+            body = {"type": "error", "error": {"type": "invalid_request_error", "message": "Your  credit balance\nis too low"}}
+
+        r = self.read(Raising([BadRequest("Error code: 400")]))
+        self.assertFalse(r["ok"])
+        self.assertIn("model call failed (BadRequest)", r["note"])                      # the card keeps the type only
+        self.assertIn("attempt 1: model call failed: BadRequest 400: Your credit balance is too low", r["log"])
+        self.assertEqual(run.call_reason(RuntimeError("overloaded")), "RuntimeError: overloaded")
+
     def test_a_failed_fix_sends_the_analyst_answer_and_says_so(self):
         client = FakeClient([json.dumps(full_no_chain()), review("FIX", FINDINGS[:1]), "not json", "still not json"])
         r = self.read(client)
