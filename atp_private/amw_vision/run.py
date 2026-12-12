@@ -65,6 +65,18 @@ def _add(a: dict, b: dict) -> dict:
     return {k: a.get(k, 0) + b.get(k, 0) for k in set(a) | set(b)}
 
 
+def call_reason(e: Exception) -> str:
+    """The provider's own one-line reason for a failed call (e.g. an API 400's error message), for the owner's log only;
+    the card / Telegram note keeps just the error type."""
+    body = getattr(e, "body", None)
+    err = body.get("error") if isinstance(body, dict) else None
+    text = err.get("message") if isinstance(err, dict) else None
+    text = text or getattr(e, "message", None) or str(e)
+    code = getattr(e, "status_code", None)
+    out = f"{type(e).__name__}{f' {code}' if code else ''}: {' '.join(str(text).split())}"
+    return out[:300]
+
+
 def _ask(client, req: dict, validate, acc: dict, model: str, on_usage, log: list, tag: str):
     """One model answer with one schema retry (the same rule as the analyst read). Adds usage / cost / time / calls to
     `acc`. Returns (obj, msg, req_used, note): obj None with a one-line note when the call failed, was declined or could
@@ -75,6 +87,7 @@ def _ask(client, req: dict, validate, acc: dict, model: str, on_usage, log: list
         try:
             msg, secs = request.call(client, used)
         except Exception as e:  # noqa: BLE001 - any API / network failure is one line
+            log.append(f"{tag + ' ' if tag else ''}attempt {attempt + 1}: model call failed: {call_reason(e)}")
             return None, msg, used, f"model call failed ({type(e).__name__})"
         u = request.usage_of(msg)
         acc["calls"] += 1
