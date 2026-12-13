@@ -1,5 +1,22 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.24.0: owner G0 rounds 3-7 (the chart reading, the trade-side plan, the new move, Q1 from both sources)
+
+- Round 3: the alternate differs from the drawn count; weighed among clean counts; UNVERIFIED is a reading status.
+- Round 4: Q1 trend from the larger structure (a corrective working count gives the opposite trend, RANGE when the
+  larger is corrective too); the largest structure prefers counts whose legs subdivide cleanly, else the unresolved
+  legs are named and the next degree is the working count; degree-1 labels as one whole pattern inside the forming
+  wave; action area = nearest retracement + nearest swing of the trend leg, no tolerance.
+- Round 5: R10 trade-side panel invalidation (the correction's end; the count's own as count_invalidation); R11 the
+  new move after a completed correction counted top-down (new_move, PR / TR); R12 Q1-side Next levels or the reason.
+- Round 6: R-D3 on every count (expanding diagonal 3 > 1 AND 4 > 2); R13 a new trend starts with an impulse or a
+  leading diagonal, else AMBIGUOUS "new_move_corrective"; R14 move_points drawn on every chart holding the pattern.
+- Round 7: F1 `components_subdivide` (W, Y (Z) each a corrective three; three single legs stay A-B-C); F2 counts
+  re-read against the smallest timeframe's closed bars after their own last bar; F3 plan after a completed correction
+  (area, commitment condition, Next, Invalid; the commitment text in `pending`); F4 Q1 from the larger EW structure
+  AND the price structure - differ -> AMBIGUOUS "trend_disagree" with both and the deciding level, and (owner answer
+  to Q112) the plan still shown on the EW side with `plan.q1_note`.
+
 ## 0.23.0: owner G0 round 1, the chart reading (top-down count, consistency check, highest-weight primary)
 
 - Owner G0 round 2 ("Default yes"): R6 - a W-X-Y(-X-Z) count whose Y (Z) has not gone beyond W's (Y's) end is AMBIGUOUS

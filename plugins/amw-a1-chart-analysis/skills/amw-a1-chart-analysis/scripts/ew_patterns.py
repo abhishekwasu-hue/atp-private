@@ -156,4 +156,5 @@ def subdivision_evidence(count: dict, lower_pivots: Sequence[Pivot] | None, vali
             entry = {"leg": k + 1, **entry}
         legs.append(entry)
     count["subdivisions"] = legs if any(isinstance(e, dict) for e in legs) else UNVERIFIED
+    count["evidence_read"] = True                          # owner G0 round 7 F1: the legs were read (ew_rules)
     return count

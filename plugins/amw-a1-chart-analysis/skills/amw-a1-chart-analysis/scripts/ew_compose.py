@@ -174,6 +174,7 @@ class Composer:
         if judge is not None:
             return judge(count)
         forms = [s["pattern"] if s else None for s in subs]
+        count["evidence_read"] = True                       # owner G0 round 7 F1: a single leg is no W / Y here
         children = subs if all(subs) and name.startswith(("double_", "triple_")) else None
         judged = validate_count(count, self.policy, complete=not run_forming, forms=forms, children=children)
         if judged["status"] == FAIL or judged["status"] not in _RANK:
