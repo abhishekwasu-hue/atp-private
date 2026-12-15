@@ -47,6 +47,11 @@ def to_readings(readings, contract, to_atp):
         if r.get("move_points") and "move_points" in fields:
             extra["move_points"] = tuple(contract.CountLabel(at=_at(x["t"]), price=float(x["price"]), label=str(x["label"]),
                                                              degree=1) for x in r["move_points"][:6])
+        # AMW-SELFREVIEW: the engine's own review line, cut to the contract's size (an ATP contract with the field only)
+        note = r.get("note")
+        if isinstance(note, str) and note.startswith("Review: ") and "review_note" in fields:
+            cap = int(getattr(contract, "MAX_REVIEW_NOTE_CHARS", 160))
+            extra["review_note"] = note if len(note) <= cap else note[:cap - 3].rstrip() + "..."
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
         trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:
