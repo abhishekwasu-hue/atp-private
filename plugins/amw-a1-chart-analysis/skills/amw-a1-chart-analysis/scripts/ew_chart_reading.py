@@ -370,6 +370,24 @@ def plan_levels(move: dict | None, count_anchors: list, end: tuple[int, float], 
     return ahead[:2], (None if ahead else ("passed" if cand else "none"))
 
 
+def current_of(td: dict) -> dict | None:
+    """The count build() draws as the current one: the first of the ranked pool unless that is the largest structure,
+    else the count that follows the largest (when it is in the pool), else the largest itself."""
+    largest = td.get("_largest")
+    pool = td.get("_pool") or []
+    current = pool[0] if pool and pool[0] is not largest else (td.get("_following") or largest)
+    if current is not largest and not any(c is current for c in pool):
+        current = largest
+    return current
+
+
+def count_key(count: dict | None) -> tuple | None:
+    """A count's identity for the self-review (AMW-SELFREVIEW R1): its pattern and its anchors (time, price)."""
+    if not count:
+        return None
+    return (str(count.get("pattern")), tuple((int(a[0]), round(float(a[1]), 4)) for a in count.get("anchors") or []))
+
+
 def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: int | None = None,
           decide: bool = False) -> dict:
     """The chart reading of one timeframe from ew_topdown.analyze's output (with its private keys). `rows` may run past
@@ -384,10 +402,7 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: i
     largest = td.get("_largest")
     if not largest or not rows:
         return empty
-    pool = td.get("_pool") or []
-    current = pool[0] if pool and pool[0] is not largest else (td.get("_following") or largest)
-    if current is not largest and not any(c is current for c in pool):
-        current = largest
+    current = current_of(td)
     last = _f(rows[-1], "close")
     a = current["anchors"]
     p = [float(x[1]) for x in a]
@@ -899,7 +914,26 @@ def plan_of(r: dict, q1: int, rows: list) -> dict | None:
 def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
     """The chart reading of every timeframe in `frames` ({timeframe: closed bars}), larger timeframe first: each one's
     top-down structure is the next smaller one's context (prompt 12 X2.5; owner G0 round 1 D2: the daily count is the
-    context of 1 hour / 15 min / 5 min). Only bars closed at `cutoff` are read. A timeframe that fails is left out."""
+    context of 1 hour / 15 min / 5 min). Only bars closed at `cutoff` are read. A timeframe that fails is left out.
+    AMW-SELFREVIEW: the final read is always self-reviewed - review -> fix -> re-review (ew_selfreview.reviewed) - and
+    carries `review` and its one-line `note` on every timeframe."""
+    import ew_selfreview as SR
+    drops: dict = {}
+
+    def rebuild(drop: dict) -> tuple[dict, dict]:
+        for tf, keys in (drop or {}).items():
+            drops.setdefault(tf, set()).update(keys)
+        return _read(frames, data, cutoff, drop=drops)
+    out, ctx = _read(frames, data, cutoff)
+    return SR.reviewed(out, ctx, rebuild=rebuild)
+
+
+def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
+          drop: dict | None = None) -> tuple[dict, dict]:
+    """readings() before its self-review: (the read, its context for the review - each timeframe's own closed bars, key
+    swings, the policy and the count each timeframe draws). `drop` ({timeframe: {count_key}}): counts the self-review
+    removed (AMW-SELFREVIEW R1) - left out of that timeframe's ranked pool, so the next one of the engine's own ranked
+    list is drawn."""
     import ew_topdown as TD
     from ew_counts import _row
     from ew_types import Policy
@@ -913,12 +947,22 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
     finest = order[-1] if order else None
     live_of = {tf: rows_of[tf] + ([r for r in rows_of[finest] if r["t"] > rows_of[tf][-1]["t"]] if tf != finest else [])
                for tf in order}
-    out, context, swings_of, work_of = {}, None, {}, {}
+    out, context, swings_of, work_of, key_of = {}, None, {}, {}, {}
+    ctx = {"rows_of": rows_of, "live_of": live_of, "swings_of": swings_of, "policy": policy, "key_of": key_of,
+           "order": order}
     for tf in order:
         rows = rows_of[tf]
         try:
             td = TD.analyze(rows, policy, context=context)
             td["_pool"] = clean_first(td.get("_pool") or [])
+            gone = (drop or {}).get(tf) or set()
+            if gone:
+                td["_pool"] = [c for c in td["_pool"] if count_key(c) not in gone]
+                if count_key(td.get("_following")) in gone:
+                    td["_following"] = None
+                if count_key(td.get("_largest")) in gone:
+                    td["_largest"] = None                 # no structure left on this timeframe: the next one draws
+            key_of[tf] = count_key(current_of(td)) if td.get("_largest") else None
             # owner G0 round 2b fix 3: the primary and the alternate are weighed among the counts whose legs pass when any
             # does (discrimination re-orders by weight, so the clean-first order alone would be lost there)
             clean = [c for c in td["_pool"] if c and not leg_problems(c, forming=not c.get("complete"))]
@@ -993,7 +1037,7 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
                     out[tf]["area"] = areas.get(tf)
                     out[tf]["plan"] = pl
                     out[tf]["commitment"] = ((pl or {}).get("q4") or {}).get("text")
-            return out
+            return out, ctx
         for tf in order:                                       # F3: the plan on every chart of the one count
             if tf in out and order.index(tf) >= order.index(top_tf):
                 plan = plan_of(out[tf], q1, [SimpleNamespace(**r) for r in live_of[tf]])
@@ -1001,4 +1045,4 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
                     plan["q1_note"] = out[tf]["q1_note"]          # Q112: the difference travels with the plan
                 out[tf]["plan"] = plan
                 out[tf]["commitment"] = ((plan or {}).get("commitment") or {}).get("text")
-    return out
+    return out, ctx

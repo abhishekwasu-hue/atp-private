@@ -203,7 +203,9 @@ class F4TrendFromBoth(unittest.TestCase):
             plan = r.get("plan")
             self.assertIsNotNone(plan, tf)
             self.assertEqual(plan["side"], "up")
-            self.assertEqual(plan["q1_note"], "Trend: EW up, price structure down, decides 1234.50")
+            # AMW-SELFREVIEW R9: the note names the deciding level of record (the one the chart draws)
+            self.assertEqual(plan["q1_note"], f"Trend: EW up, price structure down, decides {r['deciding_level']:.2f}")
+            self.assertEqual(r["q1_note"], plan["q1_note"])
             self.assertIsNone(FORBIDDEN.search(plan["q1_note"]))
 
 
