@@ -428,3 +428,29 @@ def test_readings_map_the_new_move_points_where_atp_draws_them():
 
     (got,) = to_readings({"1H": r}, New, A.TO_ATP)
     assert [(p.label, p.price, p.degree) for p in got.move_points] == [("1", 1.5, 1), ("2", 1.2, 1)]
+
+
+def test_readings_map_the_engine_review_line_where_atp_knows_it():
+    """AMW-SELFREVIEW: the reading's own review line reaches an ATP contract with `review_note`, cut to its size; an
+    older contract gets none, and a note that is not a review line is never passed."""
+    from atp_private.amw_a1.readings import to_readings
+    r = {"status": "PRIMARY", "trend": "up", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": [], "note": "Review: FIX - R4 pending; R9 Decides 15m"}
+
+    class New:
+        MAX_REVIEW_NOTE_CHARS = 30
+
+        class ChartReading(NS):
+            __dataclass_fields__ = {"review_note": None}
+        CountLabel = KeyPoint = NS
+
+    class Old:
+        ChartReading = CountLabel = KeyPoint = NS
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert got.review_note == "Review: FIX - R4 pending; R..." and len(got.review_note) == 30
+    (short,) = to_readings({"1H": {**r, "note": "Review: PASS"}}, New, A.TO_ATP)
+    assert short.review_note == "Review: PASS"
+    (other,) = to_readings({"1H": {**r, "note": "some other note"}}, New, A.TO_ATP)
+    assert not hasattr(other, "review_note")
+    (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
+    assert not hasattr(old, "review_note")
