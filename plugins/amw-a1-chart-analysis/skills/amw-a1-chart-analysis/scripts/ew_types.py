@@ -227,6 +227,32 @@ class Policy:
     # Prompt 10/11 S1 (golden harness, OPEN_QUESTIONS Q73-Q88). CP2: the top two counts are shown as a pair with the
     # deciding level when their weights differ by at most `alternate_margin` (weight points, 0-100 scale).
     alternate_margin: float = 15.0
+    # AMW-PARITY (owner decisions PAR-D2 / D3 / D4; ew_plan): the analyst's plan in the chart reading. `prompt_plan` False
+    # keeps the earlier reading (G0 rounds: "range" Q1, two-member area, plan_of). Timeframe keys are the plugin's own
+    # ("1D", "1H", "15m", "5m"): the plan is worked on `plan_timeframe`, its commitment candle on `trigger_timeframe`.
+    # Relevance range (owner settings, the same defaults as the vision path): `relevance_bars` daily bars x
+    # `relevance_multiplier`, or `relevance_pct` % of the last price, the larger. `plan_rsi_period`: the user's RSI period
+    # (None = RSI divergence is not evaluated, as the prompt: "if RSI is given"); `divergence_width`: bars each side of
+    # a correction swing. A correction is slower when its points per bar / the corrected leg's < `correction_slower_ratio`;
+    # a commitment candle's body is at least `commitment_body_share` of its range.
+    # Owner ZONE-1C: a plan zone spans ONE candle - the origin candle of the move (the last base candle before the
+    # departure) on the zone's own timeframe, never a merged base; `zone_span` "wick" = its high to low (default,
+    # owner question ZONE-1C-Q1), "body" = its open to close.
+    prompt_plan: bool = True
+    plan_timeframe: str = "15m"
+    trigger_timeframe: str = "5m"
+    daily_timeframe: str = "1D"
+    zone_timeframes: tuple = ("15m", "1H")
+    rez_timeframes: tuple = ("5m", "15m")
+    plan_rsi_timeframe: str = "15m"
+    relevance_bars: int = 10
+    relevance_multiplier: float = 1.0
+    relevance_pct: float = 2.0
+    plan_rsi_period: int | None = None
+    divergence_width: int = 2
+    correction_slower_ratio: float = 1.0
+    commitment_body_share: float = .5
+    zone_span: str = "wick"
     # GT4: a label matches when its x is within `golden_x_tol` of the image width and its price within the case's read
     # tolerance (`golden_price_tol` x the chart's price span when the expected file gives none). `golden_alt_rank` =
     # how many ranked counts below the primary count as "alternate" for ALT_MATCH.
@@ -306,6 +332,11 @@ class Policy:
     extract_min_candles: int = 10
 
     def __post_init__(self):
+        if self.relevance_bars < 1 or self.relevance_multiplier <= 0 or self.relevance_pct <= 0 \
+                or (self.plan_rsi_period is not None and int(self.plan_rsi_period) < 2) or self.divergence_width < 1 \
+                or self.correction_slower_ratio <= 0 or not 0 <= self.commitment_body_share <= 1 \
+                or self.zone_span not in ("wick", "body"):
+            raise ValueError("Invalid plan (AMW-PARITY) policy")
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
             raise ValueError("break_semantics must be CLOSED_BAR or INTRABAR")
         if self.entry_style not in ("CONSERVATIVE", "MODERATE", "AGGRESSIVE"):
