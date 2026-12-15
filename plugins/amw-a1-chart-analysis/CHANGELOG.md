@@ -1,5 +1,23 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.27.0: AMW-SELFREVIEW - the chart reading reviews itself (review -> fix -> re-review)
+
+- `ew_selfreview.review(read, rows_by_tf, policy)` -> `{verdict: PASS | FIX, findings: [{id, item, wrong, correct,
+  rule}]}`, `fix(read, findings)` -> the corrected read; `readings()` always returns the reviewed read (at most
+  `MAX_PASSES` fix rounds, `MAX_REBUILDS` count rebuilds, then a final re-review). Every timeframe's reading carries
+  `review` {verdict, findings, fixed, final, left} and `note` ("Review: PASS" / "Review: FIX - <list>").
+- Checks: R1 the drawn count re-run through `ew_rules.validate_count` (a FAIL drops that count; the next of the ranked
+  pool is drawn); R2 labels on the swing's true bar high / low, one notation per degree (moved to the extreme candle);
+  R6 areas on the plan's side from two agreeing kinds within `cluster_tolerance` x the corrected leg, zones FRESH /
+  STRONG / one candle, the REZ inside the area (removed on a failure); R4 / R5 Invalid, Decides and Next on their sides,
+  one side on every timeframe, READY recomputed step by step (WAIT with the reason named); R9 no structure tags, no
+  label over another (a peak and a trough label on one bar do not overlap), stated levels equal drawn levels; R10
+  every level traces to a bar price or a computed measurement (removed otherwise). No new setting, no trading rule.
+- Report card (measures only): `grade` / `summary` grade past reads forward (area reached, Invalid broken first, READY
+  resolved with / against the plan) with `ew_track`'s crossing rule; CLI `python scripts/ew_selfreview.py BARS.json`.
+- `ew_chart_reading`: `current_of` / `count_key` and `_read(..., drop=)` (the read before its review); the read before
+  the review is unchanged.
+
 ## 0.26.0: AMW-PARITY - the chart reading's plan the way the AMW A1 analyst reads it (owner decisions PAR-D1..D5)
 
 - PAR-D2: Q1 is always a direction when a count exists (`ew_plan.decided_q1`): a correction inside a larger correction
