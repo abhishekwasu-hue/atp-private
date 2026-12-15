@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 
 NAME = "amw_a1"
 MODEL_ID = "amw_a1.setup_confirmed"
+PLAN_MODEL_ID = "amw_a1.plan_ready"                    # AMW-PARITY: the reading's plan READY (opt-in, plan_signals)
 PROFILES = {"SCALPING": ("15m", "5m", "1m"), "INTRADAY": ("1H", "15m", "5m"), "SHORT_SWING": ("1D", "4H", "1H"),
             "SWING": ("1W", "4H", "1H"), "POSITIONAL": ("1W", "1D", "4H")}          # the plugin's signals.PROFILES (checked by a test)
 # Owner G0 round 1, D2 (provisional default): the daily count is drawn and is the higher-timeframe context of the intraday
@@ -71,7 +72,8 @@ def child_request(request):
     return {"instrument": request.symbol, "as_of": int(request.as_of.timestamp()), "profile": profile, "timeframes": list(tfs),
             "ohlc": ohlc, "context": context, "rsi_period": settings.get("rsi_period"), "rsi_tf": settings.get("rsi_tf", "15m"),
             "zone_options": settings.get("zone_policy") or {}, "no_target_reward_risk": settings.get("no_target_reward_risk"),
-            "minimum_clearance": settings.get("minimum_clearance")}
+            "minimum_clearance": settings.get("minimum_clearance"),
+            "relevance_multiplier": settings.get("relevance_multiplier"), "relevance_pct": settings.get("relevance_pct")}
 
 
 def run_child(payload, timeout=TIMEOUT_S):
@@ -132,8 +134,11 @@ class Provider:
                                 entry_zone=C.PriceRange(min(zone["low"], zone["high"]), max(zone["low"], zone["high"])), card=card,
                                 invalidation=None if out.get("invalidation") is None else float(out["invalidation"]),
                                 instance_id=f"{side}:{zone['low']}:{zone['high']}:{zone.get('confirmed')}:{setup.get('visit')}"),)
+        signals += plan_signals(out, payload, request, C, SignalStructure, exec_tf)
         from atp_private.amw_a1.drawables import to_drawables
-        drawn = to_drawables(out.get("items"), C, TO_ATP) if hasattr(C, "Drawable") else ()
+        # PAR-D1: settings {"drawables": "plan"} -> only the reading's plan is drawn (ew_plan / _child.plan_items)
+        src = out.get("plan_items") if settings_of(request).get("drawables") == "plan" else out.get("items")
+        drawn = to_drawables(src, C, TO_ATP) if hasattr(C, "Drawable") else ()
         extra = {"drawables": drawn} if drawn else {}
         if hasattr(C, "ChartReading"):
             from atp_private.amw_a1.readings import to_readings
@@ -141,6 +146,38 @@ class Provider:
             if got:
                 extra["chart_readings"] = got
         return C.EngineResult(interface=1, version=self.version, areas=tuple(areas), signals=signals, **extra)
+
+
+def settings_of(request):
+    return dict(getattr(request, "settings", None) or {})
+
+
+def plan_signals(out, payload, request, C, SignalStructure, exec_tf):
+    """AMW-PARITY (PAR-D3 / D4), only with the user's setting {"plan_signals": true}: the reading's plan (worked on 15 min)
+    READY on the newest closed bar of its trigger timeframe (5 min) - trend, area, weakening correction, commitment
+    candle (ew_plan) - as one signal of its own model on the plan side; its entry zone is the REZ, else the area; its
+    invalidation is the reading's. Without the setting nothing changes (the breakout-retest signal stays the only one)."""
+    plan = out.get("plan") or {}
+    q4 = plan.get("q4") or {}
+    tf = TO_ATP.get(plan.get("trigger_timeframe"))
+    if not settings_of(request).get("plan_signals") or q4.get("status") != "READY" or tf != exec_tf:
+        return ()
+    if plan.get("trigger_t") != payload["as_of"]:
+        return ()
+    band = plan.get("rez") or plan.get("area") or {}
+    if band.get("low") is None or band.get("high") is None:
+        return ()
+    side = "buyer" if plan.get("side") == "up" else "seller"
+    evidence = (("bullish_divergence" if side == "buyer" else "bearish_divergence",)
+                if (plan.get("weakening") or {}).get("divergence") else ())
+    card = SignalStructure(trend=plan.get("side"), side=side, timeframe=tf, setup="trend_continuation",
+                           steps=("pullback_reached_area" if side == "buyer" else "rally_reached_area",),
+                           evidence=evidence)
+    lo, hi = min(band["low"], band["high"]), max(band["low"], band["high"])
+    inval = plan.get("invalid")
+    return (C.Signal(model_id=PLAN_MODEL_ID, timeframe=tf, bar_end=request.as_of, side=side,
+                     entry_zone=C.PriceRange(lo, hi), card=card, invalidation=None if inval is None else float(inval),
+                     instance_id=f"plan:{side}:{lo}:{hi}:{plan.get('trigger_t')}"),)
 
 
 def get_provider():

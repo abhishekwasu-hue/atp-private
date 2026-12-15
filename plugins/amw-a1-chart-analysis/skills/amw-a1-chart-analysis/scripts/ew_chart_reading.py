@@ -57,6 +57,12 @@ R17 Owner G0 round 7 F3: after a completed correction against Q1, or with price 
    commitment candle's condition, Next, Invalid (plan_of).
 R18 Owner G0 round 7 F4: Q1 = the larger EW structure AND the higher timeframe's price structure; differ -> AMBIGUOUS
    with both and the deciding level (combined_q1); owner Q112 answer: the plan stays on the EW side with that note.
+R19 AMW-PARITY (owner decisions PAR-D2 / D3 / D4, Policy.prompt_plan): Q1 is always a direction when a count exists
+   (ew_plan.decided_q1: a correction inside a correction takes the trend the larger one corrects - never "range");
+   the plan of record is ew_plan.plan - area from independent measurements, FRESH + STRONG zones, one REZ, the
+   weakening correction, the commitment candle on the trigger timeframe, READY / WAIT / NO_TRADE - attached to every
+   chart of the one count as `plan` (its Q4 words in `commitment`). readings() is the ONE function whose structured
+   output holds the whole read (count, areas, plan, READY / WAIT, invalidation and deciding levels).
 Next levels (Q6, the next leg): for a forming wave that carries the trend, its own book projections (ew_engine.count_levels
 on the anchors before it) not yet reached; for a forming correction (2, 4, B, X), the projections of the leg after it with
 the correction's extreme as its provisional end; nearest first, at most two; after a complete count, Policy.prior_retracements of the whole count
@@ -364,10 +370,13 @@ def plan_levels(move: dict | None, count_anchors: list, end: tuple[int, float], 
     return ahead[:2], (None if ahead else ("passed" if cand else "none"))
 
 
-def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: int | None = None) -> dict:
+def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: int | None = None,
+          decide: bool = False) -> dict:
     """The chart reading of one timeframe from ew_topdown.analyze's output (with its private keys). `rows` may run past
     this timeframe's own last closed bar (`own_last`) with the smallest timeframe's closed bars (round 7 F2): a label
-    there is drawn on this chart's last closed bar (the wave so far, provisional)."""
+    there is drawn on this chart's last closed bar (the wave so far, provisional). `decide` (AMW-PARITY PAR-D2,
+    readings() with Policy.prompt_plan): Q1 is always a direction when a count exists (ew_plan.decided_q1), never
+    "range"."""
     from ew_engine import count_levels
     empty = {"status": "NONE", "trend": None, "larger": None, "wave": None, "labels": [], "invalidation": None,
              "next": [], "deciding_level": None, "alternate": None, "reasons": [], "key_highs": [], "key_lows": [],
@@ -524,6 +533,9 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: i
     unresolved = unresolved_legs(largest) if current is not largest else []
     resolved = largest if not unresolved and not forming_leads else None   # fix 2: the forming reading replaces it
     q1 = q1_trend(current, resolved if current is not largest else None)
+    if decide and not q1:
+        from ew_plan import decided_q1
+        q1 = decided_q1(current, resolved if current is not largest else None)
     # R1: degree 0 = the largest structure, then the current count; degree 1 only inside the forming parent leg.
     # R9: each pattern keeps all its leg labels or is left out whole (the larger one first when over MAX_LABELS).
     groups = [_labels(current, 0, forming=not complete)]
@@ -577,7 +589,7 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: i
         reasons.append("leg_subdivision")
     calm = {"largest_unresolved"}                         # a note in Details, not a doubt about the working count
     return {"status": "UNVERIFIED" if unverified else ("AMBIGUOUS" if set(reasons) - calm else "PRIMARY"),
-            "trend": "up" if q1 > 0 else "down" if q1 < 0 else "range",
+            "trend": "up" if q1 > 0 else "down" if q1 < 0 else (None if decide else "range"),
             "larger": {"pattern": lg.get("pattern"), "direction": "up" if (lg.get("direction") or 0) > 0 else "down"} if lg else None,
             "unresolved": {"pattern": largest["pattern"], "direction": "up" if _direction(largest) > 0 else "down",
                            "legs": unresolved} if unresolved else None,
@@ -911,7 +923,8 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
             # does (discrimination re-orders by weight, so the clean-first order alone would be lost there)
             clean = [c for c in td["_pool"] if c and not leg_problems(c, forming=not c.get("complete"))]
             disc = TD.discrimination(clean or td["_pool"], float(rows[-1]["close"]), policy)
-            out[tf] = build(td, [SimpleNamespace(**r) for r in live_of[tf]], policy, disc=disc, own_last=int(rows[-1]["t"]))
+            out[tf] = build(td, [SimpleNamespace(**r) for r in live_of[tf]], policy, disc=disc, own_last=int(rows[-1]["t"]),
+                            decide=policy.prompt_plan)
             swings_of[tf] = td.get("_key_swings") or []
             work_of[tf] = td.get("_work_swings") or swings_of[tf]
             if td.get("largest"):
@@ -960,6 +973,27 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
             for tf in order:
                 if tf in out and order.index(tf) >= order.index(top_tf):
                     out[tf]["move_points"] = move_points(a, rows_of[used], rows_of[tf], names)
+        if policy.prompt_plan:
+            # AMW-PARITY (PAR-D3 / D4): the analyst's plan - worked on the plan timeframe, the commitment candle on the
+            # trigger timeframe; each timeframe's own area from its own bars, swings and zones (never merged)
+            import ew_plan
+            labels_of = {tf: out[tf].get("labels") or [] for tf in order if tf in out}
+            zp = (data or {}).get("zone_policy") or {}
+            try:
+                pl, areas = ew_plan.plan(top, q1, rows_of=rows_of, live_of=live_of, swings_of=swings_of,
+                                         labels_of=labels_of, policy=policy,
+                                         zone_policy=zp if isinstance(zp, dict) else {}, top_tf=top_tf,
+                                         order=[tf for tf in order if tf in out])
+            except Exception:  # noqa: BLE001 - no plan this read; the count readings stay (never a lost read)
+                pl, areas = None, {}
+            if pl and top.get("q1_note"):
+                pl["q1_note"] = top["q1_note"]
+            for tf in order:
+                if tf in out and order.index(tf) >= order.index(top_tf):
+                    out[tf]["area"] = areas.get(tf)
+                    out[tf]["plan"] = pl
+                    out[tf]["commitment"] = ((pl or {}).get("q4") or {}).get("text")
+            return out
         for tf in order:                                       # F3: the plan on every chart of the one count
             if tf in out and order.index(tf) >= order.index(top_tf):
                 plan = plan_of(out[tf], q1, [SimpleNamespace(**r) for r in live_of[tf]])

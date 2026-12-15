@@ -1,5 +1,26 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.26.0: AMW-PARITY - the chart reading's plan the way the AMW A1 analyst reads it (owner decisions PAR-D1..D5)
+
+- PAR-D2: Q1 is always a direction when a count exists (`ew_plan.decided_q1`): a correction inside a larger correction
+  takes the trend the larger one corrects; "range" is no longer a trend result of `readings()` (`build()` keeps the
+  earlier word unless `decide=True`).
+- PAR-D3 (`ew_plan.plan`, `Policy.prompt_plan`): relevance range (owner settings); FRESH + STRONG zones only (a base built
+  inside the correction still running is not a zone; the base must be the origin of a completed move); at most the
+  nearest zone above / below per zone timeframe with its role; the area from at least two kinds of independent
+  measurement (retracement, prior swing, the correction's own projection, previous fourth wave of lesser degree,
+  channel value, fresh strong zone) with every member in `basis`; ONE refined entry zone (REZ) inside the area up to the
+  rule level; the weakening correction (pattern at its last leg or complete, RSI divergence only with the user's RSI
+  period, slower points per bar); the commitment candle on the trigger timeframe; Q4 READY / WAIT (missing steps named)
+  / NO_TRADE; `plan_invalidation` = the start of the corrected leg.
+- PAR-D4: the plan is worked on 15 min (`plan_timeframe`), the commitment candle on 5 min (`trigger_timeframe`); each
+  timeframe's own area from its own bars (never merged).
+- PAR-D1 (provider): `plan_items` - only the plan is drawn (count labels, area, REZ, at most two fresh zones, the
+  reading's levels inside the relevance range); used with the user's setting {"drawables": "plan"}.
+- Provider: with the user's setting {"plan_signals": true} the plan READY on the newest closed trigger bar is a signal of
+  its own model (`amw_a1.plan_ready`); without it nothing changes. PAPER rules unchanged (PAR-D5).
+- tests/test_amw_parity.py (plugin), tests/test_amw_a1_parity.py (provider): synthetic bars only.
+
 ## 0.25.1: AMW-DIAG follow-up (the drawn alternate of the largest structure)
 
 - When the chart reading draws the largest structure, its alternate is the best-weighted reading of the same span from
