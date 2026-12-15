@@ -1,8 +1,9 @@
 """AMW-PARITY in the provider bridge (owner decisions PAR-D1 / D3 / D4):
 
-- PAR-D1: the plan-only drawing (`_child.plan_items`) holds only the reading's count labels, the plan area, the REZ, at most
-  two fresh zones per zone timeframe and the reading's levels (no price in a level's text, nothing outside the relevance
-  range); the provider uses it only with the user's setting {"drawables": "plan"};
+- PAR-D1: the plan-only drawing (`_child.plan_items`) holds only the reading's count labels, the plan area, the
+  invalidation and the deciding level (owner: no structure marks - no HH / HL / LH / LL or swing marks, no fresh zones,
+  REZ box or next levels; no price in a level's text, nothing outside the relevance range; a level's tag never starts on
+  a count label); the provider uses it only with the user's setting {"drawables": "plan"};
 - PAR-D3 / D4: the plan READY on the newest closed trigger bar is a signal of its own model only with the user's setting
   {"plan_signals": true}; the user's RSI period / timeframe and relevance settings reach the reading.
 Synthetic values only."""
@@ -30,22 +31,47 @@ def _bars(ts):
 def test_plan_items_draw_only_the_plan():
     readings = {"15m": {"labels": [{"t": 600, "price": 120.0, "label": "B", "degree": 0},
                                    {"t": 800, "price": 100.5, "label": "C?", "degree": 0}],
-                        "area": PLAN["area"], "invalidation": 90.0, "deciding_level": 200.0, "next": [125.0, 128.0, 131.0]}}
-    items = _child.plan_items(readings, PLAN, {"15m": [1]}, 1000, _bars([300, 1000]))
+                        "area": PLAN["area"], "invalidation": 90.0, "deciding_level": 120.0, "next": [125.0, 128.0, 131.0]}}
+    items = _child.plan_items(readings, PLAN, {"15m": [1]}, 1000, _bars([300, 600, 800, 900, 1000]))
     labels = [i for i in items if i["shape"] == "label"]
     zones = [i for i in items if i["shape"] == "zone"]
     lines = [i for i in items if i["shape"] == "line"]
     assert [i["label"] for i in labels] == ["B", "C?"]
-    assert [i["label"] for i in zones] == ["Demand area", "REZ", "Supply fresh"]           # the REZ is not drawn twice
-    assert [i["label"] for i in lines] == ["Invalid", "Next", None]                    # deciding level out of range
+    assert [i["label"] for i in zones] == ["Demand area"]                     # no REZ box, no fresh zones
+    assert [i["label"] for i in lines] == ["Invalid", "Decides"]               # no next levels
+    assert all(i["points"][0][0] == 900 for i in lines)                         # tags start after the newest label (t 800)
     assert all(not any(ch.isdigit() for ch in i["label"] or "") for i in zones + lines)
     same = dict(readings["15m"], deciding_level=90.0)                                         # = the invalidation
     lines = [i for i in _child.plan_items({"15m": same}, PLAN, {"15m": [1]}, 1000, _bars([300, 1000]))
              if i["shape"] == "line"]
-    assert [i["label"] for i in lines] == ["Invalid", "Next", None]
+    assert [i["label"] for i in lines] == ["Invalid"]
+    far = dict(readings["15m"], deciding_level=200.0)                                         # out of the relevance range
+    assert [i["label"] for i in _child.plan_items({"15m": far}, PLAN, {"15m": [1]}, 1000, _bars([300, 1000]))
+            if i["shape"] == "line"] == ["Invalid"]
     concepts = {D.concept_of(i) for i in items}
     assert concepts <= {"wave", "zone_demand", "zone_supply"}
     assert all(i["tf"] == "15m" and all(t <= 1000 for t, _ in i["points"]) for i in items)
+
+
+STRUCTURE = {"HH", "HL", "LH", "LL", "EQH", "EQL", "SH", "SL", "BOS", "CHOCH", "MSS"}
+
+
+def _no_structure_tags(items):
+    for i in items:
+        word = str(i.get("label") or "").strip("()?[] ").upper()
+        assert word not in STRUCTURE and not word.startswith("SWING"), i
+        assert i.get("layer") != "Market Structure", i
+        assert i.get("shape") in {"label", "zone", "line"}, i
+
+
+def test_plan_items_never_carry_structure_tags():
+    marks = [{"t": 300 + k, "price": 100.0 + k, "label": w, "degree": 0}
+             for k, w in enumerate(["HH", "HL", "LH", "LL", "(HH)", "Swing high", "swing low", "SL"])]
+    readings = {"15m": {"labels": marks + [{"t": 800, "price": 100.5, "label": "C", "degree": 0}],
+                        "area": PLAN["area"], "invalidation": 90.0, "deciding_level": 120.0}}
+    items = _child.plan_items(readings, PLAN, {"15m": [1]}, 1000, _bars([300, 1000]))
+    _no_structure_tags(items)
+    assert [i["label"] for i in items if i["shape"] == "label"] == ["C"]
 
 
 def test_reading_data_carries_only_the_users_own_settings():
@@ -91,6 +117,7 @@ def test_the_child_returns_the_plan_and_its_plan_only_items(frames5):  # noqa: F
     cutoff = frames5["5m"][-1]["t"]
     out = A.run_child(_payload(frames5, cutoff))
     assert "plan" in out and "plan_items" in out
+    _no_structure_tags(out["plan_items"])
     for i in out["plan_items"]:
         assert D.concept_of(i) in ("wave", "zone_demand", "zone_supply"), i
         assert all(t <= cutoff for t, _ in i["points"])

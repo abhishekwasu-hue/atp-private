@@ -235,6 +235,9 @@ class Policy:
     # (None = RSI divergence is not evaluated, as the prompt: "if RSI is given"); `divergence_width`: bars each side of
     # a correction swing. A correction is slower when its points per bar / the corrected leg's < `correction_slower_ratio`;
     # a commitment candle's body is at least `commitment_body_share` of its range.
+    # Owner ZONE-1C: a plan zone spans ONE candle - the origin candle of the move (the last base candle before the
+    # departure) on the zone's own timeframe, never a merged base; `zone_span` "wick" = its high to low (default,
+    # owner question ZONE-1C-Q1), "body" = its open to close.
     prompt_plan: bool = True
     plan_timeframe: str = "15m"
     trigger_timeframe: str = "5m"
@@ -249,6 +252,7 @@ class Policy:
     divergence_width: int = 2
     correction_slower_ratio: float = 1.0
     commitment_body_share: float = .5
+    zone_span: str = "wick"
     # GT4: a label matches when its x is within `golden_x_tol` of the image width and its price within the case's read
     # tolerance (`golden_price_tol` x the chart's price span when the expected file gives none). `golden_alt_rank` =
     # how many ranked counts below the primary count as "alternate" for ALT_MATCH.
@@ -330,7 +334,8 @@ class Policy:
     def __post_init__(self):
         if self.relevance_bars < 1 or self.relevance_multiplier <= 0 or self.relevance_pct <= 0 \
                 or (self.plan_rsi_period is not None and int(self.plan_rsi_period) < 2) or self.divergence_width < 1 \
-                or self.correction_slower_ratio <= 0 or not 0 <= self.commitment_body_share <= 1:
+                or self.correction_slower_ratio <= 0 or not 0 <= self.commitment_body_share <= 1 \
+                or self.zone_span not in ("wick", "body"):
             raise ValueError("Invalid plan (AMW-PARITY) policy")
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
             raise ValueError("break_semantics must be CLOSED_BAR or INTRABAR")

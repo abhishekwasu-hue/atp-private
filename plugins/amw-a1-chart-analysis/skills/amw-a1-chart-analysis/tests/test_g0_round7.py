@@ -130,7 +130,14 @@ class F3Plan(unittest.TestCase):
             plan = r.get("plan")
             self.assertIsNotNone(plan, tf)
             self.assertEqual(plan["side"], "up")
-            self.assertTrue(plan["area"] and plan["area"]["low"] < plan["area"]["high"] <= L["last"], plan)
+            # AMW-PARITY (owner, PR #94 review): an area only where members of different kinds agree within
+            # cluster_tolerance x the corrected leg; in this shape the swing and the retracements lie far apart, so
+            # there is no area and the plan waits naming it (never a wide band from far-apart members)
+            area = plan["area"]
+            if area is None:
+                self.assertEqual(plan["q4"]["missing"][0], "no area", plan)
+            else:
+                self.assertTrue(area["low"] <= area["high"] <= L["last"] and area["width"] <= area["tolerance"], plan)
             self.assertEqual(plan["commitment"]["condition"], "a candle closing back up from the area")
             self.assertEqual(plan["invalid"], L["abc_low"])
             self.assertTrue(plan["next"] and all(x > L["last"] for x in plan["next"]))

@@ -84,7 +84,8 @@ def run(req):
 
 def reading_data(data, req):
     """AMW-PARITY: the chart reading's input - the A1 read's data plus the user's own plan settings (ew_plan): his RSI
-    period and timeframe (None = RSI divergence not evaluated) and his relevance multiplier / percentage when set."""
+    period and timeframe (None = RSI divergence not evaluated), his relevance multiplier / percentage and his zone span
+    ("wick" / "body", owner ZONE-1C) when set."""
     pol = dict(data.get("ew_policy") or {})
     if req.get("rsi_period"):
         pol["plan_rsi_period"] = int(req["rsi_period"])
@@ -93,28 +94,41 @@ def reading_data(data, req):
     for key in ("relevance_multiplier", "relevance_pct"):
         if isinstance(req.get(key), (int, float)) and not isinstance(req.get(key), bool) and req[key] > 0:
             pol[key] = float(req[key])
+    if req.get("zone_span") in ("wick", "body"):
+        pol["zone_span"] = req["zone_span"]
     return {**data, "ew_policy": pol}
 
 
+STRUCTURE_TAGS = frozenset({"HH", "HL", "LH", "LL", "EQH", "EQL", "SH", "SL", "BOS", "CHOCH", "MSS"})
+
+
+def _structure_tag(label) -> bool:
+    """A market-structure mark (higher high / swing low ...) rather than a wave of the count."""
+    word = str(label or "").strip("()?[] ").upper()
+    return word in STRUCTURE_TAGS or word.startswith("SWING")
+
+
 def plan_items(readings, plan, ohlc, cutoff, closed_bars):
-    """PAR-D1 (owner: the chart draws only the plan): per timeframe of the one count - its count labels, the plan area,
-    the REZ (on the REZ timeframes and the plan timeframe), at most the nearest fresh zone above and below (zone
-    timeframes), and the reading's levels (invalidation, deciding level, at most two next levels). Zones and levels
-    outside the plan's relevance range are left out. Nothing else (no alternate, no guides, no structure labels)."""
+    """PAR-D1 (owner: the chart draws only the plan): per timeframe of the one count - its count labels, the plan area
+    (that timeframe's own agreeing area, when there is one), the invalidation level and the deciding level. Nothing else:
+    no structure marks (higher high / lower low / swing marks), no fresh zones, no REZ box, no next levels, no
+    alternate, no guides (the REZ and the zones stay in the plan's data). Levels outside the plan's relevance range are
+    left out. A level's tag starts after the newest count label on its timeframe, so a tag never sits on a label."""
     out = []
     rng = (plan or {}).get("relevance")
 
     def inside(p):
         return rng is None or rng["low"] <= float(p) <= rng["high"]
-    side_word = {1: "Demand", -1: "Supply"}
     for tf, r in (readings or {}).items():
         bars = closed_bars(ohlc.get(tf) or [], cutoff)
         if not bars or not isinstance(r, dict) or not (r.get("labels") or r.get("area")):
             continue
-        t0, t1 = int(bars[0].t), int(bars[-1].t)
+        times = [int(b.t) for b in bars]
+        t0, t1 = times[0], times[-1]
         if (plan or {}).get("since_t") is not None:           # the plan's band / levels start at the corrected leg's end
             t0 = min(max(t0, int(plan["since_t"])), t1)
-        for x in r.get("labels") or []:
+        labels = [x for x in r.get("labels") or [] if not _structure_tag(x.get("label"))]
+        for x in labels:
             out.append({"layer": "Elliott Wave", "shape": "label", "style": "Primary Wave Count", "label": str(x["label"]),
                         "points": [[int(x["t"]), float(x["price"])]], "tf": tf})
         area = r.get("area")
@@ -122,25 +136,16 @@ def plan_items(readings, plan, ohlc, cutoff, closed_bars):
             word = "Demand" if area["side"] == "demand" else "Supply"
             out.append({"layer": "Demand–Supply", "shape": "zone", "style": word, "label": f"{word} area",
                         "points": [[t0, float(area["low"])], [t1, float(area["high"])]], "tf": tf})
-        rez = (plan or {}).get("rez")
-        if rez and tf in {rez.get("tf"), (plan or {}).get("timeframe"), (plan or {}).get("trigger_timeframe")}:
-            out.append({"layer": "Demand–Supply", "shape": "zone", "style": side_word[rez["side"]], "label": "REZ",
-                        "points": [[max(t0, int(rez["formed"])), float(rez["low"])], [t1, float(rez["high"])]], "tf": tf})
-        for z in ((plan or {}).get("zones") or {}).get(tf) or []:
-            if rez and (z["low"], z["high"]) == (rez["low"], rez["high"]):
-                continue
-            out.append({"layer": "Demand–Supply", "shape": "zone", "style": side_word[z["side"]],
-                        "label": f"{side_word[z['side']]} fresh",
-                        "points": [[max(t0, int(z["formed"])), float(z["low"])], [t1, float(z["high"])]], "tf": tf})
+        newest = max((int(x["t"]) for x in labels), default=None)
+        later = [t for t in times if newest is None or t > newest]
+        lt0 = max(t0, later[0]) if later else t0                # the tag starts on the first bar after the newest label
+        lt0 = min(lt0, t1)
         inval, dec = r.get("invalidation"), r.get("deciding_level")
-        levels = [("Invalid", inval, False), ("Decides", None if dec == inval else dec, False)]
-        # one tag per kind: the second next level is drawn without its own tag (two tags never overprint)
-        levels += [("Next" if k == 0 else None, x, True) for k, x in enumerate((r.get("next") or [])[:2])]
-        for word, p, projected in levels:
+        for word, p in (("Invalid", inval), ("Decides", None if dec == inval else dec)):
             if p is None or not inside(p):
                 continue
             out.append({"layer": "Elliott Wave", "shape": "line", "style": "Level", "label": word,
-                        "projected": projected, "points": [[t0, float(p)], [t1, float(p)]], "tf": tf})
+                        "projected": False, "points": [[lt0, float(p)], [t1, float(p)]], "tf": tf})
     return out
 
 

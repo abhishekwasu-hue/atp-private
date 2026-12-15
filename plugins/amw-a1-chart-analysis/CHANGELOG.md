@@ -9,14 +9,22 @@
   inside the correction still running is not a zone; the base must be the origin of a completed move); at most the
   nearest zone above / below per zone timeframe with its role; the area from at least two kinds of independent
   measurement (retracement, prior swing, the correction's own projection, previous fourth wave of lesser degree,
-  channel value, fresh strong zone) with every member in `basis`; ONE refined entry zone (REZ) inside the area up to the
+  channel value, fresh strong zone) that AGREE: at least two kinds within `cluster_tolerance` x the corrected leg of
+  each other (every candidate searched; the most kinds, then nearest to price, then tightest; edges = that cluster's
+  members, listed in `basis` with `width` and `tolerance`); no agreement = no area and the plan is WAIT with "no area"
+  named (never a wide band from far-apart members); ONE refined entry zone (REZ) inside the area up to the
   rule level; the weakening correction (pattern at its last leg or complete, RSI divergence only with the user's RSI
   period, slower points per bar); the commitment candle on the trigger timeframe; Q4 READY / WAIT (missing steps named)
   / NO_TRADE; `plan_invalidation` = the start of the corrected leg.
 - PAR-D4: the plan is worked on 15 min (`plan_timeframe`), the commitment candle on 5 min (`trigger_timeframe`); each
   timeframe's own area from its own bars (never merged).
-- PAR-D1 (provider): `plan_items` - only the plan is drawn (count labels, area, REZ, at most two fresh zones, the
-  reading's levels inside the relevance range); used with the user's setting {"drawables": "plan"}.
+- Owner ZONE-1C (`ew_plan.zones`, `Policy.zone_span`): a plan zone spans ONE candle - the origin candle of the move
+  (the last base candle before the departure, from the engine's own base / departure detection) - its high to low
+  ("wick", default) or open to close ("body"); never a merged base. Confirmation and state use the one-candle edges.
+  Applies to the active zones, the area's zone member and the REZ; `market.zone_candidates` itself is unchanged.
+- PAR-D1 (provider): `plan_items` - only the plan is drawn: the count labels, the plan area, the invalidation and the
+  deciding level inside the relevance range (no structure marks, fresh zones, REZ box or next levels; a level's tag
+  starts after the newest count label); used with the user's setting {"drawables": "plan"}.
 - Provider: with the user's setting {"plan_signals": true} the plan READY on the newest closed trigger bar is a signal of
   its own model (`amw_a1.plan_ready`); without it nothing changes. PAPER rules unchanged (PAR-D5).
 - tests/test_amw_parity.py (plugin), tests/test_amw_a1_parity.py (provider): synthetic bars only.

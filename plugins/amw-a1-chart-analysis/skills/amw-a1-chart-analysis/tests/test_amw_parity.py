@@ -63,8 +63,13 @@ class D2TrendNeverRange(unittest.TestCase):
             self.assertNotEqual(r["trend"], "range")
             plan = r["plan"]
             self.assertEqual(plan["q4"]["status"] in ("READY", "WAIT", "NO_TRADE"), True)
-            self.assertGreaterEqual(len(set(plan["area"]["measures"])), 2)
-            self.assertTrue(plan["area"]["low"] < plan["area"]["high"])
+            area = plan["area"]
+            if area is None:                                   # no agreeing members: WAIT names "no area"
+                self.assertEqual(plan["q4"]["missing"][0], "no area")
+            else:
+                self.assertGreaterEqual(len(set(area["measures"])), 2)
+                self.assertLessEqual(area["low"], area["high"])
+                self.assertLessEqual(area["width"], area["tolerance"])
             self.assertEqual(r["commitment"], plan["q4"]["text"])
 
 
@@ -87,6 +92,38 @@ class P1Relevance(unittest.TestCase):
         self.assertEqual((r["half"], r["by"]), (2.0, "percent"))
         r = EP.relevance(daily, 100.0, Policy(relevance_multiplier=.05, relevance_pct=3.0))
         self.assertEqual((r["half"], r["by"]), (3.0, "percent"))
+
+
+class ZoneOneCandle(unittest.TestCase):
+    """Owner ZONE-1C: a zone spans ONE candle - the origin (last base) candle before the departure - never the merged
+    base."""
+    POL = {"atr_period": 2, "base_body": .5, "base_width_atr": 1, "departure_atr": 1, "departure_body": .6,
+           "plotting": "full_range", "max_base_candles": 5, "validity_close": False}
+    ROWS = [dict(t=1, open=104.0, high=104.5, low=102.5, close=103.0),
+            dict(t=2, open=103.0, high=103.2, low=99.8, close=100.0),       # leg in
+            dict(t=3, open=99.4, high=100.0, low=98.0, close=99.0),         # base 1
+            dict(t=4, open=98.5, high=99.0, low=97.0, close=98.2),          # base 2
+            dict(t=5, open=98.9, high=99.5, low=97.5, close=99.2),          # base 3 = the origin candle
+            dict(t=6, open=99.3, high=104.2, low=99.2, close=104.0),        # departure
+            dict(t=7, open=104.0, high=104.6, low=103.6, close=104.3)]
+
+    def _zone(self, span):
+        got = [z for z in EP.zones(self.ROWS, self.POL, span) if z["side"] == 1]
+        self.assertEqual(len(got), 1)
+        return got[0]
+
+    def test_a_multi_candle_base_gives_the_origin_candles_high_to_low_only(self):
+        z = self._zone("wick")
+        self.assertEqual((z["low"], z["high"], z["base"], z["formed"], z["confirmed"]), (97.5, 99.5, [5], 5, 6))
+        self.assertEqual((z["proximal"], z["distal"], z["state"]), (99.5, 97.5, "FRESH"))
+
+    def test_the_body_option(self):
+        z = self._zone("body")
+        self.assertEqual((z["low"], z["high"]), (98.9, 99.2))
+        with self.assertRaises(ValueError):
+            EP.zones(self.ROWS, self.POL, "merged")
+        with self.assertRaises(ValueError):
+            Policy(zone_span="merged")
 
 
 class P2Zones(unittest.TestCase):
@@ -124,28 +161,63 @@ class P2Zones(unittest.TestCase):
 
 class P3Area(unittest.TestCase):
     LEG = {"start": 100.0, "end": 200.0, "start_t": 1, "end_t": 10}
+    TOL = P.cluster_tolerance * 100.0                            # the agreement band: tolerance x the corrected leg
 
-    def test_the_nearest_member_of_each_kind_and_the_edges(self):
+    def test_every_candidate_and_the_agreeing_cluster_nearest_price(self):
         sw = [NS(t=5, price=150.0, kind="LOW"), NS(t=6, price=120.0, kind="LOW")]
         labels = [{"t": 7, "price": 160.0, "label": "(iv)", "degree": 1}, {"t": 12, "price": 165.0, "label": "iv"}]
         basis = EP.members(1, 180.0, self.LEG, swings=sw, policy=P, projections=[140.0, 300.0], labels=labels,
                            channel=170.0, zone_list=[zone(1, 150, 155), zone(-1, 185, 190)])
-        kinds = {m["kind"]: m["price"] for m in basis}
-        self.assertEqual(kinds, {"retracement": 161.8, "swing": 150.0, "projection": 140.0, "fourth_wave": 160.0,
-                                 "channel": 170.0, "zone": 155.0})
-        area = EP.area_of(1, basis)
-        self.assertEqual((area["side"], area["low"], area["high"]), ("demand", 140.0, 170.0))
+        got = sorted((m["kind"], m["price"]) for m in basis)
+        self.assertEqual(got, sorted([("retracement", 138.2), ("retracement", 150.0), ("retracement", 161.8),
+                                      ("swing", 120.0), ("swing", 150.0), ("projection", 140.0),
+                                      ("fourth_wave", 160.0), ("channel", 170.0), ("zone", 155.0)]))
+        area = EP.area_of(1, basis, EP.cluster_band(self.LEG, P), 180.0)
+        # two three-kind clusters (150-155 and 155-161.8): the nearer one to price wins; edges = its own members
+        self.assertEqual((area["side"], area["low"], area["high"]), ("demand", 155.0, 161.8))
+        self.assertEqual(area["measures"], ["zone", "fourth_wave", "retracement"])
+        self.assertLessEqual(area["width"], self.TOL)
 
-    def test_one_kind_alone_is_no_area(self):
+    def test_far_apart_members_are_no_area(self):
+        basis = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=120.0, kind="LOW")], policy=P, channel=175.0)
+        self.assertIsNone(EP.area_of(1, basis, EP.cluster_band(self.LEG, P), 180.0))   # never a wide band
+
+    def test_one_kind_alone_or_no_tolerance_is_no_area(self):
         basis = EP.members(1, 180.0, self.LEG, swings=[], policy=P)
-        self.assertEqual([m["kind"] for m in basis], ["retracement"])
-        self.assertIsNone(EP.area_of(1, basis))
+        self.assertEqual({m["kind"] for m in basis}, {"retracement"})
+        self.assertIsNone(EP.area_of(1, basis, self.TOL, 180.0))
+        both = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=151.0, kind="LOW")], policy=P)
+        self.assertIsNone(EP.area_of(1, both, None, 180.0))
+
+    def test_close_members_give_a_tight_band(self):
+        basis = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=151.0, kind="LOW")], policy=P)
+        area = EP.area_of(1, basis, self.TOL, 180.0)
+        self.assertEqual((area["low"], area["high"], area["width"]), (150.0, 151.0, 1.0))
+
+    def test_the_band_never_exceeds_the_tolerance(self):
+        import random
+        rnd = random.Random(7)
+        kinds = ["retracement", "swing", "projection", "fourth_wave", "channel", "zone"]
+        for _ in range(300):
+            cands = [{"kind": rnd.choice(kinds), "price": round(rnd.uniform(100, 200), 2)} for _ in range(rnd.randint(0, 12))]
+            area = EP.area_of(1, cands, self.TOL, rnd.uniform(100, 200))
+            if area is not None:
+                self.assertLessEqual(area["high"] - area["low"], self.TOL + 1e-9)
+                self.assertGreaterEqual(len(set(area["measures"])), 2)
+                self.assertEqual(len(area["measures"]), len(set(area["measures"])))
 
     def test_the_down_side_mirrors(self):
         leg = {"start": 200.0, "end": 100.0, "start_t": 1, "end_t": 10}
         basis = EP.members(-1, 120.0, leg, swings=[NS(t=5, price=150.0, kind="HIGH")], policy=P)
-        area = EP.area_of(-1, basis)
-        self.assertEqual((area["side"], area["low"], area["high"]), ("supply", 138.2, 150.0))
+        area = EP.area_of(-1, basis, EP.cluster_band(leg, P), 120.0)
+        self.assertEqual((area["side"], area["low"], area["high"]), ("supply", 150.0, 150.0))
+
+    def test_no_area_is_a_wait_that_names_it(self):
+        weak = {"pattern": True, "divergence": True, "slower": True}
+        got = EP.q4(1, False, weak, {"seen": False}, False, has_area=False)
+        self.assertEqual(got["status"], "WAIT")
+        self.assertEqual(got["missing"][0], "no area")
+        self.assertNotIn("price has not reached the area", got["missing"])
 
 
 class P4Rez(unittest.TestCase):

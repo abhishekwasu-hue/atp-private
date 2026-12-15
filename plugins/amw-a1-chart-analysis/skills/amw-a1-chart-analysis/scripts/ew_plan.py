@@ -17,9 +17,11 @@ P2 Zones (the owner's demand / supply method, market.zone_candidates on each tim
 P3 Area on the trend side only (where the counter-trend correction is expected to end): from at least two independent
    kinds of measurement - the retracement of the corrected leg, a prior swing, the correction's own projection (the
    count's book levels for the wave now forming against the trend), the previous fourth wave of lesser degree inside the
-   corrected leg, the correction's channel value at the last bar, a fresh strong zone. The nearest member of each kind
-   between the corrected leg's start and the last price; the band's edges are the lowest and the highest member; every
-   member is listed in `basis`.
+   corrected leg, the correction's channel value at the last bar, a fresh strong zone - every candidate between the
+   corrected leg's start and the last price. The area is where they AGREE: at least two kinds within
+   `cluster_tolerance` x the corrected leg of each other (the engine's existing cluster band); the most kinds, then the
+   nearest to price, then the tightest; edges = that cluster's lowest and highest member, listed in `basis`. No
+   agreement -> no area (the plan waits with "no area" named); never a wide band from far-apart measurements.
 P4 Refined entry zone (REZ): inside the area and up to the rule level, the fresh strong zones of the trend side on the
    REZ timeframes (default 5 and 15 min); ranked by (1) the zone holding the start of the leg now corrected, (2) the
    number of area members inside it, (3) the strength of its leg-out; ONE is kept, else none (the whole area is used).
@@ -68,24 +70,46 @@ def relevance(daily: list | None, last: float, policy) -> dict:
 
 # --- P2 ---------------------------------------------------------------------------------------------------------------
 
-def zones(rows: list, zone_policy: dict | None) -> list[dict]:
-    """Every zone of this timeframe's own closed bars with its state (market.zone_candidates / zone_state)."""
-    from market import zone_candidates, zone_state
+def zones(rows: list, zone_policy: dict | None, span: str = "wick") -> list[dict]:
+    """Every zone of this timeframe's own closed bars with its state. The base and the departure come from the engine's
+    zone detection (market.zone_candidates); owner ZONE-1C: the zone itself spans ONE candle - the origin candle of the
+    move, the last base candle before the departure - its high to low (`span` "wick") or its open to close ("body");
+    several base candles are never merged into one zone. Its confirmation (a later close not touching it, when the
+    policy asks for that) and its state (market.zone_state) are worked out against those one-candle edges."""
+    from market import Zone, zone_candidates, zone_state
+    if span not in ("wick", "body"):
+        raise ValueError("zone span must be wick or body")
     if zone_policy is None:
         from ohlc_pipeline import ZONE_POLICY
         zone_policy = ZONE_POLICY
     pol = {k: v for k, v in zone_policy.items() if k not in ("spring_window_bars", "spring_reactivates")}
     bars = _ns(rows)
+    at = {int(b.t): k for k, b in enumerate(bars)}
     out = []
     try:
         found = list(zone_candidates(bars, **pol))
     except (ValueError, TypeError):
         return []
     for z in found:
-        st = zone_state(z, bars, zone_policy.get("spring_window_bars"), zone_policy.get("spring_reactivates", False))
-        out.append({"side": z.side, "low": float(z.low), "high": float(z.high), "proximal": float(z.proximal),
-                    "distal": float(z.distal), "formed": int(z.formed), "confirmed": int(z.confirmed),
-                    "base": [int(t) for t in z.base], "pattern": z.pattern, "departure": z.departure,
+        k = at.get(int(z.base[-1])) if z.base else None
+        if k is None or k + 1 >= len(bars):
+            continue
+        o = bars[k]
+        lo, hi = (float(o.low), float(o.high)) if span == "wick" else \
+            (float(min(o.open, o.close)), float(max(o.open, o.close)))
+        if not lo < hi:
+            continue                                         # a candle without a body has no body span
+        confirmed = int(bars[k + 1].t)                        # the departure candle
+        if pol.get("validity_close"):
+            valid = next((b for b in bars[k + 2:] if b.low > hi or b.high < lo), None)
+            if valid is None:
+                continue
+            confirmed = int(valid.t)
+        one = Zone(z.side, lo, hi, int(o.t), confirmed, z.pattern, z.plotting, z.leg_in, (int(o.t),), z.departure)
+        st = zone_state(one, bars, zone_policy.get("spring_window_bars"), zone_policy.get("spring_reactivates", False))
+        out.append({"side": one.side, "low": lo, "high": hi, "proximal": float(one.proximal),
+                    "distal": float(one.distal), "formed": int(one.formed), "confirmed": int(one.confirmed),
+                    "base": [int(o.t)], "pattern": one.pattern, "departure": one.departure,
                     "state": st["state"]})
     return out
 
@@ -159,7 +183,7 @@ def _core(label: str) -> str:
 
 def members(q1: int, last: float, leg: dict | None, *, swings: list, policy, projections=(), labels=(),
             channel: float | None = None, zone_list=()) -> list[dict]:
-    """P3: the nearest member of each kind strictly between the corrected leg's start and the last price."""
+    """P3: every candidate member of each kind strictly between the corrected leg's start and the last price."""
     if not q1 or leg is None:
         return []
     s, e = leg["start"], leg["end"]
@@ -180,21 +204,50 @@ def members(q1: int, last: float, leg: dict | None, *, swings: list, policy, pro
     }
     out = []
     for kind, xs in pools.items():
-        xs = [x for x in xs if inside(x)]
-        if xs:
-            out.append({"kind": kind, "price": round(min(xs, key=lambda x: abs(x - last)), 2)})
+        for x in sorted({round(float(x), 2) for x in xs if inside(x)}):
+            out.append({"kind": kind, "price": x})
     return out
 
 
-def area_of(q1: int, basis: list[dict]) -> dict | None:
-    """The band of at least two kinds of member: edges = the lowest and the highest member."""
-    if len({m["kind"] for m in basis}) < 2:
+def area_of(q1: int, candidates: list[dict], tolerance: float | None, last: float | None = None) -> dict | None:
+    """P3: the area is where independent measurements AGREE - at least two kinds of member within `tolerance` points of
+    each other (Policy.cluster_tolerance x the corrected leg, the engine's existing cluster band). Among such clusters
+    (one member per kind, the one nearest the cluster's centre): the most kinds, then the nearest to the last price,
+    then the tightest. The band's edges are that cluster's lowest and highest member. None when no two kinds agree
+    (never a wide band from far-apart measurements)."""
+    if tolerance is None or tolerance <= 0 or not candidates:
         return None
-    lo, hi = min(m["price"] for m in basis), max(m["price"] for m in basis)
-    if not hi > lo:
+    items = sorted(candidates, key=lambda m: m["price"])
+    best = None
+    for k, first in enumerate(items):
+        window = [m for m in items[k:] if m["price"] - first["price"] <= tolerance]
+        centre = sum(m["price"] for m in window) / len(window)
+        chosen: dict = {}
+        for m in window:
+            if m["kind"] not in chosen or abs(m["price"] - centre) < abs(chosen[m["kind"]]["price"] - centre):
+                chosen[m["kind"]] = m
+        if len(chosen) < 2:
+            continue
+        mem = sorted(chosen.values(), key=lambda m: m["price"])
+        lo, hi = mem[0]["price"], mem[-1]["price"]
+        near = 0.0 if last is None else (0.0 if lo <= last <= hi else min(abs(last - lo), abs(last - hi)))
+        key = (-len(mem), near, hi - lo)
+        if best is None or key < best[0]:
+            best = (key, mem)
+    if best is None:
         return None
+    mem = best[1]
+    lo, hi = mem[0]["price"], mem[-1]["price"]
     return {"side": "demand" if q1 > 0 else "supply", "low": round(lo, 2), "high": round(hi, 2),
-            "measures": [m["kind"] for m in basis], "basis": basis}
+            "width": round(hi - lo, 2), "tolerance": round(tolerance, 2),
+            "measures": [m["kind"] for m in mem], "basis": mem}
+
+
+def cluster_band(leg: dict | None, policy) -> float | None:
+    """The agreement band in points: Policy.cluster_tolerance x the corrected leg (None when either is missing)."""
+    if leg is None or policy.cluster_tolerance is None:
+        return None
+    return float(policy.cluster_tolerance) * abs(leg["end"] - leg["start"])
 
 
 def correction_measures(top: dict, q1: int, rows_top: list) -> tuple[list[float], float | None]:
@@ -325,14 +378,17 @@ def commitment(q1: int, band: dict | None, rows: list, since_t: int | None, poli
     return {"reached": reached, "seen": bool(seen), "t": _t(b)}
 
 
-def q4(q1: int, in_area: bool, weak: dict, commit: dict, voided: bool) -> dict:
-    """P7: READY / WAIT (each missing step named) / NO_TRADE, in structure words."""
+def q4(q1: int, in_area: bool, weak: dict, commit: dict, voided: bool, has_area: bool = True) -> dict:
+    """P7: READY / WAIT (each missing step named; "no area" when no measurements agree) / NO_TRADE, in structure
+    words."""
     word = "up" if q1 > 0 else "down"
     if voided:
         return {"status": "NO_TRADE", "missing": ["rule level crossed"],
                 "text": "NO TRADE: a close beyond the rule level ended this plan"}
     missing = []
-    if not in_area:
+    if not has_area:
+        missing.append("no area")
+    elif not in_area:
         missing.append("price has not reached the area")
     if not weak["pattern"]:
         missing.append("correction pattern not near completion")
@@ -349,7 +405,8 @@ def q4(q1: int, in_area: bool, weak: dict, commit: dict, voided: bool) -> dict:
 
 def plan(top: dict, q1: int, *, rows_of: dict, live_of: dict, swings_of: dict, labels_of: dict, policy,
          zone_policy: dict | None = None, top_tf: str, order: list) -> tuple[dict | None, dict]:
-    """The instrument's plan (P1-P7) and each timeframe's own area ({tf: area}); (None, {}) without a Q1 side."""
+    """The instrument's plan (P1-P7) and each timeframe's own area ({tf: area}); (None, {}) without a Q1 side. Without
+    an agreeing area the plan still exists, as WAIT with "no area" named."""
     if not q1 or top_tf not in rows_of:
         return None, {}
     zp = zone_policy or {}
@@ -369,12 +426,14 @@ def plan(top: dict, q1: int, *, rows_of: dict, live_of: dict, swings_of: dict, l
         leg = leg_times(q1, trend_leg(q1, anchors, live), anchors, live)
         corr = correction(q1, leg, live)
         running = None if top.get("_done") or leg is None else {"side": q1, "start_t": leg["end_t"]}
-        zs = active(zones(rows_of[tf], zp.get(tf)), swings_of.get(tf) or [], running)
+        zs = active(zones(rows_of[tf], zp.get(tf), policy.zone_span), swings_of.get(tf) or [], running)
         zone_rows[tf] = zs
         basis = members(q1, _f(live[-1], "close"), leg, swings=swings_of.get(tf) or [], policy=policy,
                         projections=proj, labels=list(top.get("labels") or []) + list(labels_of.get(tf) or []),
                         channel=chan, zone_list=zs)
-        areas[tf] = area_of(q1, basis)
+        areas[tf] = area_of(q1, basis, cluster_band(leg, policy), _f(live[-1], "close"))
+        if areas[tf] is not None and leg is not None:
+            areas[tf]["leg"] = {k: leg[k] for k in ("start", "end", "start_t", "end_t")}
         if leg is not None and corr is not None:
             corr["leg_bars"] = sum(1 for r in live if leg["start_t"] < _t(r) <= leg["end_t"])
         legs[tf] = (leg, corr)
@@ -404,9 +463,7 @@ def plan(top: dict, q1: int, *, rows_of: dict, live_of: dict, swings_of: dict, l
         for r in rows_plan if _t(r) > leg["end_t"])
     voided = rule is not None and leg is not None and any(
         q1 * (_f(r, "close") - float(rule)) < 0 for r in rows_plan if _t(r) > leg["end_t"])
-    if not area:
-        return None, areas
-    decision = q4(q1, in_area, weak, commit, voided)
+    decision = q4(q1, in_area, weak, commit, voided, has_area=bool(area))
     word = "up" if q1 > 0 else "down"
     out = {"side": word, "timeframe": plan_tf, "trigger_timeframe": trig_tf, "area": area, "rez": rez,
            "zones": shown, "relevance": rng, "weakening": weak, "in_area": in_area,
@@ -414,7 +471,11 @@ def plan(top: dict, q1: int, *, rows_of: dict, live_of: dict, swings_of: dict, l
                           "text": decision["text"]},
            "q4": decision, "trigger_t": commit["t"], "since_t": None if leg is None else leg["end_t"], "next": list(top.get("next") or []),
            "invalid": rule, "plan_invalidation": None if leg is None else round(leg["start"], 2),
-           "why": "correction complete" if top.get("_done") else ("price in the area" if in_area else "area ahead")}
+           "leg": None if leg is None else {k: (round(leg[k], 2) if k in ("start", "end") else leg[k])
+                                            for k in ("start", "end", "start_t", "end_t")},
+           "cluster_band": None if cluster_band(leg, policy) is None else round(cluster_band(leg, policy), 2),
+           "why": "no area" if not area else ("correction complete" if top.get("_done")
+                                              else ("price in the area" if in_area else "area ahead"))}
     return out, areas
 
 
