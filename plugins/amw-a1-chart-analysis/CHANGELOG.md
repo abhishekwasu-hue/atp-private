@@ -1,5 +1,12 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.25.1: AMW-DIAG follow-up (the drawn alternate of the largest structure)
+
+- When the chart reading draws the largest structure, its alternate is the best-weighted reading of the same span from
+  the other pattern family (motive vs corrective, `reading_list` rows "largest complete, other form"), when the list
+  holds one and the alternate so far is missing or of the drawn family. Golden gate and holdout chart-reading
+  alternates unchanged.
+
 ## 0.25.0: AMW-DIAG engine fix (the missing ending diagonal; owner order AMW_ENGINE_FIX_missing_diagonal)
 
 - Fix 1: leading / ending diagonals are composed forms (4 and 5 composed legs, each leg a corrective three) and may form

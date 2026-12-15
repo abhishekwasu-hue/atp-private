@@ -88,6 +88,15 @@ class NeutralTwin(CaseChecks, unittest.TestCase):
     def test_mirror(self):
         self.check(self.down, TWIN_EXPECT, 1.0, m=1300)
 
+    def test_drawn_largest_alternate_is_the_other_family(self):
+        import ew_chart_reading as CR
+        for m in (None, 1300):
+            cr = CR.readings({"1h": build_rows(TWIN, TWIN_BUILD, mirror=m)}, {})["1h"]
+            self.assertEqual(cr["wave"]["pattern"], "ending")
+            self.assertEqual(cr["alternate"]["pattern"], "double_three")      # the corrective reading of the same span
+            self.assertIn("complete_or_forming", cr["reasons"])
+            self.assertIsNotNone(cr["deciding_level"])
+
     def test_no_internal_rows_in_the_list(self):
         for r in self.up["reading_list"]:
             self.assertEqual(set(r), {"role", "pattern", "weight", "complete", "anchors", "invalidation", "status",

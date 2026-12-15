@@ -507,6 +507,18 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: i
         lvl = (lr.get("deciding_level") or {}).get("price")
         if lvl is not None and (deciding is None or current is largest or forming_leads):
             deciding = round(float(lvl), 2)
+    # AMW-DIAG follow-up (order fix 4): when the largest structure is drawn, its alternate is the best-weighted reading
+    # of the same span from the OTHER pattern family (motive vs corrective), when the list holds one and the alternate
+    # so far is missing or of the drawn family
+    same_span = current is largest or (current["pattern"] == largest["pattern"] and
+                                       current["anchors"][0][0] == largest["anchors"][0][0] and
+                                       len(current["anchors"]) == len(largest["anchors"]))
+    if same_span and (alternate is None or _family(alternate["pattern"]) == _family(current["pattern"])):
+        span = [r for r in td.get("reading_list") or [] if r.get("role") == "largest complete, other form"
+                and _family(r["pattern"]) != _family(current["pattern"])]
+        if span:
+            best = max(span, key=lambda r: r["weight"])
+            alternate = {"pattern": best["pattern"], "b_pct": None, "branch": "complete"}
     # R8: an unresolved largest structure (a leg without its inner count) is not drawn and not the larger structure;
     # the count that follows it is the working count
     unresolved = unresolved_legs(largest) if current is not largest else []
