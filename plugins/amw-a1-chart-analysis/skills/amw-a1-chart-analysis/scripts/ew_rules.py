@@ -365,7 +365,7 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         wanted = {(3, 3, 3, 3, 3), (5, 3, 5, 3, 5)} if pattern == "leading" else {(3, 3, 3, 3, 3)}
     else:
         wanted = {(5, 3, 5, 3, 5)}
-    check("subdivisions", None if subdivisions is None else tuple(subdivisions) in wanted)
+    check("subdivisions", None if subdivisions is None else _legs_fit(subdivisions, wanted, complete))
     leg_forms = None if diagonal else subdivision_forms(forms)
     if leg_forms is not None:
         check("subdivision_forms", leg_forms)                              # I-R4 by family, not only 5/3 counts
@@ -448,6 +448,15 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
 def _corrective_positions():
     from ew_ewp import CORRECTIVE_POSITIONS
     return CORRECTIVE_POSITIONS
+
+
+def _legs_fit(subdivisions, wanted, complete: bool) -> bool:
+    """The read legs hold the form's subdivision (I-R4 / D-R5 / T-R): every leg when the count is complete; while it is
+    forming (AMW-DIAG fix 1) the legs done so far - its last wave has not been drawn yet, so it is not a missing leg."""
+    got = tuple(subdivisions)
+    if complete or len(got) >= 5:
+        return got in wanted
+    return any(got == w[:len(got)] for w in wanted)
 
 
 def _subdivision_tuple(evidence):

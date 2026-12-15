@@ -1,5 +1,35 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.25.1: AMW-DIAG follow-up (the drawn alternate of the largest structure)
+
+- When the chart reading draws the largest structure, its alternate is the best-weighted reading of the same span from
+  the other pattern family (motive vs corrective, `reading_list` rows "largest complete, other form"), when the list
+  holds one and the alternate so far is missing or of the drawn family. Golden gate and holdout chart-reading
+  alternates unchanged.
+
+## 0.25.0: AMW-DIAG engine fix (the missing ending diagonal; owner order AMW_ENGINE_FIX_missing_diagonal)
+
+- Fix 1: leading / ending diagonals are composed forms (4 and 5 composed legs, each leg a corrective three) and may form
+  in the last position; a forming even-legged last part is composed too. Method G-10: on every span where the impulse
+  rules I-R3 / I-R2 fail, the leading and ending diagonal on the same anchors are judged and, on a forming span, the
+  "1-2, i-ii, extended 3" reading is added. A forming count with fewer than five legs is checked against the prefix of
+  the form's leg pattern (rule application to forming counts, the rules themselves unchanged). An INSUFFICIENT
+  wave-position rule no longer drops a diagonal from the largest-structure keys.
+- Fix 2 (X3.2): a largest structure whose end is the visible extreme, followed only by a reaction smaller than its last
+  wave (`top_down.open_end`), is read both "complete" and "last wave still forming": the forming readings from its start
+  and the G-10 diagonals from inside it are generated and weighed (`top_down.largest_reading`: PRIMARY / AMBIGUOUS,
+  levels: close beyond the end -> forming, close beyond the reaction's extreme -> complete, the forming reading's
+  invalidation and live limits). The chart reading draws the forming reading when it leads and names the other one as
+  the alternate with the deciding level (reason `complete_or_forming`). NEST-1 drops none of these forming readings.
+- Fix 3 (G-2 / EWP-F3): a running flat is found at every position (X, B, 2, 4, nested), including a provisional flat of
+  running shape whose C is done; the F3 guide (WARN, never primary) is set per position, and the top-down ordering, the
+  largest-structure keys and ew_counts.rank never put such a count first while another count passes.
+- Fix 4: one reading list (`reading_list`: role, pattern, weight, complete, anchors, invalidation, status,
+  running-flat positions, G-10 note, limits) in the engine report (`top_down`), the chart reading and the screenshot
+  bundle's `engine_context`.
+- Fix 5: tests/test_amw_diag.py (neutral twin and its mirror; private key K-AMW-DIAG and its mirror via AMW_TRADE_DATA;
+  G-2 positions, G-10 trigger, open end, shared list).
+
 ## 0.24.0: owner G0 rounds 3-7 (the chart reading, the trade-side plan, the new move, Q1 from both sources)
 
 - Round 3: the alternate differs from the drawn count; weighed among clean counts; UNVERIFIED is a reading status.

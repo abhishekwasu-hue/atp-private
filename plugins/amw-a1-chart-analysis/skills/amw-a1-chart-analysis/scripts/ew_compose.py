@@ -36,11 +36,18 @@ LEG_ROLES: dict[str, list[tuple[str, str]]] = {
     "triple_three": [(CORR, "W_DT"), (CORR, "X_DT"), (CORR, "W_DT"), (CORR, "X_DT"), (CORR, "Z_DT")],
     "impulse": [(MOT, "1"), (CORR, "2"), (MOT, "3"), (CORR, "4"), (MOT, "5")],
     "triangle": [(CORR, "TRI"), (CORR, "TRI"), (CORR, "TRI"), (CORR, "TRI"), (CORR, "TRI_E")],
+    # diagonal subwaves: zigzags / threes (D-R5); the motive-direction legs 1 / 3 / 5 may also be fives (leading, D-R6)
+    "leading": [(CORR, "TRI")] * 5,
+    "ending": [(CORR, "TRI")] * 5,
 }
+DIAGONALS = ("leading", "ending")
 # Top-level patterns composed per number of legs (4 legs = the newest window only, last wave forming).
+# AMW-DIAG fix 1 (owner order: a failed impulse always adds the diagonal reading, method G-10; book D-R1..D-R5): the
+# diagonals are composed like the impulse - their legs are threes (ending 3-3-3-3-3, leading 3-3-3-3-3 or 5-3-5-3-5),
+# so wherever a leg's own swings show, a diagonal exists only as a composed count.
 COMPOSED_BY_LEGS = {3: ("zigzag", "flat", "double_zigzag", "double_three"),
-                    5: ("impulse", "triangle", "triple_zigzag", "triple_three"),
-                    4: ("impulse", "triangle")}
+                    5: ("impulse", "leading", "ending", "triangle", "triple_zigzag", "triple_three"),
+                    4: ("impulse", "leading", "ending", "triangle")}
 
 _ALL3 = ("zigzag", "flat", "double_zigzag", "double_three")
 _ALL5 = ("triangle", "triple_zigzag", "triple_three")
@@ -85,6 +92,15 @@ def _odd_parts(total: int, k: int, maximum: int) -> list[tuple[int, ...]]:
             if s <= left - (slots - 1):
                 rec(left - s, slots - 1, acc + (s,))
     rec(total, k, ())
+    return out
+
+
+def forming_parts(total: int, k: int, maximum: int) -> list[tuple[int, ...]]:
+    """AMW-DIAG fix 1: splits of `total` legs into k parts whose LAST part is an even run of 4+ legs - a forming motive
+    leg (waves 1-4 done, wave 5 running; Composer.reading) - and the other parts odd (1, 3 or 5)."""
+    out: list[tuple[int, ...]] = []
+    for last in range(4, min(total, maximum) + 1, 2):
+        out += [head + (last,) for head in _odd_parts(total - last, k - 1, maximum)] if k > 1 else []
     return out
 
 
@@ -135,6 +151,21 @@ class Composer:
                         got = self._judge_parts(i, parts, name, depth - 1, run_forming=forming, nested=True)
                         if got is not None and (best is None or _key(got) > _key(best)):
                             best = got
+        if depth > 0 and forming and role == MOT and legs >= 4 and legs % 2 == 0:
+            # AMW-DIAG fix 1: a forming motive leg whose waves 1-4 are done and whose wave 5 runs now (its inner swings
+            # after the wave-4 end are the forming wave's own) - the in-progress form of the main engine (IN_PROGRESS),
+            # one degree down: impulse or the diagonal its position allows (leading as 1 / A, ending as 5 / C).
+            allowed = FORMS.get(position, {}).get(5, ())
+            names = tuple(x for x in ("impulse",) + DIAGONALS if x in allowed)
+            if only is not None:
+                names = tuple(x for x in names if x == only)
+            for parts in _odd_parts(legs, 4, legs):
+                if any(p > 1 for p in parts) and depth - 1 <= 0:
+                    continue
+                for name in names:
+                    got = self._judge_parts(i, parts, name, depth - 1, run_forming=True, nested=True)
+                    if got is not None and (best is None or _key(got) > _key(best)):
+                        best = got
         self._memo[key] = best
         return best
 
@@ -149,9 +180,7 @@ class Composer:
             d = direction(anchors[0][1], anchors[1][1])
         except ValueError:
             return None
-        roles = LEG_ROLES.get(name)
-        if name in ("leading", "ending"):
-            roles = [(CORR, "TRI")] * 5                          # diagonal subwaves: zigzags (D-R5) or motive 1/3/5
+        roles = LEG_ROLES.get(name)                              # diagonals: threes (D-R5), LEG_ROLES above
         if roles is None:
             return None
         subs: list[dict | None] = []
@@ -219,7 +248,7 @@ def candidates(swings: Sequence[Pivot], policy: Policy, *, judge: Judge, newest_
                     if start < 0:
                         continue
                     for name in names:
-                        last_forming = back == 0 and LEG_ROLES[name][len(parts) - 1][0] == MOT
+                        last_forming = back == 0 and (LEG_ROLES[name][len(parts) - 1][0] == MOT or name in DIAGONALS)
                         got = comp._judge_parts(start, parts, name, depth, run_forming=False, nested=False,
                                                 judge=judge, last_forming=last_forming)
                         if got is None or got.get("status") == FAIL:

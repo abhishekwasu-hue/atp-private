@@ -444,7 +444,12 @@ def build(bars, policy: Policy | None = None, *, cutoff: int | None = None, last
 
 
 def _running_flat(count: dict) -> bool:
-    return "running" in str(count.get("subtype") or "") and "flat" in str(count.get("subtype") or count.get("pattern"))
+    """EWP-F3 / method G-2: the count is or holds a running flat (its own subtype, or AMW-DIAG fix 3: any position -
+    X, B, 2, 4 - incl. a provisional flat of running shape, ew_topdown.running_flats)."""
+    if "running" in str(count.get("subtype") or "") and "flat" in str(count.get("subtype") or count.get("pattern")):
+        return True
+    from ew_topdown import running_flats
+    return bool(running_flats(count))
 
 
 def rank(pool: list[dict], *, last_price: float | None = None, policy: Policy | None = None,

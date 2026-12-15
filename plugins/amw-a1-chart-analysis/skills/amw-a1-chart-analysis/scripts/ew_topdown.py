@@ -202,8 +202,63 @@ class Judge:
             return judged
         book, _ = guide_scores(judged, self.bar_rows, self.policy, lower_evidence(judged))
         judged["guides"] = {**judged["guides"], **book, **composed_leg_guides(judged)}
+        judged["guides"].update(g2_guides(judged))                       # AMW-DIAG fix 3 (G-2 at every position)
         judged["score"], judged["score_detail"] = score_guides(judged["guides"])
         return judged
+
+
+# ---- AMW-DIAG fix 3: method G-2 / EWP-F3 at every position -------------------------------------------------------
+
+def _running_geometry(anchors: list) -> bool:
+    """A flat's running shape from its four anchors: B beyond the start of A and C short of A's end (the subtype name
+    is set by M3 only once every leg is read; the shape is read here so a provisional flat counts too)."""
+    if len(anchors) != 4:
+        return False
+    p = [float(a[1]) for a in anchors]
+    d = 1 if p[1] > p[0] else -1
+    return d * (p[2] - p[0]) < 0 and d * (p[3] - p[1]) < 0
+
+
+def running_flats(count: dict | None) -> list[str]:
+    """Where a running flat stands in the count: "self" or "leg<k>" (any depth, the outer leg number) - X, B, 2, 4
+    or any other position (method G-2: a running flat is very rare, never primary while another count passes). Only
+    a flat whose C is done is read by its shape (prompt 4 A4: with C forming, B beyond A's start reads as expanded)."""
+    if not count:
+        return []
+    out = []
+    done = bool(count.get("complete"))
+    if "flat" in str(count.get("pattern")) and ("running" in str(count.get("subtype") or "")
+                                               or (done and _running_geometry(count.get("anchors") or []))):
+        out.append("self")
+    legs_n = len(count.get("anchors") or []) - 1
+
+    def walk(legs, top, last_open):
+        for leg in legs or []:
+            k = top or leg.get("leg")
+            is_open = leg.get("forming") or (last_open and leg.get("leg") == (legs_n if top is None else leg.get("leg")))
+            if "flat" in str(leg.get("pattern")) and ("running" in str(leg.get("subtype") or "")
+                                                     or (not is_open and _running_geometry(leg.get("anchors") or []))):
+                out.append(f"leg{k}")
+            walk(leg.get("composition"), k, False)
+    walk(count.get("composition"), None, not done)
+    return sorted(set(out))
+
+
+def g2_guides(count: dict) -> dict:
+    """The EWP-F3 guide (WARN, never primary) on every running flat inside the count, keyed per leg so it weighs as
+    the F3 guide itself (ew_likelihood._w)."""
+    from ew_ewp import KEYS, _g
+    out = {}
+    for where in running_flats(count):
+        if where == "self" and (count.get("guides") or {}).get(KEYS["F3flat"]):
+            continue                                       # M4 already set it on the count's own form
+        key = KEYS["F3flat"] if where == "self" else f"{where}.{KEYS['F3flat']}"
+        out[key] = _g(WARN, "F3", "EWP-F3", "running flat (very rare)", never_primary=True, position=where)
+    return out
+
+
+def never_primary(c: dict) -> bool:
+    return bool(running_flats(c))
 
 
 def leg_reading(start: tuple, end: tuple, pts: list[Pivot], policy: Policy) -> dict | str:
@@ -260,7 +315,7 @@ def span_counts(swings: list[Pivot], s: int, e: int, policy: Policy, judge: Judg
     """Every count over swings[s..e] (e - s legs): consecutive windows (3 / 5 legs; 4 legs = forming impulse /
     triangle) and composed ones (a leg = a run of 3 or 5 legs, ew_compose), judged; FAILs included (for NEST-1 the
     caller needs the passing ones only)."""
-    from ew_compose import COMPOSED_BY_LEGS, _odd_parts
+    from ew_compose import COMPOSED_BY_LEGS, _odd_parts, forming_parts
     legs = e - s
     out = []
     if legs in (3, 5) or (forming and legs == 4):
@@ -269,9 +324,12 @@ def span_counts(swings: list[Pivot], s: int, e: int, policy: Policy, judge: Judg
                 return out
             out.append(judge(c, lower, not forming))
     if int(policy.max_compose_depth) <= 0 or legs > int(policy.compose_max_legs):
-        return out
+        return _with_g10(out, swings, s, e, policy, judge, lower, forming)
     for k in (3, 5) + ((4,) if forming else ()):
-        for parts in _odd_parts(legs, k, legs):
+        # AMW-DIAG fix 1: a forming count's last leg may itself be a forming five (waves 1-4 done, 5 running)
+        splits = _odd_parts(legs, k, legs) + (forming_parts(legs, k, int(policy.compose_max_legs))
+                                              if forming and k in (3, 5) else [])
+        for parts in splits:
             if not any(p > 1 for p in parts):
                 continue
             for name in COMPOSED_BY_LEGS[k]:
@@ -281,7 +339,71 @@ def span_counts(swings: list[Pivot], s: int, e: int, policy: Policy, judge: Judg
                                         judge=lambda c: judge(c, lower, not forming), last_forming=forming)
                 if got is not None:
                     out.append(got)
+    return _with_g10(out, swings, s, e, policy, judge, lower, forming)
+
+
+# ---- AMW-DIAG fix 1: method G-10 (a failed impulse count always adds its alternates) --------------------------------
+
+IMPULSE_FAILS = ("wave_4_territory", "wave_3_not_shortest")          # I-R3 / I-R2: the failed impulse of G-10
+
+
+def _failed_impulse(c: dict) -> bool:
+    return c.get("pattern") == "impulse" and c.get("status") == FAIL and \
+        any((c.get("rules") or {}).get(r) == FAIL for r in IMPULSE_FAILS)
+
+
+def _with_g10(out: list[dict], swings: list[Pivot], s: int, e: int, policy: Policy, judge: "Judge", lower,
+              forming: bool) -> list[dict]:
+    """G-10: where an impulse on a span FAILs I-R3 (wave 4 in wave 1's territory) or I-R2 (wave 3 the shortest), the
+    span's diagonal readings (D-R1..D-R5, leading and ending on the same anchors) are always judged and, on a forming
+    span, so is "1-2, i-ii, extended 3 in the making" (the failed count's waves 3 and 4 read as i and ii of a wave 3
+    that is still forming). Rules decide each (never a reject here)."""
+    failed = [c for c in out if _failed_impulse(c)]
+    if not failed:
+        return out
+    have = {_ckey(c) for c in out}
+    for f in failed:
+        for name in ("leading", "ending"):
+            c = new_count(name, f["direction"], list(f["anchors"]), degree="middle")
+            if isinstance(f.get("subdivisions"), list):
+                c["subdivisions"] = [x if isinstance(x, dict) and x.get("composed") else "UNVERIFIED"
+                                     for x in f["subdivisions"]]
+            if f.get("composition"):
+                c["composition"] = f["composition"]
+            if _ckey(c) in have or judge.spent:
+                continue
+            have.add(_ckey(c))
+            out.append(judge(c, lower, not forming))
+        x3 = _extended_third(f, policy, judge, lower) if forming else None
+        if x3 is not None and _ckey(x3) not in have:
+            have.add(_ckey(x3))
+            out.append(x3)
     return out
+
+
+def _extended_third(f: dict, policy: Policy, judge: "Judge", lower) -> dict | None:
+    """G-10 "1-2, i-ii, extended 3 in the making": waves 1 and 2 of the failed count stay; its waves 3 and 4 are i and
+    ii of wave 3, which is still forming (a three-anchor impulse, wave 3 open). The inner i-ii must hold their own
+    rule (ii not beyond the start of i, I-R1); else None."""
+    a = list(f["anchors"])
+    if len(a) < 5 or judge.spent:
+        return None
+    d = int(f["direction"])
+    if d * (float(a[4][1]) - float(a[2][1])) <= 0:          # ii beyond the start of i (I-R1 one degree down)
+        return None
+    c = new_count("impulse", d, a[:3], degree="middle")
+    subs = f.get("subdivisions") if isinstance(f.get("subdivisions"), list) else []
+    c["subdivisions"] = [subs[k] if k < len(subs) and isinstance(subs[k], dict) and subs[k].get("composed")
+                         else "UNVERIFIED" for k in range(2)]
+    got = judge(c, lower, False)
+    if not _ok(got):
+        return None
+    got["composition"] = list(got.get("composition") or []) + [
+        {"leg": 3, "pattern": "impulse", "subtype": None, "status": PENDING, "family": "MOTIVE",
+         "anchors": [a[2], a[3], a[4]], "labels": [(a[3][0], a[3][1], "i"), (a[4][0], a[4][1], "ii")], "warns": [],
+         "composition": [], "forming": True}]
+    got["g10"] = "extended 3 in the making (G-10)"
+    return got
 
 
 def _times(count: dict) -> list:
@@ -384,7 +506,11 @@ def struct(count: dict | None, degree: int, rows: list, *, reading: str | None =
 
 
 def _missing(c: dict) -> int:
-    return sum(v == INSUFFICIENT for v in (c.get("rules") or {}).values())
+    """Rules still missing evidence. AMW-DIAG fix 1: a diagonal's position rule (D-R4 / D-R6: leading as 1 / A, ending
+    as 5 / C) cannot be read from the count itself - its place in the larger count decides it - so it is not counted
+    against the diagonal when counts are ranked (it stays INSUFFICIENT_DATA in the rules)."""
+    diag = c.get("pattern") in ("leading", "ending")
+    return sum(v == INSUFFICIENT for k, v in (c.get("rules") or {}).items() if not (diag and k == "wave_position"))
 
 
 def _verified(c: dict) -> int:
@@ -507,12 +633,193 @@ def _wkey(c: dict) -> tuple:
     return (-float(c.get("weight") or 0),) + _key_current(c)
 
 
+def _order(cands: list[dict]) -> list[dict]:
+    """By weight (_wkey); AMW-DIAG fix 3 (G-2 / EWP-F3, as ew_counts.rank): a count holding a running flat is never
+    first while a count without one is alive - it stays listed as an alternate."""
+    live = sorted(cands, key=_wkey)
+    if live and never_primary(live[0]):
+        other = next((c for c in live[1:] if not never_primary(c) and _ok(c)), None)
+        if other is not None:
+            live.remove(other)
+            live.insert(0, other)
+    return live
+
+
 def _best(cands: list[dict]) -> dict:
-    return min(cands, key=_wkey)
+    return _order(cands)[0]
 
 
 def _ckey(c: dict) -> tuple:
     return (c["pattern"], tuple((a[0], round(float(a[1]), 6)) for a in c["anchors"]))
+
+
+# ---- AMW-DIAG fix 2 (X3.2): a largest structure that may still be forming -------------------------------------------
+
+def _open_end(largest: dict | None, rows: list) -> dict | None:
+    """The largest structure's end is the visible extreme in its last wave's direction (nothing beyond it) and only a
+    smaller-degree reaction follows (smaller than that last wave, OPEN_QUESTIONS AMW-DIAG Q3): "complete" and "last
+    wave still forming" are both possible (X3.2 AMBIGUOUS). None otherwise."""
+    if not largest or len(largest.get("anchors") or []) < 2 or not rows:
+        return None
+    a = largest["anchors"]
+    p_end, t_end, p_prev = float(a[-1][1]), a[-1][0], float(a[-2][1])
+    d = 1 if p_end > p_prev else -1
+    extreme = max(float(r.high) for r in rows) if d > 0 else min(float(r.low) for r in rows)
+    if d * (extreme - p_end) > 0:
+        return None
+    after = [r for r in rows if r.t > t_end]
+    if not after:
+        return None
+    react = min(float(r.low) for r in after) if d > 0 else max(float(r.high) for r in after)
+    reaction, last_leg = d * (p_end - react), abs(p_end - p_prev)
+    if reaction <= 0 or reaction >= last_leg:
+        return None
+    return {"end": p_end, "end_t": t_end, "direction": d, "reaction_extreme": react, "reaction": round(reaction, 6),
+            "last_leg": round(last_leg, 6)}
+
+
+def _tail_ok(sw: list[Pivot], e: int, rows: list) -> bool:
+    """swings[e] can be the start of a wave still forming now: no closed bar after it has gone beyond it against the
+    wave's direction (the wave's own inner swings follow it)."""
+    if e >= len(sw) - 1:
+        return True
+    w = 1 if sw[e + 1].price > sw[e].price else -1
+    p, t = float(sw[e].price), sw[e].t
+    return not any((float(r.low) < p) if w > 0 else (float(r.high) > p) for r in rows if r.t > t)
+
+
+def _forming_shape_ok(c: dict, e: int, n: int) -> bool:
+    """A count over swings[..e] with e before the newest swing is a forming count only when its last wave starts at
+    e (waves 1-4 / A-D done) - at the top (5 anchors) or inside its last leg (a forming five, waves 1-4 done)."""
+    if e >= n - 1 or c.get("g10"):
+        return True                                       # G-10 "extended 3": wave 3 runs from its ii end on
+    if len(c["anchors"]) == 5 and c["pattern"] in ("impulse", "leading", "ending", "triangle"):
+        return True
+    subs = c.get("subdivisions") if isinstance(c.get("subdivisions"), list) else []
+    last = subs[-1] if subs else None
+    return isinstance(last, dict) and len(last.get("anchors") or []) == 5 and \
+        last.get("pattern") in ("impulse", "leading", "ending")
+
+
+def _r_i3_fails(c: dict) -> bool:
+    """The motive shape of the count's anchors breaks I-R3 (wave 4 in wave 1's territory) or I-R2 (wave 3 the
+    shortest of 1, 3, 5) - the G-10 trigger, read on the anchors whatever the form named."""
+    p = [float(a[1]) for a in c["anchors"]]
+    if len(p) < 5:
+        return False
+    d = 1 if p[1] > p[0] else -1
+    if d * (p[4] - p[1]) <= 0:
+        return True
+    if len(p) >= 6:
+        w = [abs(p[k + 1] - p[k]) for k in (0, 2, 4)]
+        return w[1] < w[0] and w[1] < w[2]
+    return False
+
+
+def _forming_branch(largest: dict, rds: list, k_l: int, rows: list, policy: Policy, judge: "Judge", lower_of: dict,
+                    comps: dict) -> list[dict]:
+    """The "last wave still forming" readings of an open-ended largest structure (_open_end), on the largest's own
+    reading (its degree; the next smaller one only when that gives none): (1) the counts from the largest's start whose
+    last wave is still forming now; (2) G-10: the forming diagonals (and "1-2, i-ii, extended 3") from a swing inside
+    the largest that run past its end where the motive shape breaks I-R3 / I-R2. Rules decide each; the best count of
+    each form is kept. Budget: Policy.max_candidates (one step)."""
+    s0_t, end_t = largest["anchors"][0][0], largest["anchors"][-1][0]
+    for k in range(k_l, len(rds)):
+        sw = rds[k]["_swings"]
+        n = len(sw)
+        found, seen = [], set()
+
+        def add(cands, e):
+            for c in cands:
+                if _ok(c) and _forming_shape_ok(c, e, n) and _ckey(c) not in seen:
+                    seen.add(_ckey(c))
+                    c["complete"] = False
+                    c["_reading"] = rds[k]["name"]
+                    c["branch"] = "forming"
+                    found.append(c)
+        ends = []
+        for e in range(n - 1, 0, -1):
+            if sw[e].t <= end_t or not _tail_ok(sw, e, rows):
+                break
+            ends.append(e)
+        start = [i for i, p in enumerate(sw) if p.t == s0_t]
+        for e in ends:
+            if start and e - start[0] >= 3 and not judge.spent:
+                add(span_counts(sw, start[0], e, policy, judge, lower_of[k], comps[k], forming=True), e)
+        for e in ends:
+            for s in range(e - 4, -1, -1):
+                if judge.spent or e - s > int(policy.compose_max_legs):
+                    break
+                if not s0_t < sw[s].t < end_t:
+                    continue
+                got = span_counts(sw, s, e, policy, judge, lower_of[k], comps[k], forming=True)
+                add([c for c in got if (c["pattern"] in ("leading", "ending") and _r_i3_fails(c)) or c.get("g10")], e)
+        if found:
+            best: dict = {}
+            for c in found:                 # the best count of each form per start and end (_key_current): a count
+                key = (c["pattern"], c["anchors"][0][0], c["anchors"][-1][0])   # ending elsewhere is another reading
+                if key not in best or _key_current(c) < _key_current(best[key]):
+                    best[key] = c
+            return list(best.values())
+    return []
+
+
+def _branch_order(cands: list[dict]) -> list[dict]:
+    """The "last wave forming" readings as the chart reading weighs a pool: the counts whose legs hold their inner
+    counts first (owner G0 round 2b fix 3, ew_chart_reading.clean_first), each part by weight with G-2 (_order)."""
+    from ew_chart_reading import leg_problems
+    clean = [c for c in cands if not leg_problems(c, forming=True)]
+    return _order(clean) + _order([c for c in cands if not any(c is x for x in clean)])
+
+
+def pair_view(complete: dict, forming: dict, last: float, policy: Policy, open_end: dict) -> dict:
+    """X3.2 for an open-ended largest structure: "complete" vs "last wave still forming" (weights 0-100 between the
+    two). PRIMARY when one leads by more than Policy.alternate_margin, else AMBIGUOUS - never a 50 / 50 primary. The
+    levels that separate them (both pending by construction): a close beyond the largest's end (its last wave was not
+    complete: the forming reading), a close beyond the reaction's extreme (the reaction goes on: the complete one);
+    the forming reading's own rule levels (invalidation, live limits such as a contracting diagonal's wave-5 limit) are
+    listed. The deciding level is the nearer of the first two. The two may share a form name (they differ by anchors)."""
+    from ew_decide import feature
+    first, second = sorted([complete, forming], key=lambda c: (-float(c.get("weight") or 0), c is forming))
+    if never_primary(first) and not never_primary(second):
+        first, second = second, first                   # G-2 / EWP-F3
+
+    def view(c):
+        return {"pattern": c["pattern"], "branch": "complete" if c is complete else "forming",
+                "weight": float(c.get("weight") or 0), "anchors": [float(a[1]) for a in c["anchors"]],
+                "invalidation": (c.get("invalidation") or {}).get("price"), "g10": c.get("g10")}
+    d = int(open_end["direction"])
+
+    def side(price):
+        return "above" if price > last else "below"
+    levels = [{"price": float(open_end["end"]), "break": "close " + ("above" if d > 0 else "below"),
+               "selects_branch": "forming", "basis": "beyond the end of the largest structure's last wave"},
+              {"price": float(open_end["reaction_extreme"]), "break": "close " + ("below" if d > 0 else "above"),
+               "selects_branch": "complete", "basis": "beyond the extreme of the reaction after it"}]
+    inv = (forming.get("invalidation") or {}).get("price")
+    if inv is not None:
+        levels.append({"price": float(inv), "break": "close " + side(float(inv)), "selects_branch": "complete",
+                       "basis": "forming reading's invalidation (" + str((forming.get("invalidation") or {})
+                                                                         .get("reason")) + ")"})
+    for lim in forming.get("live_limits") or []:
+        levels.append({"price": float(lim["price"]), "break": "close " + side(float(lim["price"])),
+                       "selects_branch": None, "basis": "forming reading's limit (" + str(lim.get("reason")) + ")"})
+    out = {"status": "PRIMARY", "primary": view(first), "alternate": view(second), "deciding_level": None,
+           "levels": levels, "feature": feature(first["pattern"], second["pattern"]),
+           "margin": policy.alternate_margin}
+    if abs(float(first.get("weight") or 0) - float(second.get("weight") or 0)) <= policy.alternate_margin:
+        out["status"] = "AMBIGUOUS"
+        out["deciding_level"] = min(levels[:2], key=lambda lv: abs(lv["price"] - last))
+    return out
+
+
+def reading_view(c: dict, role: str) -> dict:
+    """AMW-DIAG fix 4: one row of the shared reading list (engine report, chart reading, screenshot output)."""
+    return {"role": role, "pattern": c.get("pattern"), "weight": float(c.get("weight") or 0),
+            "complete": bool(c.get("complete")), "anchors": [round(float(a[1]), 6) for a in c.get("anchors") or []],
+            "invalidation": (c.get("invalidation") or {}).get("price"), "status": c.get("status"),
+            "running_flat": running_flats(c), "g10": c.get("g10"),
+            "limits": [{"price": float(x["price"]), "reason": x.get("reason")} for x in c.get("live_limits") or []]}
 
 
 # ---- X2.2 top-down -----------------------------------------------------------------------------------------------
@@ -543,6 +850,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
     # Step 1: the largest completed structure: every reading is searched (largest span first, from the range's
     # extremes first) and the best count by _key_largest is taken; a tie keeps the larger reading.
     largest, k_l = None, None
+    seen_largest: list = []                              # AMW-DIAG fix 4: every count judged for the largest span
     ctx_cands = _context_candidates(context, rows, policy, judge, lower_of[0])
     for strict in (True, False):
         best = None
@@ -553,7 +861,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                 continue
             key = _key_largest(c, ext, range_span, policy)
             # owner G0 round 4 fix 2: among the same span, a count whose legs all hold their inner counts first
-            key = key[:3] + (0 if legs_clean(c) else 1, 0) + key[3:] + (0,)
+            key = key[:3] + (0 if legs_clean(c) else 1, 0, 1 if never_primary(c) else 0) + key[3:] + (0,)
             if best is None or key < best[0]:
                 best = (key, c, 0)
         for k, rd in enumerate(rds):
@@ -576,12 +884,14 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                     break
                 found += [c for c in span_counts(sw, s, e, policy, judge, lower_of[k], comps[k], forming=False)
                           if _ok(c)]
+            seen_largest += [(c, k) for c in found]
             for c in found:
                 # Owner G0 round 1 (higher-TF context, X2.5): among the same span, the count that IS the higher
                 # timeframe's structure (same form, same anchor prices) is read first - the larger timeframe sets the
                 # degree; a smaller timeframe never renames the same move.
                 key = _key_largest(c, extremes, range_span, policy)
-                key = key[:3] + (0 if legs_clean(c) else 1, 0 if _same_as_context(c, context) else 1) + key[3:] + (k,)
+                key = key[:3] + (0 if legs_clean(c) else 1, 0 if _same_as_context(c, context) else 1,
+                                 1 if never_primary(c) else 0) + key[3:] + (k,)
                 if best is None or key < best[0]:
                     best = (key, c, k)
         if best is not None:
@@ -641,11 +951,15 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
     if largest is not None:
         for k in range(k_l, len(rds)):
             sw = rds[k]["_swings"]
-            for size in (4, 6):
+            for size in (4, 5, 6):
                 for s in range(0, len(sw) - size + 1):
                     if judge.spent:
                         break
                     e = s + size - 1
+                    # AMW-DIAG fix 1: a 4-leg window (waves 1-4, the last wave forming) only where that wave can
+                    # still be running now - so a forming diagonal killed by NEST-1 is listed, never silently missing
+                    if size == 5 and not _tail_ok(sw, e, rows):
+                        continue
                     window_t = [p.t for p in sw[s:e + 1]]
                     probe = {"anchors": [(t, 0.0, t) for t in window_t]}
                     if not nest1(probe, structures):
@@ -653,7 +967,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                     for c in _plain(sw, s, e):
                         if _ckey(c) in rejected:
                             continue
-                        got = judge(c, lower_of[k], e < len(sw) - 1)
+                        got = judge(c, lower_of[k], size != 5 and e < len(sw) - 1)
                         if _ok(got):
                             reject(got, nest1(got, structures), rds[k]["name"])
 
@@ -692,6 +1006,49 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
         pool = [largest]
         _weigh(pool, policy)
     last = float(rows[-1].close)
+
+    # AMW-DIAG fix 2 (X3.2) with fix 1 (G-10): an open-ended largest structure is "complete" OR "last wave still
+    # forming" - both readings weighed together (the complete one with what follows it), never a silent choice.
+    open_end = _open_end(largest, rows)
+    branch: list = []
+    largest_reading = None
+    if open_end:
+        judge.next_step()
+        branch = _forming_branch(largest, rds, k_l, rows, policy, judge, lower_of, comps)
+        from ew_counts import breached
+        branch = [c for c in branch if not breached(c, last)]
+        for c in branch:
+            rejected.pop(_ckey(c), None)                 # alive in the forming reading: not a NEST-1 reject there
+    # the other forms read on the largest structure's own span (same reading, same end points): its alternates
+    alts: dict = {}
+    if largest is not None:
+        for c, k in seen_largest:
+            if k == k_l and c is not largest and c["pattern"] != largest["pattern"] and _times(c)[0] == _times(largest)[0] \
+                    and _times(c)[-1] == _times(largest)[-1] and (c["pattern"] not in alts
+                                                               or _key_current(c) < _key_current(alts[c["pattern"]])):
+                c["complete"] = True
+                alts[c["pattern"]] = c
+    alts_l = list(alts.values())
+    if largest is not None and (branch or alts_l):
+        lpool = [largest] + alts_l + branch
+        _weigh(lpool, policy)                            # the shared list's weights (every reading of the structure)
+        if branch:
+            # X3.2: the two readings that decide - the largest as complete, the best "last wave forming" one - weighed
+            # as a pair (copies: the list keeps its own weights), the deciding level from their levels
+            bf = _branch_order(branch)[0]
+            pair = [dict(largest), dict(bf)]
+            _weigh(pair, policy)
+            largest_reading = pair_view(pair[0], pair[1], last, policy, open_end)
+            if largest_reading["primary"]["branch"] == "forming":
+                pool = _branch_order(branch)             # the forming reading leads: it is the working count
+        else:
+            largest_reading = discrimination(lpool, last, policy, position="largest")
+    reading_list = ([reading_view(largest, "largest complete")] if largest is not None else []) + \
+        [reading_view(c, "largest complete, other form") for c in _order(alts_l)] + \
+        [reading_view(c, "largest, last wave forming") for c in _branch_order(branch)] + \
+        [reading_view(c, "current") for c in _order(pool) if c is not largest and c not in branch]
+    if branch and pool and pool[0] in branch:
+        _weigh(pool, policy)                             # the working pool's own shares (the list keeps the above)
     for c in list(pool):
         from ew_counts import breached
         if breached(c, last):
@@ -710,7 +1067,9 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
                        [:int(policy.nest_rejected_max)],
            "context": None, "origin_verified": origin.get("status") == "VERIFIED", "origin": origin,
            "events": events, "candidates_judged": judge.total + judge.calls, "budget_spent": judge.spent,
-           "_pool": sorted(pool, key=_wkey), "_largest": largest, "_following": following, "_forming": forming,
+           "open_end": open_end, "largest_reading": largest_reading, "reading_list": reading_list,
+           "_branch": _branch_order(branch) if branch else [],
+           "_pool": _order(pool), "_largest": largest, "_following": following, "_forming": forming,
            "_key_swings": list(rds[k_l]["_swings"]) if largest is not None else [],
            # owner G0 round 7 F4: the swings of the reading the working count (the following one, else the largest) is
            # read on - the price structure of this timeframe at the working count's degree
@@ -837,7 +1196,7 @@ def discrimination(pool: list[dict], last: float | None, policy: Policy, *, posi
     live = [c for c in pool if c and _ok(c)]
     if not live:
         return None
-    live = sorted(live, key=_wkey)                   # owner G0 round 1: the highest weight is the primary
+    live = _order(live)                              # owner G0 round 1: the highest weight is the primary (G-2 aside)
     first = live[0]
     # owner G0 round 2b fix 5: the alternate is a DIFFERENT pattern ("triple_three or triple_three" is one reading, not two)
     second = next((c for c in live[1:] if _ckey(c) != _ckey(first) and c["pattern"] != first["pattern"]), None)
