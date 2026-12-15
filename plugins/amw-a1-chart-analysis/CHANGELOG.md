@@ -4,14 +4,17 @@
 
 - `ew_selfreview.review(read, rows_by_tf, policy)` -> `{verdict: PASS | FIX, findings: [{id, item, wrong, correct,
   rule}]}`, `fix(read, findings)` -> the corrected read; `readings()` always returns the reviewed read (at most
-  `MAX_PASSES` fix rounds, `MAX_REBUILDS` count rebuilds, then a final re-review). Every timeframe's reading carries
+  `Policy.review_fix_rounds` (2) fix rounds and `Policy.review_rebuilds` (3) count rebuilds, then a final re-review). Every timeframe's reading carries
   `review` {verdict, findings, fixed, final, left} and `note` ("Review: PASS" / "Review: FIX - <list>").
 - Checks: R1 the drawn count re-run through `ew_rules.validate_count` (a FAIL drops that count; the next of the ranked
-  pool is drawn); R2 labels on the swing's true bar high / low, one notation per degree (moved to the extreme candle);
+  pool is drawn), a forming last wave judged with the incomplete-wave rules (a rule that holds once the wave goes on is
+  no failure yet), and each chart's degree-1 sub-count from its parent's start (failing every form its letters name
+  drops only the sub-count); R2 labels on the swing's true bar high / low, one notation per degree (moved to the extreme candle);
   R6 areas on the plan's side from two agreeing kinds within `cluster_tolerance` x the corrected leg, zones FRESH /
   STRONG / one candle, the REZ inside the area (removed on a failure); R4 / R5 Invalid, Decides and Next on their sides,
   one side on every timeframe, READY recomputed step by step (WAIT with the reason named); R9 no structure tags, no
-  label over another (a peak and a trough label on one bar do not overlap), stated levels equal drawn levels; R10
+  label over another (a peak and a trough label on one bar do not overlap; a degree-1 label on its parent's own end is
+  drawn beside it, `beside`), stated levels equal drawn levels; R10
   every level traces to a bar price or a computed measurement (removed otherwise). No new setting, no trading rule.
 - Report card (measures only): `grade` / `summary` grade past reads forward (area reached, Invalid broken first, READY
   resolved with / against the plan) with `ew_track`'s crossing rule; CLI `python scripts/ew_selfreview.py BARS.json`.

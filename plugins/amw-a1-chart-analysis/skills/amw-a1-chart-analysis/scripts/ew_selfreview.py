@@ -1,7 +1,7 @@
 """AMW-SELFREVIEW (owner-approved): the coded self-review of the chart reading (ew_chart_reading.readings).
 
 The read is checked item by item as an examiner would, recomputing from the closed bars, then corrected, then checked
-again (review -> fix -> re-review, at most MAX_PASSES fix rounds). Every check only removes or corrects what the engine
+again (review -> fix -> re-review, at most Policy.review_fix_rounds fix rounds and Policy.review_rebuilds rebuilds). Every check only removes or corrects what the engine
 already produced; none adds a trading rule, and every number is an existing Policy setting.
 
 R1  Elliott rules: ew_rules.validate_count on the drawn count with its anchor prices. A rule FAIL drops that count; the
@@ -32,8 +32,6 @@ import json
 import sys
 from types import SimpleNamespace
 
-MAX_PASSES = 2                                            # fix rounds before the final re-review (a loop bound only)
-MAX_REBUILDS = 3                                          # R1 rebuilds (each drops one failing count; a loop bound only)
 STRUCTURE_TAGS = frozenset({"HH", "HL", "LH", "LL", "EQH", "EQL", "SH", "SL", "BOS", "CHOCH", "MSS"})
 EPS = 0.006                                               # price equality after rounding to the paise (2 decimals)
 
@@ -103,31 +101,84 @@ def _core(label: str) -> str:
 
 # --- R1 ---------------------------------------------------------------------------------------------------------------
 
+def rule_failures(pattern: str, anchors: list, policy, *, complete: bool) -> list[str]:
+    """The book rule IDs a count fails (ew_rules.validate_count). A count whose last wave is still forming is judged with
+    the incomplete-wave rules (complete=False) and its last anchor is provisional (the wave's extreme so far): a rule
+    that fails now but holds once that wave goes further in its own direction (e.g. a forming 5 not yet beyond 3) is not
+    a failure yet; one that still fails there (e.g. a forming 4 already inside 1's territory) is. The extension is the
+    count's own span (no new number). Raises ValueError for anchors the rules cannot read."""
+    from ew_rules import FAIL, rule_id, validate_count
+    a = [(int(t), float(p)) for t, p in anchors]
+    d = 1 if a[1][1] > a[0][1] else -1
+
+    def failed(points):
+        got = validate_count({"pattern": pattern, "direction": d, "anchors": [(t, p, t) for t, p in points]}, policy,
+                             complete=complete)
+        return {k for k, v in got["rules"].items() if v == FAIL}
+    now = failed(a)
+    if complete or not now or len(a) < 2:
+        return list(dict.fromkeys(rule_id(pattern, k) for k in sorted(now)))
+    leg = 1 if a[-1][1] > a[-2][1] else -1
+    span = max(p for _, p in a) - min(p for _, p in a)
+    later = failed(a[:-1] + [(a[-1][0], a[-1][1] + leg * span)])
+    return list(dict.fromkeys(rule_id(pattern, k) for k in sorted(now & later)))
+
+
+SUB_FORMS = {"i": ("impulse", "leading", "ending"), "a": ("zigzag", "flat", "triangle", "triangle_running"),
+             "w": ("double_zigzag", "double_three", "triple_zigzag", "triple_three")}
+
+
 def check_rules(read: dict, top_tf: str | None, policy) -> list[dict]:
-    """R1: ew_rules.validate_count on the drawn count (pattern + anchors); a FAIL names the book rule IDs."""
-    from ew_rules import PATTERNS, validate_count
+    """R1: the drawn count (pattern + anchors) and each chart's degree-1 sub-count re-run through the rules, the forming
+    last wave with the incomplete-wave rules. A main-count FAIL drops that count (the next of the ranked pool is drawn);
+    a sub-count that fails under every form its letters can name drops only the sub-count."""
+    from ew_rules import PATTERNS, expected_anchors
     r = read.get(top_tf) if top_tf else None
     if not r:
         return []
+    out = []
     a = r.get("_anchors") or []
     wave = r.get("wave") or {}
     pattern = wave.get("pattern")
-    if len(a) < 2 or pattern not in PATTERNS:
-        return []
-    d = 1 if float(a[1][1]) > float(a[0][1]) else -1
-    count = {"pattern": pattern, "direction": d, "anchors": [(int(t), float(p), int(t)) for t, p in a]}
-    prices = "-".join(f"{float(p):.2f}" for _, p in a)
-    try:
-        got = validate_count(count, policy, complete=wave.get("state") == "complete")
-    except ValueError as exc:
-        return [_finding("R1", f"count {top_tf}", f"{pattern} {prices}: {exc}", "a count that passes every rule",
-                         "R1 Elliott rules", {"kind": "drop_count", "tf": top_tf})]
-    failed = list(dict.fromkeys(got.get("failed_ids") or []))
-    if not failed:
-        return []
-    return [_finding("R1", f"count {top_tf}", f"{pattern} {prices} fails {', '.join(failed)}",
-                     "the next count of the ranked list that passes every rule", "R1 Elliott rules " + ", ".join(failed),
-                     {"kind": "drop_count", "tf": top_tf})]
+    if len(a) >= 2 and pattern in PATTERNS:
+        prices = "-".join(f"{float(p):.2f}" for _, p in a)
+        try:
+            failed = rule_failures(pattern, a, policy, complete=wave.get("state") == "complete")
+        except ValueError as exc:
+            failed = [str(exc)]
+        if failed:
+            out.append(_finding("R1", f"count {top_tf}", f"{pattern} {prices} fails {', '.join(failed)}",
+                                "the next count of the ranked list that passes every rule",
+                                "R1 Elliott rules " + ", ".join(failed), {"kind": "drop_count", "tf": top_tf}))
+    if len(a) >= 2:
+        origin = (int(a[-2][0]), float(a[-2][1]))
+        for tf, rr in read.items():
+            if not isinstance(rr, dict):
+                continue
+            sub = sorted((x for x in rr.get("labels") or [] if x.get("degree") == 1), key=lambda x: int(x["t"]))
+            if len(sub) < 2:
+                continue
+            forms = SUB_FORMS.get(_core(sub[0]["label"]), ())
+            pts = [origin] + [(int(x.get("t_live") or x["t"]), float(x["price"])) for x in sub]
+            if not forms or any(b[0] <= q[0] for q, b in zip(pts, pts[1:])):
+                continue                                  # letters naming no form, or a label not after the one before
+            closed = not str(sub[-1]["label"]).endswith("?")
+            why = []
+            for form in forms:
+                try:
+                    bad = rule_failures(form, pts, policy, complete=closed and len(pts) >= expected_anchors(form))
+                except ValueError:
+                    bad = ["anchors"]
+                if not bad:
+                    why = []
+                    break
+                why.append(f"{form} {', '.join(bad)}")
+            if why:
+                text = " ".join(str(x["label"]) for x in sub)
+                out.append(_finding("R1", f"sub-count {tf}", f"{text} fails as " + "; ".join(why),
+                                    "the sub-count not drawn (the main count stays)", "R1 Elliott rules (degree 1)",
+                                    {"kind": "drop_labels", "tf": tf, "degree": 1, "g": None}))
+    return out
 
 
 # --- R2 ---------------------------------------------------------------------------------------------------------------
@@ -468,15 +519,28 @@ def check_lint(read: dict, top_tf: str | None) -> list[dict]:
                                                          for j in range(len(on_bar)))]
             if len(xs) < 2:
                 continue
+            zero = [x for x in xs if x.get("degree") == 0]
+            parent = max((x for x in labels if x.get("degree") == 0), key=lambda x: int(x["t"]), default=None)
+            if len(zero) == 1 and zero[0] is parent and len(xs) > 1:
+                # a degree-1 wave ending on its parent wave's own end so far (e.g. (iii) at the forming C's extreme):
+                # both are drawn, the degree-1 label beside the parent's - never dropped
+                for x in xs:
+                    if x.get("degree") == 1 and x.get("beside") != parent["label"]:
+                        out.append(_finding("R9", f"labels {x['label']} / {parent['label']} {tf}",
+                                            "two labels on one bar", f"{x['label']} drawn beside {parent['label']}",
+                                            "R9 no label over another label",
+                                            {"kind": "beside", "tf": tf, "t": t, "label": x["label"],
+                                             "parent": parent["label"]}))
+                continue
             live = [x for x in xs if x.get("t_live") is not None]
             if live:
                 # a label drawn on this chart's last bar for a price made after it: that provisional mark gives way
                 drop = live[-1]
                 fx = {"kind": "drop_label", "tf": tf, "t": t, "label": drop["label"]}
             else:
-                drop = max(xs, key=lambda x: (x.get("degree", 0), -int(x.get("g", 0))))
+                drop = max(xs, key=lambda x: (x.get("degree", 0), -int(x.get("g") or 0)))
                 if all(x.get("degree") == drop.get("degree") for x in xs):
-                    drop = min(xs, key=lambda x: int(x.get("g", 0)))  # the larger structure's group gives way
+                    drop = min(xs, key=lambda x: int(x.get("g") or 0))  # the larger structure's group gives way
                 fx = {"kind": "drop_labels", "tf": tf, "degree": drop.get("degree"), "g": drop.get("g")}
             out.append(_finding("R9", f"labels {' / '.join(str(x['label']) for x in xs)} {tf}",
                                 "two labels on one bar", f"{drop['label']} not drawn",
@@ -739,6 +803,10 @@ def _fix(read: dict, findings: list[dict], ctx: dict, rebuild) -> tuple[dict, di
             r = out.get(fx["tf"]) or {}
             r["labels"] = [x for x in r.get("labels") or [] if not (x.get("degree") == fx["degree"] and
                                                                    (fx["degree"] != 0 or x.get("g") == fx.get("g")))]
+        elif kind == "beside":
+            for x in (out.get(fx["tf"]) or {}).get("labels") or []:
+                if int(x["t"]) == fx["t"] and x["label"] == fx["label"]:
+                    x["beside"] = fx["parent"]
         elif kind == "drop_label":
             r = out.get(fx["tf"]) or {}
             r["labels"] = [x for x in r.get("labels") or [] if not (int(x["t"]) == fx["t"] and x["label"] == fx["label"])]
@@ -784,8 +852,9 @@ def note_line(verdict: str | None, fixed: list[str]) -> str:
     return "Review: FIX - " + "; ".join(dict.fromkeys(fixed))
 
 
-def reviewed(read: dict, ctx: dict, *, rebuild=None, passes: int = MAX_PASSES) -> dict:
-    """The final read: review -> fix -> re-review (at most `passes` fix rounds). Every timeframe's reading gets
+def reviewed(read: dict, ctx: dict, *, rebuild=None) -> dict:
+    """The final read: review -> fix -> re-review (at most Policy.review_fix_rounds fix rounds and
+    Policy.review_rebuilds R1 rebuilds). Every timeframe's reading gets
     `review` {verdict (the first review), findings (each pass's), fixed, final (the last re-review's verdict),
     left (what the last re-review still finds)} and `note` (its one line). A review that fails internally never costs
     the read: it is returned unchanged with verdict None."""
@@ -793,13 +862,14 @@ def reviewed(read: dict, ctx: dict, *, rebuild=None, passes: int = MAX_PASSES) -
     try:
         first, found, fixed = None, [], []
         rounds, rebuilds, rv = 0, 0, None
-        while rounds < max(0, int(passes)):
+        passes, most = int(ctx["policy"].review_fix_rounds), int(ctx["policy"].review_rebuilds)
+        while rounds < passes:
             rv = review(read, rows, ctx["policy"], swings_by_tf=ctx.get("swings_of"))
             first = first or rv
             if rv["verdict"] == "PASS":
                 break
             found += rv["findings"]
-            can = rebuild if rebuilds < MAX_REBUILDS else None
+            can = rebuild if rebuilds < most else None
             r1 = can is not None and any(f["fix"]["kind"] == "drop_count" for f in rv["findings"])
             findings = rv["findings"] if can is not None else [f for f in rv["findings"]
                                                                 if f["fix"]["kind"] != "drop_count"]

@@ -16,7 +16,6 @@ sys.path.insert(0, os.path.dirname(__file__))
 
 import ew_chart_reading as CR  # noqa: E402
 import ew_selfreview as SR  # noqa: E402
-from ew_rules import validate_count  # noqa: E402
 from ew_types import Policy  # noqa: E402
 from fixtures import owner_shape as OS  # noqa: E402
 
@@ -108,13 +107,54 @@ class R1Rules(unittest.TestCase):
         out = CR.readings(OS.frames(), {}, None)
         top = next(r for r in out.values() if r.get("_anchors") and r.get("labels"))
         a = top["_anchors"]
-        d = 1 if a[1][1] > a[0][1] else -1
-        got = validate_count({"pattern": top["wave"]["pattern"], "direction": d,
-                              "anchors": [(t, p, t) for t, p in a]}, P, complete=top["wave"]["state"] == "complete")
-        self.assertEqual(got["failed_ids"], [])
+        # the forming last wave judged with the incomplete-wave rules (a forming 5 is no failure while it can go on)
+        self.assertEqual(SR.rule_failures(top["wave"]["pattern"], a, P, complete=top["wave"]["state"] == "complete"), [])
         for r in out.values():
             self.assertEqual(r["review"]["final"], "PASS")
             self.assertTrue(r["note"].startswith("Review: "))
+
+
+class R1FormingWave(unittest.TestCase):
+    A = [(1, 100.0), (3, 150.0), (5, 120.0), (8, 200.0), (10, 170.0), (11, 190.0)]    # 5 at 190, short of 3's 200
+
+    def read(self, pattern, state, anchors=None):
+        read = base_read()
+        read["A"]["_anchors"] = list(anchors or self.A)
+        read["A"]["wave"] = {"label": "5", "state": state, "pattern": pattern}
+        return read
+
+    def test_a_forming_5_not_yet_beyond_3_is_no_rule_failure(self):
+        self.assertEqual(SR.check_rules(self.read("impulse", "forming"), "A", P), [])
+        self.assertEqual(SR.check_rules(self.read("impulse", "complete_or_extending"), "A", P), [])
+
+    def test_a_completed_5_short_of_3_follows_the_truncation_rule(self):
+        got = SR.check_rules(self.read("impulse", "complete"), "A", P)
+        self.assertEqual(len(got), 1)
+        self.assertIn("wave_5_progress", got[0]["rule"])
+        self.assertEqual(SR.check_rules(self.read("truncated", "complete"), "A", P), [])
+
+    def test_a_forming_wave_already_beyond_a_rule_level_fails(self):
+        a = self.A[:4] + [(10, 140.0)]                           # a forming 4 already inside 1's territory
+        got = SR.check_rules(self.read("impulse", "forming", a), "A", P)
+        self.assertEqual(len(got), 1)
+        self.assertIn("I-R3", got[0]["rule"])
+
+    def test_a_sub_count_failing_every_form_its_letters_name_drops_only_the_sub_count(self):
+        read = base_read()
+        # degree 1 inside the forming 5 (from 4's end at 170): (ii) below the sub-count's origin
+        read["A"]["labels"] += [label(11, 205, "(i)", degree=1), label(12, 165, "(ii)?", degree=1)]
+        got = [f for f in SR.check_rules(read, "A", P) if f["item"] == "sub-count A"]
+        self.assertEqual(len(got), 1)
+        fixed = SR.fix(read, got, ctx={"rows_of": rows(), "policy": P})
+        self.assertEqual([x["label"] for x in fixed["A"]["labels"]], ["1", "2", "3", "4", "5?"])
+        read["A"]["labels"][-1] = label(12, 183, "(ii)?", degree=1)   # a valid (ii) so far: kept
+        self.assertEqual([f for f in SR.check_rules(read, "A", P) if f["item"] == "sub-count A"], [])
+
+    def test_the_bounds_are_settings(self):
+        self.assertEqual((P.review_fix_rounds, P.review_rebuilds), (2, 3))
+        for bad in ({"review_fix_rounds": 0}, {"review_rebuilds": -1}):
+            with self.assertRaises(ValueError):
+                Policy(**bad)
 
 
 class R2Labels(unittest.TestCase):
@@ -282,6 +322,17 @@ class R9Lint(unittest.TestCase):
         self.assertEqual(len(f), 1)
         self.assertEqual(f[0]["fix"]["degree"], 1)
 
+    def test_a_degree_1_wave_ending_on_its_parent_s_end_is_drawn_beside_it(self):
+        read = base_read()
+        read["A"]["labels"] += [label(11, 205, "(iii)", degree=1, g=None), label(12, 183, "(iv)?", degree=1, g=None)]
+        rv = SR.check_lint(read, "A")
+        self.assertEqual([f["fix"]["kind"] for f in rv], ["beside"])   # (iii) on 5?'s bar, both peaks
+        got = SR.fix(read, rv, ctx={"rows_of": rows(), "policy": P})
+        both = [x for x in got["A"]["labels"] if int(x["t"]) == 11]
+        self.assertEqual(sorted(x["label"] for x in both), ["(iii)", "5?"])           # never dropped
+        self.assertEqual(next(x for x in both if x["degree"] == 1)["beside"], "5?")
+        self.assertEqual(SR.check_lint(got, "A"), [])
+
     def test_the_stated_levels_equal_the_drawn_ones(self):
         read = base_read()
         read["A"]["invalidation"] = 175.0
@@ -358,7 +409,7 @@ class Loop(unittest.TestCase):
         bad = base_read()
         bad["A"]["_anchors"][4] = (10, 140.0)
         out = SR.reviewed(bad, {"rows_of": rows(), "policy": P, "key_of": {"A": 0}}, rebuild=rebuild)
-        self.assertEqual(len(calls), SR.MAX_REBUILDS)
+        self.assertEqual(len(calls), P.review_rebuilds)
         self.assertEqual(out["A"]["review"]["final"], "FIX")
 
     def test_a_review_that_fails_never_costs_the_read(self):

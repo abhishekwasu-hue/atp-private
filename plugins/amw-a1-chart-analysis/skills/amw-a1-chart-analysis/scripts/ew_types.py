@@ -253,6 +253,10 @@ class Policy:
     correction_slower_ratio: float = 1.0
     commitment_body_share: float = .5
     zone_span: str = "wick"
+    # AMW-SELFREVIEW (ew_selfreview.reviewed): at most `review_fix_rounds` fix rounds and `review_rebuilds` rebuilds
+    # after an R1 rule failure, then the final re-review (loop bounds of the self-review, not trading numbers).
+    review_fix_rounds: int = 2
+    review_rebuilds: int = 3
     # GT4: a label matches when its x is within `golden_x_tol` of the image width and its price within the case's read
     # tolerance (`golden_price_tol` x the chart's price span when the expected file gives none). `golden_alt_rank` =
     # how many ranked counts below the primary count as "alternate" for ALT_MATCH.
@@ -337,6 +341,8 @@ class Policy:
                 or self.correction_slower_ratio <= 0 or not 0 <= self.commitment_body_share <= 1 \
                 or self.zone_span not in ("wick", "body"):
             raise ValueError("Invalid plan (AMW-PARITY) policy")
+        if int(self.review_fix_rounds) < 1 or int(self.review_rebuilds) < 0:
+            raise ValueError("Invalid self-review (AMW-SELFREVIEW) policy")
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
             raise ValueError("break_semantics must be CLOSED_BAR or INTRABAR")
         if self.entry_style not in ("CONSERVATIVE", "MODERATE", "AGGRESSIVE"):
