@@ -143,7 +143,11 @@ def engine_context(selected, policy=None):
                    alternate_targets=[l for l in levels if l.get("alternate")]) if primary else []
     view = lambda c: None if c is None else {k:c.get(k) for k in ("count_id","pattern","status","score",
                                                                    "score_detail","invalidation","warnings")}
+    from ew_topdown import reading_view
     return {"primary":view(primary),"alternate":view(alternate),"agreement":ranked["agreement"],
+            # AMW-DIAG fix 4: the same reading list shape as the engine report / chart reading (weights, invalidation)
+            "reading_list":[reading_view(c,"primary" if c is primary else "alternate" if c is alternate else "listed")
+                            for c in ranked["ranked"]],
             "dual_plan":ranked["dual_plan"],"levels":levels,"setups":found,"approximate":True,"provisional":True,
             "execution_eligible":False}
 

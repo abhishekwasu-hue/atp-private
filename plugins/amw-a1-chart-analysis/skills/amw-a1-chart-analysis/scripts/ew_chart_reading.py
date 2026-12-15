@@ -495,10 +495,22 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: i
         lvl = (disc.get("deciding_level") or {}).get("price")
         if lvl is not None and deciding is None:
             deciding = round(float(lvl), 2)
+    # AMW-DIAG fix 2 (X3.2): an open-ended largest structure - "complete" and "last wave still forming" both weighed;
+    # the reading that is not drawn is the alternate (with the deciding level) when they are within the margin
+    lr = td.get("largest_reading") or {}
+    forming_leads = (lr.get("primary") or {}).get("branch") == "forming"
+    if lr.get("status") == "AMBIGUOUS" and (lr.get("primary") or {}).get("branch"):
+        reasons.append("complete_or_forming")
+        other = lr["alternate"] if forming_leads or current is largest else None
+        if alternate is None and other is not None:
+            alternate = {"pattern": other["pattern"], "b_pct": None, "branch": other.get("branch")}
+        lvl = (lr.get("deciding_level") or {}).get("price")
+        if lvl is not None and (deciding is None or current is largest or forming_leads):
+            deciding = round(float(lvl), 2)
     # R8: an unresolved largest structure (a leg without its inner count) is not drawn and not the larger structure;
     # the count that follows it is the working count
     unresolved = unresolved_legs(largest) if current is not largest else []
-    resolved = largest if not unresolved else None
+    resolved = largest if not unresolved and not forming_leads else None   # fix 2: the forming reading replaces it
     q1 = q1_trend(current, resolved if current is not largest else None)
     # R1: degree 0 = the largest structure, then the current count; degree 1 only inside the forming parent leg.
     # R9: each pattern keeps all its leg labels or is left out whole (the larger one first when over MAX_LABELS).
@@ -561,6 +573,8 @@ def build(td: dict, rows: list, policy, *, disc: dict | None = None, own_last: i
             "count_invalidation": None, "new_move": None,
             "next": nxt, "deciding_level": deciding, "alternate": alternate, "reasons": reasons,
             "key_highs": highs, "key_lows": lows, "context": context, "weight": current.get("weight"), "next_note": next_note, "area": area,
+            # AMW-DIAG fix 4: the one reading list (weights) and the largest structure's X3.2 view, as the engine has them
+            "reading_list": td.get("reading_list") or [], "largest_reading": td.get("largest_reading"),
             "_anchors": [(int(x[0]), float(x[1])) for x in a], "_count_checks": own_checks,
             "_end": correction_end(current, a, rows, q1),
             # owner G0 round 7 F3: a correction against Q1 has completed - the count's next wave (or the reaction to the

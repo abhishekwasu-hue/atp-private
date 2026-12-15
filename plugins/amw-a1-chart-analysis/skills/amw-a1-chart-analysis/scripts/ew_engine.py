@@ -352,7 +352,7 @@ def attach_top_down(out: dict, rows: list[dict], data: dict, policy: Policy) -> 
     out["chart_reading"] = chart_reading(td, rows, policy,
                                          disc=TD.discrimination(td.get("_pool") or [], out.get("last_close"), policy))
     pool = td.pop("_pool", [])
-    for key in ("_largest", "_following", "_forming", "_key_swings"):
+    for key in ("_largest", "_following", "_forming", "_key_swings", "_branch"):
         td.pop(key, None)
     if not policy.whole_series:
         from ew_likelihood import assign
