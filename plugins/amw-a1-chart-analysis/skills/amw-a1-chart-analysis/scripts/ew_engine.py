@@ -336,6 +336,26 @@ def run(bars, data: dict | None = None, cutoff: int | None = None, ranked: dict 
     return out
 
 
+def count_report(primary: dict | None, alternate: dict | None, rows: list[dict], policy: Policy) -> dict:
+    """REV-DRAW (owner 16 Dec, REV-Q1): the drawable part of run()'s report for GIVEN counts - the reviewed chart
+    reading's primary and alternate - on this timeframe's rows: their levels, clusters, channels and triangle thrust,
+    exactly as run() builds them for its own counts (no tracking, setups or full engine). ew_overlay.items draws it."""
+    if not primary or not rows:
+        return {"primary": None, "alternate": None, "levels": [], "clusters": [], "channels": [], "thrust": None,
+                "setups": []}
+    lines = {"primary": book_lines(primary, rows, policy), "alternate": book_lines(alternate, rows, policy)}
+    levels = count_levels(primary) + [dict(lv, alternate=True) for lv in count_levels(alternate)]
+    levels += bl.channel_levels(lines["primary"] or {}, primary.get("pattern"))
+    ewp = [lv for lv in count_levels(primary, policy, ewp=True) if lv.get("item")]
+    return {"primary": primary, "alternate": alternate, "levels": levels,
+            "clusters": price_clusters(levels + ewp, primary, policy),
+            "channels": channels(primary, rows, policy, lines["primary"])
+                        + [dict(c, name="Alt " + c["name"], alternate=True)
+                           for c in channels(alternate, rows, policy, lines["alternate"])],
+            "lines": lines, "thrust": thrust(primary, rows) or thrust(alternate, rows), "setups": [],
+            "last_close": rows[-1]["close"], "gaps": drawable_gaps(primary, rows)}
+
+
 def attach_top_down(out: dict, rows: list[dict], data: dict, policy: Policy) -> None:
     """Prompt 12 X2 / X3 (report only): report["top_down"] (ew_topdown.analyze over the whole visible series; with
     data["topdown_context"] the higher timeframe's structure, X2.5) and report["discrimination"]: the top two counts at

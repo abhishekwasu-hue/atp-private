@@ -246,7 +246,9 @@ def test_channels_with_light_from_and_the_trade_setup_are_drawn_when_the_plugin_
     rows = synthetic(12, 13)
     frames = R.frames_for(rows, R.sessions_from(rows), A.PROFILES["INTRADAY"])
     got = set()
-    for k in (210, 855, 870):                        # bars where the synthetic series has a book channel / an A1 setup
+    # bars where the synthetic series has a book channel / an A1 setup. REV-DRAW (owner 16 Dec, REV-Q1): the channel and
+    # the Fibonacci levels now come from the REVIEWED reading's count, so the channel bar is one where that count has one.
+    for k in (330, 855, 870):
         cutoff = frames["5m"][k]["t"]
         payload = _payload({tf: [b for b in frames[tf] if b["t"] <= cutoff][-400:] for tf in frames}, cutoff)
         zone = None
@@ -454,3 +456,50 @@ def test_readings_map_the_engine_review_line_where_atp_knows_it():
     assert not hasattr(other, "review_note")
     (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
     assert not hasattr(old, "review_note")
+
+
+def test_rev_draw_the_count_drawings_are_the_reviewed_readings_count():
+    """REV-DRAW (owner 16 Dec, REV-Q1): the wave count drawn on a timeframe is the one its REVIEWED chart reading draws -
+    the drawn wave line runs through the reading's degree-0 labels (after the count's origin), on that timeframe's own
+    bars - never a second, unreviewed count."""
+    sys.path.insert(0, os.path.join(PLUGIN, "backtest"))
+    try:
+        import a1_replay as R
+    finally:
+        sys.path.pop(0)
+    rows = synthetic(12, 13)
+    frames = R.frames_for(rows, R.sessions_from(rows), A.PROFILES["INTRADAY"])
+    checked = 0
+    for k in (330, 525, 690):
+        cutoff = frames["5m"][k]["t"]
+        out = A.run_child(_payload({tf: [b for b in frames[tf] if b["t"] <= cutoff][-400:] for tf in frames}, cutoff))
+        for tf, r in out["readings"].items():
+            waves = [i for i in out["items"] if i["tf"] == tf and i["layer"] == "Elliott Wave" and i["shape"] == "line"
+                     and i.get("style") == "Elliott Wave" and i.get("label") is None]
+            if not waves:
+                continue
+            labels = [[x["t"], round(x["price"], 6)] for x in r.get("labels") or [] if x["degree"] == 0]
+            drawn = []                                   # the confirmed waves and the forming last wave (its own line)
+            for w in waves:
+                for t, p in w["points"]:
+                    if not drawn or drawn[-1] != [int(t), round(p, 6)]:
+                        drawn.append([int(t), round(p, 6)])
+            assert drawn[1:] == labels, (k, tf)
+            checked += 1
+    assert checked >= 3
+
+
+def test_rev_draw_a_point_from_a_larger_bar_goes_on_this_timeframes_bar():
+    """REV-DRAW: a count point on a daily bar time is placed on the hourly bar inside that day whose high / low is
+    nearest its price; a point already on a bar stays; a point with no bar inside its larger bar stays as it is."""
+    from atp_private.amw_a1._child import SNAP_SECONDS, on_bars
+    day = 1_000_000
+    rows = [{"t": day - 7200, "high": 105.0, "low": 99.0}, {"t": day - 3600, "high": 103.0, "low": 90.0},
+            {"t": day, "high": 101.0, "low": 95.0}]
+    count = {"pattern": "zigzag", "anchors": [(day + 100, 90.2, 0), (day - 7200, 105.0, 1),
+                                               (day - SNAP_SECONDS - 5, 50.0, 2)]}
+    got = on_bars(count, rows)["anchors"]
+    assert got[0] == (day - 3600, 90.2, 0)
+    assert got[1] == (day - 7200, 105.0, 1)
+    assert got[2] == (day - SNAP_SECONDS - 5, 50.0, 2)
+    assert on_bars(None, rows) is None and on_bars(count, []) is count

@@ -56,12 +56,21 @@ def run(req):
     try:                                                          # the drawing is optional: a failure there never costs the signals
         items = chart_items(result, ohlc, cutoff, exec_tf, closed_bars, timeframes=timeframes, data=data)
     except Exception:  # noqa: BLE001
-        items = []
-    readings = {}
+        items = None
+    readings, counts = {}, {}
     try:                                                          # the chart reading is optional too (owner G0 round 1)
-        readings = chart_readings(result, ohlc, req.get("context") or {}, cutoff, reading_data(data, req))
+        readings = chart_readings(result, ohlc, req.get("context") or {}, cutoff, reading_data(data, req), counts=counts)
     except Exception:  # noqa: BLE001
         readings = {}
+    if items is None:
+        items = []                                                # the drawing failed: no items at all
+    elif readings:
+        try:                                                      # REV-DRAW: the count drawings from the reviewed read
+            items = reviewed_items(items, counts, result, ohlc, cutoff, closed_bars,
+                                   [t for t in timeframes if t != exec_tf] + [result.get("wave_timeframe")],
+                                   reading_data(data, req))
+        except Exception:  # noqa: BLE001, S110 - the drawing as before; the read and its signals are untouched
+            pass
     plan = next((r.get("plan") for r in readings.values() if isinstance(r, dict) and r.get("plan")), None)
     try:                                                          # PAR-D1: the plan-only drawing (optional)
         drawn_plan = plan_items(readings, plan, {**(req.get("context") or {}), **ohlc}, cutoff, closed_bars)
@@ -80,6 +89,60 @@ def run(req):
                                                   "level": setup.get("level")},
             "primary": (result.get("primary") or {}).get("pattern") if isinstance(result.get("primary"), dict) else None,
             "zones": zones, "items": items, "readings": readings, "plan": plan, "plan_items": drawn_plan}
+
+
+REVIEWED_LAYERS = frozenset({"Elliott Wave", "Fibonacci", "Channels", "Triangle Thrust"})
+
+
+def reviewed_items(items, counts, result, ohlc, cutoff, closed_bars, count_tfs, data):
+    """REV-DRAW (owner 16 Dec, REV-Q1 default): the count-based drawings - the wave count and its alternate, the
+    Fibonacci levels and clusters, the channels and the triangle thrust - come from the counts the REVIEWED chart
+    reading draws (ew_chart_reading.readings(counts=...)), never from a second, unreviewed count. Zone history, market
+    structure, divergence and the setup lines are kept as they are. A timeframe the reading draws no count on gets no
+    count drawing. Only the timeframes that carried count drawings before (`count_tfs`: the wave timeframe and the
+    middle ones) are drawn."""
+    from ew_counts import _row
+    from ew_engine import count_report
+    from ew_overlay import a1_status
+    from ew_overlay import items as ew_items
+    from ew_types import Policy
+
+    policy = Policy.from_data(data or {})
+    out = [i for i in items if i.get("layer") not in REVIEWED_LAYERS]
+    for tf in dict.fromkeys(t for t in count_tfs if t):
+        c = counts.get(tf)
+        bars = closed_bars(ohlc.get(tf) or [], cutoff)
+        if not c or not c.get("primary") or not bars:
+            continue
+        rows = [_row(b) for b in bars]
+        engine = count_report(on_bars(c["primary"], rows), on_bars(c.get("alternate"), rows), rows, policy)
+        spec = {"time_axis": [(b.t, n) for n, b in enumerate(bars)], "price_axis": [(float("-inf"), 0), (float("inf"), 1)]}
+        out += [_item(tf, i) for i in ew_items(engine, spec, status=a1_status(result))
+                if i.get("points") and i.get("layer") in REVIEWED_LAYERS]
+    return out
+
+
+SNAP_SECONDS = 86_400          # a larger timeframe's bar (up to one daily bar) holds the point being placed
+
+
+def on_bars(count, rows):
+    """REV-DRAW: the count's points on THIS timeframe's own bars - a point the reading took from a larger timeframe (the
+    one count drawn top-down, e.g. its origin on a daily bar) goes on the bar of this timeframe, inside that larger bar,
+    whose high or low is nearest its price (the latest on a tie). Points already on a bar stay; a point with no bar of
+    this timeframe inside its larger bar stays as it is (and is not drawn)."""
+    if not count or not count.get("anchors") or not rows:
+        return count
+    times = {int(r["t"]) for r in rows}
+    out = []
+    for a in count["anchors"]:
+        t, p = int(a[0]), float(a[1])
+        if t not in times:
+            near = [r for r in rows if t - SNAP_SECONDS < int(r["t"]) <= t]
+            if near:
+                best = min(near, key=lambda r: (min(abs(float(r["high"]) - p), abs(float(r["low"]) - p)), -int(r["t"])))
+                t = int(best["t"])
+        out.append((t, p, *tuple(a)[2:]))
+    return dict(count, anchors=out)
 
 
 def reading_data(data, req):
@@ -149,7 +212,7 @@ def plan_items(readings, plan, ohlc, cutoff, closed_bars):
     return out
 
 
-def chart_readings(result, ohlc, context, cutoff, data):
+def chart_readings(result, ohlc, context, cutoff, data, counts=None):
     """Owner G0 round 1: one chart reading per timeframe (ew_chart_reading.readings) from each timeframe's OWN closed
     bars - the profile's timeframes and the context timeframes (the daily, D2) - larger first, each the next one's
     context. The A1 read and its signals never see the context bars. Each reading carries the A1 read's first pending
@@ -160,7 +223,7 @@ def chart_readings(result, ohlc, context, cutoff, data):
     from market import closed_bars
 
     frames = {tf: closed_bars(bars or [], cutoff) for tf, bars in {**context, **ohlc}.items()}
-    out = readings({tf: bars for tf, bars in frames.items() if bars}, data, cutoff)
+    out = readings({tf: bars for tf, bars in frames.items() if bars}, data, cutoff, counts=counts)
     pending = (a1_status(result).get("pending") or [None])[0]
     for reading in out.values():
         first = [x for x in (reading.get("q1_note"), reading.get("commitment")) if x]

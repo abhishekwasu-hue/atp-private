@@ -389,6 +389,21 @@ class Loop(unittest.TestCase):
         self.assertEqual(SR.note_line("PASS", []), "Review: PASS")
         self.assertEqual(SR.note_line("FIX", ["R6 area A", "R9 Invalid A"]), "Review: FIX - R6 area A; R9 Invalid A")
 
+    def test_rev_q2_a_review_whose_only_fix_rewords_a_note_says_pass(self):
+        """REV-DRAW (owner 16 Dec, REV-Q2): FIX only when a fix changes something drawn."""
+        self.assertEqual(SR.note_line("FIX", [], reworded=True), "Review: PASS (note reworded)")
+        self.assertEqual(SR.note_line("FIX", ["R6 area A"], reworded=True), "Review: FIX - R6 area A")
+        self.assertEqual(SR.note_line(None, [], reworded=True), "Review: not run")
+        read = base_read()
+        read["A"]["q1_note"] = "Trend: EW up, price structure down, decides 195.00"
+        read["A"]["deciding_level"] = 200.0                            # only the note's level differs from the chart
+        out = SR.reviewed(read, {"rows_of": rows(), "policy": P})
+        self.assertEqual(out["A"]["review"]["verdict"], "FIX")
+        self.assertEqual(out["A"]["note"], "Review: PASS (note reworded)")
+        keep = {}
+        SR.reviewed(base_read(), {"rows_of": rows(), "policy": P, "drawn": {"A": "x"}}, keep=keep)
+        self.assertEqual(keep["ctx"]["drawn"], {"A": "x"})
+
     def test_reviewed_fixes_then_re_reviews_and_states_it_on_every_chart(self):
         read = base_read()
         read["A"]["next"] = [333.33]
