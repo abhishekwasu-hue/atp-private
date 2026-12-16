@@ -22,6 +22,41 @@ def _beside(contract, label):
     return {"beside": str(text)} if "beside" in fields and isinstance(text, str) and text.strip() else {}
 
 
+LABEL_KINDS = ("inner", "provisional")
+
+
+def _kind(contract, label):
+    """AMW-MAP: the label's layer ("inner": a completed leg's own sub-count; "provisional": counted after a last wave
+    that may be complete or extending), when ATP's contract carries the field; else the label is not passed at all
+    (an older ATP would draw it as part of the count)."""
+    fields = getattr(contract.CountLabel, "__dataclass_fields__", {})
+    kind = label.get("kind")
+    if kind is None:
+        return {}
+    return {"kind": kind} if "kind" in fields and kind in LABEL_KINDS else None
+
+
+def classic_extra(r, contract, fields):
+    """AMW-MAP: support / resistance levels, trend lines and the trade map (an ATP contract with the fields only). A
+    piece the contract refuses is left out; the reading stays."""
+    extra = {}
+    pieces = (("sr_levels", "SRLevel", lambda x: contract.SRLevel(kind=str(x["kind"]), price=float(x["price"]),
+                                                                  touches=int(x["touches"]))),
+              ("trend_lines", "TrendLine", lambda x: contract.TrendLine(
+                  kind=str(x["kind"]), at1=_at(x["t1"]), price1=float(x["p1"]), at2=_at(x["t2"]), price2=float(x["p2"]),
+                  touches=int(x["touches"]), valid=bool(x["valid"]))),
+              ("trade_map", "TradeStep", lambda x: contract.TradeStep(step=str(x["step"]), ok=x.get("ok"),
+                                                                      text=str(x["text"]))))
+    for key, cls, make in pieces:
+        if key not in fields or not hasattr(contract, cls) or not r.get(key):
+            continue
+        try:
+            extra[key] = tuple(make(x) for x in r[key])
+        except (ValueError, TypeError, KeyError):
+            continue
+    return extra
+
+
 def to_readings(readings, contract, to_atp):
     out = []
     for tf, r in sorted((readings or {}).items()):
@@ -60,6 +95,7 @@ def to_readings(readings, contract, to_atp):
         if isinstance(note, str) and note.startswith("Review: ") and "review_note" in fields:
             cap = int(getattr(contract, "MAX_REVIEW_NOTE_CHARS", 160))
             extra["review_note"] = note if len(note) <= cap else note[:cap - 3].rstrip() + "..."
+        extra.update(classic_extra(r, contract, fields))
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
         trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:
@@ -71,8 +107,8 @@ def to_readings(readings, contract, to_atp):
                 wave_label=wave.get("label"), wave_state=wave.get("state"), wave_pattern=wave.get("pattern"),
                 b_pct=_num(wave.get("b_pct")),
                 labels=tuple(contract.CountLabel(at=_at(x["t"]), price=float(x["price"]), label=str(x["label"]),
-                                                 degree=int(x["degree"]), **_beside(contract, x))
-                             for x in r.get("labels") or []),
+                                                 degree=int(x["degree"]), **_beside(contract, x), **_kind(contract, x))
+                             for x in r.get("labels") or [] if _kind(contract, x) is not None),
                 invalidation=_num(r.get("invalidation")),
                 next_levels=tuple(float(x) for x in (r.get("next") or [])[:2]),
                 deciding_level=_num(r.get("deciding_level")),

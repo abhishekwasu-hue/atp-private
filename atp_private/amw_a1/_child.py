@@ -154,7 +154,7 @@ def reading_data(data, req):
         pol["plan_rsi_period"] = int(req["rsi_period"])
     if req.get("rsi_tf"):
         pol["plan_rsi_timeframe"] = str(req["rsi_tf"])
-    for key in ("relevance_multiplier", "relevance_pct"):
+    for key in ("relevance_multiplier", "relevance_pct", "sr_tolerance_pct"):     # AMW-MAP: + the S/R tolerance
         if isinstance(req.get(key), (int, float)) and not isinstance(req.get(key), bool) and req[key] > 0:
             pol[key] = float(req[key])
     if req.get("zone_span") in ("wick", "body"):
@@ -190,7 +190,8 @@ def plan_items(readings, plan, ohlc, cutoff, closed_bars):
         t0, t1 = times[0], times[-1]
         if (plan or {}).get("since_t") is not None:           # the plan's band / levels start at the corrected leg's end
             t0 = min(max(t0, int(plan["since_t"])), t1)
-        labels = [x for x in r.get("labels") or [] if not _structure_tag(x.get("label"))]
+        labels = [x for x in r.get("labels") or [] if not _structure_tag(x.get("label"))
+                  and x.get("kind") is None]                     # AMW-MAP layers: drawn by ATP from the reading
         for x in labels:
             out.append({"layer": "Elliott Wave", "shape": "label", "style": "Primary Wave Count", "label": str(x["label"]),
                         "points": [[int(x["t"]), float(x["price"])]], "tf": tf})
