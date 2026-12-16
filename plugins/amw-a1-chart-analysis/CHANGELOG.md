@@ -1,5 +1,18 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.28.0: REV-DRAW - the chart draws the reviewed read (owner 16 Dec, REV-Q1 / REV-Q2 defaults)
+
+- `readings(..., counts={})` fills `counts` with the counts the REVIEWED reading draws per timeframe
+  ({"primary", "alternate"}); the primary's wave points are where the reviewed reading draws its degree-0 labels
+  (`as_drawn`). `ew_selfreview.reviewed(..., keep={})` hands back the final read's context.
+- `ew_engine.count_report(primary, alternate, rows, policy)`: run()'s drawable part (levels, clusters, channels,
+  triangle thrust) for given counts.
+- `_child.reviewed_items`: the count-based drawings (wave count and alternate, Fibonacci, channels, triangle thrust) come
+  from the reviewed counts, never a second unreviewed count; zone history, market structure, divergence and the setup
+  lines unchanged. A failed drawing still answers with no items.
+- `note_line`: "Review: FIX - ..." lists only fixes that change something drawn; a review whose only fixes reworded a
+  note (R9 trend note, `TEXT_FIXES`) says "Review: PASS (note reworded)".
+
 ## 0.27.0: AMW-SELFREVIEW - the chart reading reviews itself (review -> fix -> re-review)
 
 - `ew_selfreview.review(read, rows_by_tf, policy)` -> `{verdict: PASS | FIX, findings: [{id, item, wrong, correct,

@@ -14,6 +14,14 @@ def _num(x):
     return None if x is None else float(x)
 
 
+def _beside(contract, label):
+    """REV-DRAW: the label's `beside` (a degree-1 label written beside the degree-0 label on its bar - the self-review's
+    R9 fix), when ATP's contract carries the field (ATP PR REV-DRAW); an older ATP gets the label as before."""
+    fields = getattr(contract.CountLabel, "__dataclass_fields__", {})
+    text = label.get("beside")
+    return {"beside": str(text)} if "beside" in fields and isinstance(text, str) and text.strip() else {}
+
+
 def to_readings(readings, contract, to_atp):
     out = []
     for tf, r in sorted((readings or {}).items()):
@@ -63,7 +71,8 @@ def to_readings(readings, contract, to_atp):
                 wave_label=wave.get("label"), wave_state=wave.get("state"), wave_pattern=wave.get("pattern"),
                 b_pct=_num(wave.get("b_pct")),
                 labels=tuple(contract.CountLabel(at=_at(x["t"]), price=float(x["price"]), label=str(x["label"]),
-                                                 degree=int(x["degree"])) for x in r.get("labels") or []),
+                                                 degree=int(x["degree"]), **_beside(contract, x))
+                             for x in r.get("labels") or []),
                 invalidation=_num(r.get("invalidation")),
                 next_levels=tuple(float(x) for x in (r.get("next") or [])[:2]),
                 deciding_level=_num(r.get("deciding_level")),

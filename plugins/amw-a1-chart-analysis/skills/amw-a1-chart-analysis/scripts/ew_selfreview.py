@@ -843,22 +843,32 @@ def _tag(f: dict) -> str:
     return f"{f['id']} {f['item']}"
 
 
-def note_line(verdict: str | None, fixed: list[str]) -> str:
-    """The note's one line: "Review: PASS" or "Review: FIX - <short list>"."""
+TEXT_FIXES = frozenset({"note_level"})        # REV-Q2: fixes that only reword a note - nothing on the chart moves
+
+
+def note_line(verdict: str | None, fixed: list[str], reworded: bool = False) -> str:
+    """The note's one line: "Review: PASS" or "Review: FIX - <short list>". REV-DRAW (owner 16 Dec, REV-Q2): `fixed`
+    holds only the fixes that change something drawn; when the only fixes reworded a note (`reworded`), the line is
+    "Review: PASS (note reworded)"."""
     if verdict is None:
         return "Review: not run"
-    if verdict == "PASS" and not fixed:
+    if fixed:
+        return "Review: FIX - " + "; ".join(dict.fromkeys(fixed))
+    if reworded:
+        return "Review: PASS (note reworded)"
+    if verdict == "PASS":
         return "Review: PASS"
-    return "Review: FIX - " + "; ".join(dict.fromkeys(fixed))
+    return "Review: FIX - "
 
 
-def reviewed(read: dict, ctx: dict, *, rebuild=None) -> dict:
+def reviewed(read: dict, ctx: dict, *, rebuild=None, keep: dict | None = None) -> dict:
     """The final read: review -> fix -> re-review (at most Policy.review_fix_rounds fix rounds and
     Policy.review_rebuilds R1 rebuilds). Every timeframe's reading gets
     `review` {verdict (the first review), findings (each pass's), fixed, final (the last re-review's verdict),
     left (what the last re-review still finds)} and `note` (its one line). A review that fails internally never costs
     the read: it is returned unchanged with verdict None."""
     rows = ctx.get("rows_of") or {}
+    found: list = []
     try:
         first, found, fixed = None, [], []
         rounds, rebuilds, rv = 0, 0, None
@@ -888,7 +898,11 @@ def reviewed(read: dict, ctx: dict, *, rebuild=None) -> dict:
                 "left": [{k: v for k, v in f.items() if k != "fix"} for f in final["findings"]]}
     except Exception as exc:  # noqa: BLE001 - the read stands without its review
         info = {"verdict": None, "findings": [], "fixed": [], "final": None, "left": [], "error": type(exc).__name__}
-    line = note_line(info["verdict"], info["fixed"])
+    if keep is not None:
+        keep["ctx"] = ctx                                 # REV-DRAW: the context of the final read (its drawn counts)
+    kinds = {_tag(f): f["fix"]["kind"] for f in found} if info["verdict"] is not None else {}
+    drawn = [t for t in info["fixed"] if kinds.get(t) not in TEXT_FIXES]
+    line = note_line(info["verdict"], drawn, reworded=len(drawn) < len(info["fixed"]))
     for r in read.values():
         if isinstance(r, dict):
             r["review"] = info

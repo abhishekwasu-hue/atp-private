@@ -911,7 +911,33 @@ def plan_of(r: dict, q1: int, rows: list) -> dict | None:
             "invalid": r.get("invalidation"), "why": "correction complete" if r.get("_done") else "price in the area"}
 
 
-def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) -> dict:
+def drawn_counts(td: dict, disc: dict | None, reading: dict) -> dict | None:
+    """REV-DRAW (owner 16 Dec, REV-Q1): the counts build() draws for this reading - the current count, and the
+    alternate's count when the reading names an alternate of that pattern (as build() picks it, owner G0 round 2b fix 5).
+    None when the reading draws no count."""
+    current = current_of(td) if (td.get("_pool") or td.get("_largest")) else None
+    if not current or not current.get("anchors") or not reading.get("labels"):
+        return None
+    alt = (disc or {}).get("alternate") or {}
+    if alt.get("pattern") == current.get("pattern"):
+        prim = (disc or {}).get("primary") or {}
+        alt = prim if prim.get("pattern") != current.get("pattern") else {}
+    named = (reading.get("alternate") or {}).get("pattern")
+    return {"primary": current, "alternate": alt if alt.get("anchors") and named and alt.get("pattern") == named else None}
+
+
+def as_drawn(count: dict, reading: dict) -> dict:
+    """REV-DRAW: the count with its wave points where the reviewed reading draws them - each degree-0 label (in time
+    order) on the anchor after the count's origin. A reading whose degree-0 labels do not pair one to one with the
+    count's waves keeps the count as it is (its form is the same; only a fix moved a point)."""
+    lab = sorted((x for x in reading.get("labels") or [] if x.get("degree") == 0), key=lambda x: int(x["t"]))
+    a = list(count.get("anchors") or [])
+    if len(a) < 2 or len(lab) != len(a) - 1:
+        return count
+    return dict(count, anchors=[a[0]] + [(int(x["t"]), float(x["price"]), *tuple(o)[2:]) for x, o in zip(lab, a[1:])])
+
+
+def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, *, counts: dict | None = None) -> dict:
     """The chart reading of every timeframe in `frames` ({timeframe: closed bars}), larger timeframe first: each one's
     top-down structure is the next smaller one's context (prompt 12 X2.5; owner G0 round 1 D2: the daily count is the
     context of 1 hour / 15 min / 5 min). Only bars closed at `cutoff` are read. A timeframe that fails is left out.
@@ -925,7 +951,15 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None) 
             drops.setdefault(tf, set()).update(keys)
         return _read(frames, data, cutoff, drop=drops)
     out, ctx = _read(frames, data, cutoff)
-    return SR.reviewed(out, ctx, rebuild=rebuild)
+    final: dict = {}
+    read = SR.reviewed(out, ctx, rebuild=rebuild, keep=final)
+    if counts is not None:
+        # REV-DRAW (owner 16 Dec, REV-Q1): the counts the REVIEWED read draws, per timeframe ({"primary", "alternate"}),
+        # so the count-based drawings (Fibonacci, channels, triangle thrust, the alternate) are built from them
+        for tf, c in ((final.get("ctx") or ctx).get("drawn") or {}).items():
+            if c and tf in read:
+                counts[tf] = {k: as_drawn(v, read[tf]) if v is not None and k == "primary" else v for k, v in c.items()}
+    return read
 
 
 def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
@@ -948,8 +982,9 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
     live_of = {tf: rows_of[tf] + ([r for r in rows_of[finest] if r["t"] > rows_of[tf][-1]["t"]] if tf != finest else [])
                for tf in order}
     out, context, swings_of, work_of, key_of = {}, None, {}, {}, {}
+    drawn: dict = {}
     ctx = {"rows_of": rows_of, "live_of": live_of, "swings_of": swings_of, "policy": policy, "key_of": key_of,
-           "order": order}
+           "order": order, "drawn": drawn}
     for tf in order:
         rows = rows_of[tf]
         try:
@@ -971,6 +1006,7 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
                             decide=policy.prompt_plan)
             swings_of[tf] = td.get("_key_swings") or []
             work_of[tf] = td.get("_work_swings") or swings_of[tf]
+            drawn[tf] = drawn_counts(td, disc, out[tf])
             if td.get("largest"):
                 context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
                            "bar_span": _step(rows)}
@@ -1012,6 +1048,7 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
                 leg = trend_leg(q1, top.get("_anchors") or [], [SimpleNamespace(**r) for r in live])
                 one["area"] = action_area(q1, float(live[-1]["close"]), leg, swings_of.get(tf) or [], policy)
                 out[tf] = one
+                drawn[tf] = drawn.get(top_tf)                  # REV-DRAW: the ONE count drawn on this timeframe
         if top.get("_move"):                                   # R14: the new move drawn on every chart that holds it
             a, used, names = top["_move"]
             for tf in order:
