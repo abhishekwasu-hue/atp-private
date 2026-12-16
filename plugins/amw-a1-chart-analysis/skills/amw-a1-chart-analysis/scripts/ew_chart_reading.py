@@ -953,6 +953,10 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, 
     out, ctx = _read(frames, data, cutoff)
     final: dict = {}
     read = SR.reviewed(out, ctx, rebuild=rebuild, keep=final)
+    classic_lines(read, final.get("ctx") or ctx)
+    for r in read.values():
+        if isinstance(r, dict):
+            r["trade_map"] = trade_map(r)
     if counts is not None:
         # REV-DRAW (owner 16 Dec, REV-Q1): the counts the REVIEWED read draws, per timeframe ({"primary", "alternate"}),
         # so the count-based drawings (Fibonacci, channels, triangle thrust, the alternate) are built from them
@@ -960,6 +964,90 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, 
             if c and tf in read:
                 counts[tf] = {k: as_drawn(v, read[tf]) if v is not None and k == "primary" else v for k, v in c.items()}
     return read
+
+
+NEXT_WAVE = {"1": "2", "2": "3", "3": "4", "4": "5", "A": "B", "B": "C", "W": "X", "X": "Y"}
+TRIANGLE_NEXT = {"A": "B", "B": "C", "C": "D", "D": "E"}
+MAP_TEXT = 120                                              # the contract's longest trade-map text
+
+
+def _px(v: float) -> str:
+    return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:,.2f}"
+
+
+def trade_map(r: dict) -> list[dict]:
+    """AMW-MAP (owner 16 Dec, MAP-Q3 default): the reading's way to a signal in the owner's method order - trend, the
+    wave now and the one it leads to, the side, the area, the weakening correction, the commitment candle and READY /
+    WAIT - each step {step, ok (True / False / None = information), text}, from the reading and its plan only (no new
+    rule; structure words only, no order words)."""
+    pl = r.get("plan") or {}
+    side = pl.get("side") or r.get("trend")
+    out = [{"step": "Trend", "ok": None,
+            "text": f"Trend {side} (larger structure)" if side in ("up", "down") else "Trend not read"}]
+    w = r.get("wave") or {}
+    label = str(w.get("label") or "").rstrip("?")
+    if label:
+        tri = "triangle" in str(w.get("pattern") or "")
+        nxt = (TRIANGLE_NEXT if tri else NEXT_WAVE).get(label)
+        state = w.get("state")
+        if state == "complete_or_extending":
+            dec = r.get("deciding_level")
+            text = f"Wave {label} complete or extending" + (f" (decides {_px(float(dec))})" if dec is not None else "")
+        elif state == "complete" or nxt is None:
+            text = f"Wave {label} {'complete' if state == 'complete' else 'forming'}: then a new move against it"
+        else:
+            text = f"Wave {label} {state or 'forming'}: then wave {nxt}"
+        out.append({"step": "Wave", "ok": None, "text": text})
+    if not pl:
+        out.append({"step": "Decision", "ok": False, "text": "No plan: no trend side read"})
+        return out
+    word = pl.get("side")
+    out.append({"step": "Side", "ok": None, "text": "Buyer side, with the up trend" if word == "up"
+                else "Seller side, with the down trend"})
+    band = pl.get("rez") or pl.get("area")
+    if band and band.get("low") is not None and band.get("high") is not None:
+        out.append({"step": "Area", "ok": bool(pl.get("in_area")),
+                    "text": f"Area {_px(float(band['low']))}-{_px(float(band['high']))}: "
+                            + ("price reached it" if pl.get("in_area") else "price has not reached it")})
+    else:
+        out.append({"step": "Area", "ok": False, "text": "No area: the measurements do not agree"})
+    weak = pl.get("weakening") or {}
+    gone = [t for k, t in (("pattern", "correction pattern not near completion"), ("divergence", "no RSI divergence"),
+                           ("slower", "correction not slower")) if weak.get(k) is False]
+    out.append({"step": "Weakening", "ok": not gone,
+                "text": "Correction losing momentum" if not gone else "Momentum: " + "; ".join(gone)})
+    seen = bool((pl.get("commitment") or {}).get("seen"))
+    out.append({"step": "Commitment", "ok": seen,
+                "text": f"Commitment candle closed {word} out of the area" if seen
+                else f"Waiting for a candle closing {word} out of the area"})
+    q = pl.get("q4") or {}
+    out.append({"step": "Decision", "ok": q.get("status") == "READY", "text": str(q.get("text") or "WAIT")})
+    for x in out:
+        if len(x["text"]) > MAP_TEXT:
+            x["text"] = x["text"][:MAP_TEXT - 3].rstrip(" ;,") + "..."
+    return out
+
+
+def classic_lines(read: dict, ctx: dict) -> None:
+    """AMW-MAP (owner 16 Dec; prompt v2.9 8f / 8c): each timeframe's classic support / resistance levels and trend lines
+    (ew_classic) from its OWN closed bars and swing pivots, inside the relevance range around the price now. They are
+    not part of the count (never reviewed or changed by it). A timeframe that fails gets none."""
+    from ew_classic import classic
+    from ew_plan import relevance
+    policy, rows_of, live_of = ctx["policy"], ctx["rows_of"], ctx.get("live_of") or {}
+    daily = rows_of.get(policy.daily_timeframe) or []
+    for tf, r in read.items():
+        rows = rows_of.get(tf)
+        if not isinstance(r, dict) or not rows:
+            continue
+        # this timeframe's price structure at its working degree (the swings its working count is read on), else its
+        # key swings
+        swings = (ctx.get("work_of") or {}).get(tf) or (ctx.get("swings_of") or {}).get(tf) or []
+        last = float((live_of.get(tf) or rows)[-1]["close"])
+        try:
+            r.update(classic(swings, rows, relevance(daily, last, policy), policy, last=last))
+        except Exception:  # noqa: BLE001 - no classic lines this read; the reading stays
+            r.update(sr_levels=[], trend_lines=[])
 
 
 def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
@@ -984,7 +1072,7 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
     out, context, swings_of, work_of, key_of = {}, None, {}, {}, {}
     drawn: dict = {}
     ctx = {"rows_of": rows_of, "live_of": live_of, "swings_of": swings_of, "policy": policy, "key_of": key_of,
-           "order": order, "drawn": drawn}
+           "order": order, "drawn": drawn, "work_of": work_of}
     for tf in order:
         rows = rows_of[tf]
         try:

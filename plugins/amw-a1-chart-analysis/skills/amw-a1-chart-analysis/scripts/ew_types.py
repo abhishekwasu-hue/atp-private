@@ -253,6 +253,13 @@ class Policy:
     correction_slower_ratio: float = 1.0
     commitment_body_share: float = .5
     zone_span: str = "wick"
+    # AMW-MAP (owner 16 Dec; prompt v2.9 8f / 8c, ew_classic): classic support / resistance and trend lines. Prices within
+    # `sr_tolerance_pct` % of the last price are one level / on one line (the owner's Vision setting "S/R tolerance %");
+    # a horizontal level needs `sr_min_touches` swings; at most `sr_max_levels` levels and `classic_max_lines` lines.
+    sr_tolerance_pct: float = .1
+    sr_min_touches: int = 2
+    sr_max_levels: int = 3
+    classic_max_lines: int = 2
     # AMW-SELFREVIEW (ew_selfreview.reviewed): at most `review_fix_rounds` fix rounds and `review_rebuilds` rebuilds
     # after an R1 rule failure, then the final re-review (loop bounds of the self-review, not trading numbers).
     review_fix_rounds: int = 2
@@ -341,6 +348,9 @@ class Policy:
                 or self.correction_slower_ratio <= 0 or not 0 <= self.commitment_body_share <= 1 \
                 or self.zone_span not in ("wick", "body"):
             raise ValueError("Invalid plan (AMW-PARITY) policy")
+        if self.sr_tolerance_pct < 0 or int(self.sr_min_touches) < 1 or int(self.sr_max_levels) < 0 \
+                or int(self.classic_max_lines) < 0:
+            raise ValueError("Invalid classic lines (AMW-MAP) policy")
         if int(self.review_fix_rounds) < 1 or int(self.review_rebuilds) < 0:
             raise ValueError("Invalid self-review (AMW-SELFREVIEW) policy")
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):

@@ -154,7 +154,7 @@ def reading_data(data, req):
         pol["plan_rsi_period"] = int(req["rsi_period"])
     if req.get("rsi_tf"):
         pol["plan_rsi_timeframe"] = str(req["rsi_tf"])
-    for key in ("relevance_multiplier", "relevance_pct"):
+    for key in ("relevance_multiplier", "relevance_pct", "sr_tolerance_pct"):     # AMW-MAP: + the S/R tolerance
         if isinstance(req.get(key), (int, float)) and not isinstance(req.get(key), bool) and req[key] > 0:
             pol[key] = float(req[key])
     if req.get("zone_span") in ("wick", "body"):
