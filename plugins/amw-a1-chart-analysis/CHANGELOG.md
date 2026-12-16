@@ -1,5 +1,17 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.29.0: AMW-MAP - inner waves, provisional count, trade map, support / resistance and trend lines (owner 16 Dec)
+
+- `inner_labels`: each completed leg of the current count drawn with its own inner count (degree 1, kind "inner"),
+  whole or not at all, only when its sub-count starts and ends on the count's anchors (MAP-Q1).
+- `provisional_labels`: after a "complete or extending" last wave, the move from its extreme counted with "?" labels
+  (kind "provisional"); none when R11 already counts that move (MAP-Q2). The count, Next and Invalid do not change.
+- `trade_map`: Trend, Wave, Side, Area, Weakening, Commitment, Decision steps in structure words (MAP-Q3).
+- `ew_classic`: support / resistance levels and trend lines / channels per prompt v2.9 8f / 8c from each timeframe's own
+  closed swings, inside the relevance range (`sr_tolerance_pct`, `sr_min_touches`, `sr_max_levels`,
+  `classic_max_lines`); `chart_label_budget` caps the extra labels (inner legs dropped first).
+- Provider: `sr_levels`, `trend_lines`, `trade_map` and the label `kind` in the reading; plan items skip the extra labels.
+
 ## 0.28.0: REV-DRAW - the chart draws the reviewed read (owner 16 Dec, REV-Q1 / REV-Q2 defaults)
 
 - `readings(..., counts={})` fills `counts` with the counts the REVIEWED reading draws per timeframe

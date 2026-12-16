@@ -18,9 +18,11 @@ analysis only (never an order, a stop or a target). Every number is a Policy set
 """
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 from ew_types import HIGH, LOW
+
+_EPS = 1e-9                     # float rounding only
 
 
 def _f(r, k):
@@ -83,8 +85,10 @@ def _best_line(pts: list, rows: list, side: int, tol: float) -> dict | None:
             for k in range(a.idx, n):
                 v = _value(line, k)
                 r = rows[k]
-                beyond = (_f(r, "low") < v - tol) if side < 0 else (_f(r, "high") > v + tol)
-                crossed = (_f(r, "close") < v - tol) if side < 0 else (_f(r, "close") > v + tol)
+                # 8f: between its points all prices stay on one side (no tolerance); after its last touch a close
+                # beyond it ends it (8c: only what can act now)
+                beyond = (_f(r, "low") < v - _EPS) if side < 0 else (_f(r, "high") > v + _EPS)
+                crossed = (_f(r, "close") < v - _EPS) if side < 0 else (_f(r, "close") > v + _EPS)
                 if (k <= last_touch and beyond) or (k > last_touch and crossed):
                     ok = False
                     break

@@ -788,8 +788,9 @@ def trade_side(top: dict, top_tf: str, order: list, rows_of: dict, swings_of: di
     extending), the count's own invalidation kept as `count_invalidation` (Details), the new move from that end counted
     top-down (the first timeframe whose readings give a judged count of 3+ legs, else the bare legs on the first that
     has any), the plan's next levels, and the R3 consistency check run on these panel values."""
-    import ew_topdown as TD
     from types import SimpleNamespace
+
+    import ew_topdown as TD
     end = top["_end"]
     span = _step(rows_of[top_tf])
     move, used, bare = None, None, None
@@ -963,6 +964,10 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, 
         for tf, c in ((final.get("ctx") or ctx).get("drawn") or {}).items():
             if c and tf in read:
                 counts[tf] = {k: as_drawn(v, read[tf]) if v is not None and k == "primary" else v for k, v in c.items()}
+    try:                                                      # AMW-MAP E1 + E2: after the review and REV-DRAW's pairing
+        map_layers(read, final.get("ctx") or ctx)
+    except Exception:  # noqa: BLE001, S110 - the reading stays without the extra layers
+        pass
     return read
 
 
@@ -990,7 +995,10 @@ def trade_map(r: dict) -> list[dict]:
         tri = "triangle" in str(w.get("pattern") or "")
         nxt = (TRIANGLE_NEXT if tri else NEXT_WAVE).get(label)
         state = w.get("state")
-        if state == "complete_or_extending":
+        move = r.get("new_move") or {}
+        if move.get("wave"):
+            text = f"Wave {label} complete: new move {move.get('direction') or ''}, wave {move['wave']} forming".replace("  ", " ")
+        elif state == "complete_or_extending":
             dec = r.get("deciding_level")
             text = f"Wave {label} complete or extending" + (f" (decides {_px(float(dec))})" if dec is not None else "")
         elif state == "complete" or nxt is None:
@@ -1026,6 +1034,117 @@ def trade_map(r: dict) -> list[dict]:
         if len(x["text"]) > MAP_TEXT:
             x["text"] = x["text"][:MAP_TEXT - 3].rstrip(" ;,") + "..."
     return out
+
+
+def inner_labels(count: dict | None, reading: dict) -> list[dict]:
+    """AMW-MAP E1 (owner 16 Dec, MAP-Q1 default): each completed leg of the CURRENT count drawn with its own inner count
+    (the leg's read subdivision: ew_topdown.leg_reading - its pattern and anchors) at degree 1, kind "inner", one group
+    `g` per leg. A leg is drawn whole or not at all (R9) and only when its subdivision starts and ends exactly on the
+    count's anchors; the still-forming last leg keeps its own sub-count (R1). The leg's end label is written beside
+    the degree-0 label on that bar ("W (c)")."""
+    from ew_readings import _label_set
+    if not count or not isinstance(count.get("subdivisions"), list):
+        return []
+    a = [(int(x[0]), float(x[1])) for x in count["anchors"]]
+    subs = count["subdivisions"]
+    zero = {int(x["t"]): x for x in reading.get("labels") or [] if x.get("degree") == 0 and x.get("kind") is None}
+    out = []
+    for k in range(len(a) - 1):
+        if k == len(a) - 2 and not count.get("complete"):
+            continue                                          # the forming leg: its own sub-count (R1)
+        sub = subs[k] if k < len(subs) else None
+        if not isinstance(sub, dict) or not sub.get("pattern") or len(sub.get("anchors") or []) < 3:
+            continue
+        sa = [(int(x[0]), float(x[1])) for x in sub["anchors"]]
+        names = _label_set(sub["pattern"])
+        if sa[0] != a[k] or sa[-1] != a[k + 1] or len(names) < len(sa) or sa[-1][0] not in zero:
+            continue
+        leg = [{"t": t, "price": p, "label": minor(names[j]), "degree": 1, "kind": "inner", "g": 100 + k}
+               for j, (t, p) in enumerate(sa) if j > 0]
+        leg[-1]["beside"] = zero[sa[-1][0]]["label"]
+        out += leg
+    return out
+
+
+def provisional_labels(r: dict, tf: str, ctx: dict) -> list[dict]:
+    """AMW-MAP E2 (owner 16 Dec, MAP-Q2 default): when the last wave is "complete or extending" (R5), the move from its
+    extreme counted on this timeframe's own bars (ew_topdown.after_count, as R11 counts the move after a completed
+    correction) and labelled with "?" at degree 0, kind "provisional". The count, its status, the deciding level, Next
+    and Invalid do not change. None when R11 already counts that move (new_move / move_points) or fewer than two legs."""
+    from types import SimpleNamespace
+
+    import ew_topdown as TD
+
+    if (r.get("wave") or {}).get("state") != "complete_or_extending" or r.get("new_move") or r.get("move_points"):
+        return []
+    zero = sorted((x for x in r.get("labels") or [] if x.get("degree") == 0 and x.get("kind") is None),
+                  key=lambda x: int(x.get("t_live") or x["t"]))
+    rows, live = (ctx.get("rows_of") or {}).get(tf) or [], (ctx.get("live_of") or {}).get(tf) or []
+    if len(zero) < 2 or len(rows) < 3:
+        return []
+    end = zero[-1]
+    d = -1 if float(end["price"]) > float(zero[-2]["price"]) else 1      # the new move runs against the last wave
+    t0 = _end_on(rows, (int(end.get("t_live") or end["t"]), float(end["price"])), _step(rows), d)
+    if t0 is None:
+        return []
+    try:
+        mv = new_move(TD.after_count(rows, ctx["policy"], t0, d), [SimpleNamespace(**x) for x in live or rows], d)
+    except Exception:  # noqa: BLE001 - no provisional count this read
+        return []
+    if not mv or len(mv["_anchors"]) < 2:
+        return []
+    names, last = mv["_names"], int(rows[-1]["t"])
+    out = []
+    for k, (t, p) in enumerate(mv["_anchors"][1:], start=1):
+        x = {"t": min(int(t), last), "price": float(p), "label": f"{names[k] if k < len(names) else k}?", "degree": 0,
+             "kind": "provisional", "g": 200}
+        if int(t) > last:
+            x["t_live"] = int(t)
+        out.append(x)
+    return out
+
+
+def _fit(labels: list[dict], extra: list[dict], budget: int) -> list[dict]:
+    """The extra layers within the chart's label budget: inner legs dropped whole, the earliest first."""
+    extra = list(extra)
+    while extra and len(labels) + len(extra) > budget:
+        g = min(x["g"] for x in extra if x.get("kind") == "inner") if any(x.get("kind") == "inner" for x in extra) \
+            else None
+        extra = [x for x in extra if x.get("g") != g] if g is not None else extra[:max(0, budget - len(labels))]
+    return extra
+
+
+def map_layers(read: dict, ctx: dict) -> None:
+    """AMW-MAP E1 + E2 on the REVIEWED read (after the self-review, the plan and REV-DRAW's pairing, so neither changes
+    them): the inner waves of the one count and its provisional count after a "?" last wave, on the timeframe whose
+    count it is, mapped to each smaller chart of that count like its degree-1 labels (a leg / group that has no bar here
+    is left out whole)."""
+    drawn, rows_of, order = ctx.get("drawn") or {}, ctx.get("rows_of") or {}, ctx.get("order") or []
+    budget = int(ctx["policy"].chart_label_budget)
+    made: dict = {}                                           # id(count) -> (source timeframe, its extra labels)
+    for tf in order:
+        r = read.get(tf)
+        prim = ((drawn.get(tf) or {}).get("primary")) if isinstance(drawn.get(tf), dict) else None
+        if not isinstance(r, dict) or not prim:
+            continue
+        if id(prim) not in made:
+            made[id(prim)] = (tf, inner_labels(prim, r) + provisional_labels(r, tf, ctx))
+            extra = made[id(prim)][1]
+        else:
+            src, labels = made[id(prim)]
+            zero_t = {x["label"]: int(x["t"]) for x in r.get("labels") or [] if x.get("degree") == 0}
+            extra = []
+            for g in dict.fromkeys(x["g"] for x in labels):
+                got = _mapped([x for x in labels if x["g"] == g], _step(rows_of[src]), rows_of.get(tf) or [])
+                if got is None:
+                    continue
+                for x in got:
+                    if x.get("beside") in zero_t:
+                        x["t"] = zero_t[x["beside"]]          # the leg's end stays beside its degree-0 label here
+                extra += got
+        if extra:
+            r["labels"] = sorted(list(r.get("labels") or []) + _fit(r.get("labels") or [], extra, budget),
+                                 key=lambda x: (int(x["t"]), x["degree"]))
 
 
 def classic_lines(read: dict, ctx: dict) -> None:

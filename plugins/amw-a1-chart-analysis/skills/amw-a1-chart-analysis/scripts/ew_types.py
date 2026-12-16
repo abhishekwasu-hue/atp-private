@@ -257,9 +257,12 @@ class Policy:
     # `sr_tolerance_pct` % of the last price are one level / on one line (the owner's Vision setting "S/R tolerance %");
     # a horizontal level needs `sr_min_touches` swings; at most `sr_max_levels` levels and `classic_max_lines` lines.
     sr_tolerance_pct: float = .1
-    sr_min_touches: int = 2
+    sr_min_touches: int = 1                 # 8f: a price where earlier swings turned (one swing is enough)
     sr_max_levels: int = 3
     classic_max_lines: int = 2
+    # AMW-MAP (MAP-Q1 / Q2): every label on one chart, inner waves and the provisional count included (prompt section
+    # 10 label budget); over it the inner waves go first, leg by leg, the earliest first.
+    chart_label_budget: int = 20
     # AMW-SELFREVIEW (ew_selfreview.reviewed): at most `review_fix_rounds` fix rounds and `review_rebuilds` rebuilds
     # after an R1 rule failure, then the final re-review (loop bounds of the self-review, not trading numbers).
     review_fix_rounds: int = 2

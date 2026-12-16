@@ -190,7 +190,8 @@ def plan_items(readings, plan, ohlc, cutoff, closed_bars):
         t0, t1 = times[0], times[-1]
         if (plan or {}).get("since_t") is not None:           # the plan's band / levels start at the corrected leg's end
             t0 = min(max(t0, int(plan["since_t"])), t1)
-        labels = [x for x in r.get("labels") or [] if not _structure_tag(x.get("label"))]
+        labels = [x for x in r.get("labels") or [] if not _structure_tag(x.get("label"))
+                  and x.get("kind") is None]                     # AMW-MAP layers: drawn by ATP from the reading
         for x in labels:
             out.append({"layer": "Elliott Wave", "shape": "label", "style": "Primary Wave Count", "label": str(x["label"]),
                         "points": [[int(x["t"]), float(x["price"])]], "tf": tf})

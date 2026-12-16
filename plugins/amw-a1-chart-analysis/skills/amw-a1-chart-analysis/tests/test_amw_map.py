@@ -25,7 +25,7 @@ def bars(lows_highs):
 def test_levels_group_swings_within_the_tolerance_and_count_touches():
     sw = [piv(1, 1000.0, LOW), piv(5, 1000.5, LOW), piv(9, 1000.2, LOW), piv(3, 1100.0, HIGH), piv(7, 1100.8, HIGH),
           piv(11, 1200.0, HIGH)]
-    got = levels(sw, 1050.0, RNG, P)                              # tolerance 0.1 % of 1,050 = 1.05 points
+    got = levels(sw, 1050.0, RNG, Policy(sr_min_touches=2))      # tolerance 0.1 % of 1,050 = 1.05 points
     assert {"kind": "support", "price": 1000.23, "touches": 3} in got
     assert {"kind": "resistance", "price": 1100.4, "touches": 2} in got
     assert all(x["price"] != 1200.0 for x in got)                 # one swing is not a level (sr_min_touches 2)
@@ -62,7 +62,8 @@ def test_a_line_a_close_has_crossed_after_its_last_touch_is_not_drawn():
 def test_classic_uses_only_swings_confirmed_by_the_last_closed_bar():
     rows = bars([(100, 110)] * 10)
     late = Pivot(idx=8, t=1000 + 8 * 60, known=1000 + 60 * 60, price=100.0, kind=LOW, degree="middle")
-    assert classic([piv(2, 100.0, LOW), late], rows, RNG, P)["sr_levels"] == []   # one confirmed touch only
+    got = classic([piv(2, 100.0, LOW), late], rows, RNG, P)["sr_levels"]
+    assert [x["touches"] for x in got] == [1]                     # the swing confirmed after the last bar is not counted
 
 
 def test_the_trade_map_follows_the_method_order_from_the_plan():
@@ -83,3 +84,48 @@ def test_the_trade_map_says_complete_or_extending_with_the_deciding_level_and_no
     m = CR.trade_map({"trend": "up", "wave": {"label": "Y", "state": "complete_or_extending"}, "deciding_level": 26151.0})
     assert m[1]["text"] == "Wave Y complete or extending (decides 26,151)"
     assert m[-1] == {"step": "Decision", "ok": False, "text": "No plan: no trend side read"}
+
+
+def _zero(*pts):
+    return [{"t": t, "price": p, "label": n, "degree": 0} for t, p, n in pts]
+
+
+def test_inner_labels_complete_legs_only_exact_ends():
+    a = [(0, 100.0), (10, 110.0), (20, 104.0), (30, 120.0)]
+    count = {"anchors": a, "complete": False, "subdivisions": [
+        {"pattern": "impulse", "anchors": [(0, 100.0), (2, 104.0), (4, 102.0), (6, 107.0), (8, 105.0), (10, 110.0)]},
+        {"pattern": "zigzag", "anchors": [(10, 110.0), (12, 106.0), (14, 108.0), (19, 104.0)]},   # ends off the anchor
+        {"pattern": "impulse", "anchors": [(20, 104.0), (22, 108.0), (24, 106.0), (30, 120.0)]}]}  # forming leg
+    r = {"labels": _zero((10, 110.0, "1"), (20, 104.0, "2"), (30, 120.0, "3"))}
+    out = CR.inner_labels(count, r)
+    assert [x["label"] for x in out] == ["(i)", "(ii)", "(iii)", "(iv)", "(v)"]
+    assert {x["g"] for x in out} == {100} and all(x["degree"] == 1 and x["kind"] == "inner" for x in out)
+    assert out[-1]["beside"] == "1" and "beside" not in out[0]
+    assert CR.inner_labels({"anchors": a, "subdivisions": "UNVERIFIED"}, r) == []
+
+
+def test_provisional_labels_only_after_a_question_wave(monkeypatch):
+    import ew_topdown as TD
+    rows = [{"t": 1000 + i * 60, "open": 100, "high": 101 + (i == 5) * 9, "low": 99 - (i == 3) * 9, "close": 100}
+            for i in range(10)]
+    labels = _zero((1060, 95.0, "A"), (1180, 90.0, "B"), (1300, 110.0, "C?"))
+    r = {"wave": {"state": "complete_or_extending"}, "labels": labels}
+    ctx = {"rows_of": {"1H": rows}, "live_of": {}, "policy": P}
+    seen = {}
+    monkeypatch.setattr(TD, "after_count", lambda rows, policy, t0, d: seen.update(t0=t0, d=d) or {"x": 1})
+    monkeypatch.setattr(CR, "new_move", lambda after, rows, q1: {
+        "_anchors": [(1300, 110.0), (1420, 101.0), (1600, 106.0)], "_names": ["0", "A", "B"]})
+    out = CR.provisional_labels(r, "1H", ctx)
+    assert seen == {"t0": 1300, "d": -1}
+    assert [x["label"] for x in out] == ["A?", "B?"] and all(x["kind"] == "provisional" for x in out)
+    assert out[-1]["t"] == 1540 and out[-1]["t_live"] == 1600           # capped at the last bar
+    assert CR.provisional_labels({**r, "new_move": {"w": 1}}, "1H", ctx) == []   # R11 already counts it
+    assert CR.provisional_labels({**r, "wave": {"state": "complete"}}, "1H", ctx) == []
+
+
+def test_fit_drops_inner_legs_earliest_first():
+    base = [{"g": 0}] * 16
+    extra = [{"g": 100, "kind": "inner"}] * 3 + [{"g": 101, "kind": "inner"}] * 3 + [{"g": 200, "kind": "provisional"}]
+    out = CR._fit(base, extra, 20)
+    assert [x["g"] for x in out] == [101, 101, 101, 200]
+    assert CR._fit(base * 2, extra, 20) == []

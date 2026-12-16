@@ -370,9 +370,12 @@ class WholePath(unittest.TestCase):
         r = CR.readings({"x": rows})["x"]
         zero = [x for x in r["labels"] if x["degree"] == 0]
         self.assertTrue(zero, "the largest structure is labelled")
-        one = [x for x in r["labels"] if x["degree"] == 1]
+        # the forming leg's own sub-count (R1); AMW-MAP inner waves (kind "inner", MAP-Q1) cover every completed leg
+        one = [x for x in r["labels"] if x["degree"] == 1 and x.get("kind") is None]
         if one:
             self.assertGreaterEqual(min(x["t"] for x in one), sorted(x["t"] for x in zero)[-2])
+        inner = [x for x in r["labels"] if x.get("kind") == "inner"]
+        self.assertTrue(all(any(z["label"] == x["beside"] for z in zero) for x in inner if x.get("beside")))
         self.assertEqual(r["status"], "AMBIGUOUS" if r["reasons"] else "PRIMARY")
 
     def test_no_look_ahead(self):
