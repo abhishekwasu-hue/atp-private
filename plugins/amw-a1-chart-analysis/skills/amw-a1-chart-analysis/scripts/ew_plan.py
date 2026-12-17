@@ -421,17 +421,23 @@ def plan(top: dict, q1: int, *, rows_of: dict, live_of: dict, swings_of: dict, l
     last = _f(rows_plan[-1], "close")
     rng = relevance(daily, last, policy)
     zone_rows, areas, legs = {}, {}, {}
+    zone_count, found_of = {}, {}                       # AMW-CHECK: what each timeframe found (the checklist evidence)
     for tf in later:
         live = _ns(live_of[tf])
         leg = leg_times(q1, trend_leg(q1, anchors, live), anchors, live)
         corr = correction(q1, leg, live)
         running = None if top.get("_done") or leg is None else {"side": q1, "start_t": leg["end_t"]}
-        zs = active(zones(rows_of[tf], zp.get(tf), policy.zone_span), swings_of.get(tf) or [], running)
+        every = zones(rows_of[tf], zp.get(tf), policy.zone_span)
+        zs = active(every, swings_of.get(tf) or [], running)
         zone_rows[tf] = zs
+        fresh = sum(1 for z in every if z["state"] == "FRESH")
+        zone_count[tf] = {"found": len(every), "not_fresh": len(every) - fresh, "not_strong": fresh - len(zs),
+                          "outside": sum(1 for z in zs if not (z["high"] >= rng["low"] and z["low"] <= rng["high"]))}
         basis = members(q1, _f(live[-1], "close"), leg, swings=swings_of.get(tf) or [], policy=policy,
                         projections=proj, labels=list(top.get("labels") or []) + list(labels_of.get(tf) or []),
                         channel=chan, zone_list=zs)
         areas[tf] = area_of(q1, basis, cluster_band(leg, policy), _f(live[-1], "close"))
+        found_of[tf] = basis
         if areas[tf] is not None and leg is not None:
             areas[tf]["leg"] = {k: leg[k] for k in ("start", "end", "start_t", "end_t")}
         if leg is not None and corr is not None:
@@ -474,6 +480,8 @@ def plan(top: dict, q1: int, *, rows_of: dict, live_of: dict, swings_of: dict, l
            "leg": None if leg is None else {k: (round(leg[k], 2) if k in ("start", "end") else leg[k])
                                             for k in ("start", "end", "start_t", "end_t")},
            "cluster_band": None if cluster_band(leg, policy) is None else round(cluster_band(leg, policy), 2),
+           "evidence": {"members": found_of.get(plan_tf) or [], "zones": zone_count,
+                        "trigger_bar": {"t": commit["t"], "reached": commit["reached"], "seen": commit["seen"]}},
            "why": "no area" if not area else ("correction complete" if top.get("_done")
                                               else ("price in the area" if in_area else "area ahead"))}
     return out, areas

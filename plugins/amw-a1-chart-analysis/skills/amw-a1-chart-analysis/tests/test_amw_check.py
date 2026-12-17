@@ -5,14 +5,15 @@ import os
 import sys
 import unittest
 from types import SimpleNamespace as NS
+from typing import ClassVar
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 sys.path.insert(0, os.path.dirname(__file__))
 
-import ew_chart_reading as CR  # noqa: E402
-import ew_check as CK  # noqa: E402
-import ew_plan as EP  # noqa: E402
-from ew_types import Policy  # noqa: E402
+import ew_chart_reading as CR
+import ew_check as CK
+import ew_plan as EP
+from ew_types import Policy
 
 P = Policy()
 
@@ -25,8 +26,8 @@ class C17NeverAtABreakout(unittest.TestCase):
     """Plan A is READY only after the correction came INTO the area: a decisive candle beyond a level without that
     correction is never a commitment candle (P6 needs the band reached after the corrected leg's end, P7 needs price in
     the area), and a close beyond the corrected leg's end is a new extreme of that leg, not a correction."""
-    BAND = {"low": 100.0, "high": 110.0}
-    WEAK = {"pattern": True, "divergence": None, "slower": True}
+    BAND: ClassVar[dict] = {"low": 100.0, "high": 110.0}
+    WEAK: ClassVar[dict] = {"pattern": True, "divergence": None, "slower": True}
 
     def test_a_breakout_candle_without_the_correction_into_the_area_is_not_ready(self):
         rows = [bar(5, 118, 121, 116, 120), bar(6, 120, 124, 119, 123), bar(7, 123, 140, 122.5, 139.5)]
@@ -108,8 +109,8 @@ def _setup(sid, side, state, trig, inval, targets):
 
 class C18PlanB(unittest.TestCase):
     """Q1 up: the daily correction runs down; the plan-A (buyer) area sits below price at 900-920."""
-    PLAN = {"side": "up", "area": {"low": 900.0, "high": 920.0}, "in_area": False}
-    CTX = {"live_of": {"1H": [{"t": 1, "open": 1000, "high": 1001, "low": 999, "close": 1000.0}]}}
+    PLAN: ClassVar[dict] = {"side": "up", "area": {"low": 900.0, "high": 920.0}, "in_area": False}
+    CTX: ClassVar[dict] = {"live_of": {"1H": [{"t": 1, "open": 1000, "high": 1001, "low": 999, "close": 1000.0}]}}
 
     def test_a_book_setup_on_the_correction_side_is_plan_b_with_projections_inside_the_area(self):
         found = [_setup("S6", "SHORT", "TRIGGERED", 990.0, 1040.0, [960.0, 915.0, 905.0, 880.0, 1100.0])]
@@ -174,8 +175,8 @@ class C18PlanB(unittest.TestCase):
 
 
 class C21Horizon(unittest.TestCase):
-    ROWS = [{"t": 100 + k, "open": 1, "high": 1, "low": 1, "close": 1} for k in range(41)]   # bar index = t - 100
-    PLAN = {"timeframe": "15m", "leg": {"start_t": 100, "end_t": 120}}                     # a 20-bar corrected leg
+    ROWS: ClassVar[list] = [{"t": 100 + k, "open": 1, "high": 1, "low": 1, "close": 1} for k in range(41)]   # bar index = t - 100
+    PLAN: ClassVar[dict] = {"timeframe": "15m", "leg": {"start_t": 100, "end_t": 120}}                     # a 20-bar corrected leg
 
     def ctx(self, hb=None, rows=None):
         return {"policy": Policy(horizon_bars=hb), "live_of": {"15m": rows or self.ROWS}}
@@ -274,6 +275,94 @@ class C20ProjectionClusters(unittest.TestCase):
         from test_g0_round7 import owner_reading
         for r in owner_reading().values():
             self.assertIsInstance(r["plan"].get("projections"), list)
+
+
+FORBIDDEN = r"\b(buy|sell|target|targets|stop|stop-loss|sl)\b"
+SINGLE_PRICE = r"(?<![\d,.-])\d{1,3}(,\d{3})+(\.\d+)?(?![\d,.]*-\d)"      # a price not part of a range
+
+
+class Checklist(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from test_g0_round7 import owner_reading
+        cls.read = owner_reading()
+
+    def test_every_reading_has_c1_to_c28_once_with_a_known_state(self):
+        for r in self.read.values():
+            items = r["checklist"]
+            self.assertEqual([x["id"] for x in items], [f"C{k}" for k in range(1, 29)])
+            self.assertTrue(all(x["state"] in ("pass", "fail", "na") and x["text"] for x in items))
+
+    def test_structure_words_only(self):
+        import re
+        for r in self.read.values():
+            for x in r["checklist"]:
+                self.assertNotRegex(x["text"].lower(), FORBIDDEN, x)
+                self.assertIsNone(re.search(SINGLE_PRICE, x["text"]), x)
+
+    def test_items_follow_what_the_read_did(self):
+        by = {x["id"]: x for x in self.read["small"]["checklist"]}
+        self.assertEqual(by["C2"]["state"], "fail")                   # the owner shape's origin is not visible
+        self.assertTrue(by["C2"]["text"].startswith("cannot read: "))
+        self.assertEqual(by["C12"]["state"], "fail")                  # its plan has no area
+        self.assertTrue(by["C12"]["text"].startswith("no area"))
+        self.assertEqual(by["C15"]["state"], "fail")
+        self.assertTrue(by["C15"]["text"].startswith("no commitment candle yet"))
+        self.assertEqual(by["C16"]["state"], "pass")                  # WAIT with the missing steps named
+        self.assertEqual(by["C28"]["state"], "pass")
+
+    def test_c12_names_the_measurements_and_why_they_do_not_agree(self):
+        plan = {"area": None, "leg": {"start": 1.0}, "cluster_band": 40.0,
+                "evidence": {"members": [m("retracement", 25540.0), m("retracement", 25560.0), m("swing", 25740.0)]}}
+        got = CK.c12(plan)
+        self.assertEqual(got["state"], "fail")
+        self.assertEqual(got["text"], "no area: measurements do not agree (2 kinds found, the closest two 180 points "
+                                      "apart, tolerance 40); found: retracement 2 (25,540-25,560), swing 1")
+        area = {"low": 25540.0, "high": 25560.0, "measures": ["retracement", "swing"]}
+        got = CK.c12(dict(plan, area=area))
+        self.assertEqual(got["state"], "pass")
+        self.assertTrue(got["text"].startswith("area 25,540-25,560 from 2 agreeing measurements"))
+        self.assertEqual(CK.c12(dict(plan, evidence={"members": []}))["text"],
+                         "no area: no measurement between the corrected leg's start and price")
+        self.assertEqual(CK.c12(None)["state"], "na")
+
+    def test_c13_c14_c15_say_what_held(self):
+        plan = {"zones": {}, "rez": None, "evidence": {"zones": {"15m": {"found": 5, "not_fresh": 3, "not_strong": 1,
+                                                                         "outside": 1}},
+                                                       "trigger_bar": {"reached": True}},
+                "weakening": {"pattern": True, "divergence": None, "slower": False, "ratio": 1.4}, "in_area": True,
+                "area": {"low": 1.0, "high": 2.0}, "side": "up", "trigger_timeframe": "5m",
+                "commitment": {"seen": False}}
+        self.assertEqual(CK.c13(plan)["text"],
+                         "no REZ; shown 0; zones found: 15m 5 (not fresh 3, not strong 1, outside the range 1)")
+        self.assertEqual(CK.c14(plan, P)["text"], "into the area: yes; pattern near completion: yes; RSI divergence: "
+                                                  "not evaluated (RSI period not set); slower: no (speed ratio 1.40, "
+                                                  "below 1.00 needed)")
+        self.assertEqual(CK.c14(plan, P)["state"], "fail")
+        got = CK.c15(plan)
+        self.assertEqual(got["state"], "fail")
+        self.assertIn("newest closed 5m bar: area reached since the corrected leg yes", got["text"])
+
+    def test_the_cli_prints_the_checklist_of_a_bars_dump(self):
+        import io
+        import json
+        import tempfile
+        from contextlib import redirect_stdout
+
+        import ew_checklist
+        from fixtures import owner_shape as OS
+        frames = {tf: [{k: (r[k] if isinstance(r, dict) else getattr(r, k)) for k in ("t", "open", "high", "low",
+                                                                                     "close")} for r in rows]
+                  for tf, rows in OS.frames().items()}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "bars.json")
+            with open(path, "w") as fh:
+                json.dump(frames, fh)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                ew_checklist.main([path, "--json"])
+        got = json.loads(buf.getvalue())
+        self.assertTrue(got and all([x["id"] for x in v] == [f"C{k}" for k in range(1, 29)] for v in got.values()))
 
 
 if __name__ == "__main__":
