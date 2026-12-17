@@ -955,6 +955,8 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, 
     final: dict = {}
     read = SR.reviewed(out, ctx, rebuild=rebuild, keep=final)
     classic_lines(read, final.get("ctx") or ctx)
+    import ew_check                                           # AMW-CHECK: C2, plan B, horizon, notes, clusters, checklist
+    ew_check.apply(read, final.get("ctx") or ctx)
     for r in read.values():
         if isinstance(r, dict):
             r["trade_map"] = trade_map(r)

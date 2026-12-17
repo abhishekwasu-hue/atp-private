@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 sys.path.insert(0, os.path.dirname(__file__))
 
 import ew_chart_reading as CR  # noqa: E402
+import ew_check as CK  # noqa: E402
 import ew_plan as EP  # noqa: E402
 from ew_types import Policy  # noqa: E402
 
@@ -54,6 +55,50 @@ class C17NeverAtABreakout(unittest.TestCase):
         leg = EP.leg_times(1, CR.trend_leg(1, anchors, rows), anchors, rows)
         self.assertEqual((leg["end"], leg["end_t"]), (175.0, 6))               # the leg runs to the breakout's high
         self.assertIsNone(EP.correction(1, leg, rows))                         # nothing has come back into an area
+
+
+def _read(reasons=(), *, top="1H", q4=None):
+    plan = {"side": "up", "q4": q4 or {"status": "READY", "missing": [], "text": "READY: x"}, "commitment": {}}
+    r = {"_anchors": [(1, 1.0), (2, 2.0)], "labels": [{"t": 1}], "reasons": list(reasons), "plan": plan}
+    read = {"1H": dict(r) if top == "1H" else {"labels": [], "plan": plan}, "15m": dict(r, _anchors=None)}
+    rows = [{"t": t * 3600, "open": 1, "high": 1, "low": 1, "close": 1} for t in range(5)]
+    small = [{"t": t * 900, "open": 1, "high": 1, "low": 1, "close": 1} for t in range(5)]
+    return read, {"order": ["1H", "15m"], "rows_of": {"1H": rows, "15m": small}}
+
+
+class C2CannotRead(unittest.TestCase):
+    def test_a_readable_larger_degree_changes_nothing(self):
+        read, ctx = _read()
+        self.assertIsNone(CK.apply_cannot_read(read, ctx))
+        self.assertEqual(read["1H"]["plan"]["q4"]["status"], "READY")
+        self.assertIsNone(read["15m"]["cannot_read"])
+
+    def test_an_origin_not_visible_says_cannot_read_and_waits_naming_it(self):
+        read, ctx = _read(["origin_not_visible"], q4={"status": "WAIT", "missing": ["no area"], "text": "WAIT: no area"})
+        self.assertEqual(CK.apply_cannot_read(read, ctx), "cannot read: the count's origin is not visible on the bars")
+        q = read["15m"]["plan"]["q4"]
+        self.assertEqual(q["status"], "WAIT")
+        self.assertEqual(q["missing"], ["no area",
+                                        "larger degree not decided: the count's origin is not visible on the bars"])
+        self.assertEqual(read["15m"]["commitment"], q["text"])
+        self.assertTrue(all(r["cannot_read"].startswith("cannot read: ") for r in read.values()))
+
+    def test_a_ready_plan_becomes_wait(self):
+        read, ctx = _read(["origin_not_visible"])
+        CK.apply_cannot_read(read, ctx)
+        self.assertEqual(read["1H"]["plan"]["q4"]["status"], "WAIT")
+
+    def test_no_structure_on_the_highest_timeframe(self):
+        read, ctx = _read(top="15m")
+        read["15m"]["_anchors"] = [(1, 1.0), (2, 2.0)]
+        self.assertEqual(CK.apply_cannot_read(read, ctx), "cannot read: no complete structure on the 1H bars")
+        read, ctx = _read(top="15m")
+        self.assertEqual(CK.cannot_read(read, ctx), "no complete structure on any timeframe")
+
+    def test_a_plan_that_already_ended_stays_ended(self):
+        read, ctx = _read(["origin_not_visible"], q4={"status": "NO_TRADE", "missing": ["x"], "text": "NO TRADE"})
+        CK.apply_cannot_read(read, ctx)
+        self.assertEqual(read["1H"]["plan"]["q4"]["status"], "NO_TRADE")
 
 
 if __name__ == "__main__":
