@@ -40,8 +40,14 @@ def classic_extra(r, contract, fields):
     """AMW-MAP: support / resistance levels, trend lines and the trade map (an ATP contract with the fields only). A
     piece the contract refuses is left out; the reading stays."""
     extra = {}
+    sr_fields = getattr(getattr(contract, "SRLevel", None), "__dataclass_fields__", {})
+    cap = int(getattr(contract, "MAX_SR_NOTE_CHARS", 40))
+
+    def sr_note(x):                                   # AMW-CHECK C24: the note where the contract has the field
+        note = _sr_note(x.get("note"), cap) if "note" in sr_fields else None
+        return {"note": note} if note else {}
     pieces = (("sr_levels", "SRLevel", lambda x: contract.SRLevel(kind=str(x["kind"]), price=float(x["price"]),
-                                                                  touches=int(x["touches"]))),
+                                                                  touches=int(x["touches"]), **sr_note(x))),
               ("trend_lines", "TrendLine", lambda x: contract.TrendLine(
                   kind=str(x["kind"]), at1=_at(x["t1"]), price1=float(x["p1"]), at2=_at(x["t2"]), price2=float(x["p2"]),
                   touches=int(x["touches"]), valid=bool(x["valid"]))),
@@ -54,6 +60,49 @@ def classic_extra(r, contract, fields):
             extra[key] = tuple(make(x) for x in r[key])
         except (ValueError, TypeError, KeyError):
             continue
+    return extra
+
+
+def _sr_note(note, cap):
+    """AMW-CHECK C24: the level's note cut to the contract's size by whole parts ("was support; with the area")."""
+    if not isinstance(note, str) or not note.strip():
+        return None
+    parts = [x.strip() for x in note.split(";") if x.strip()]
+    while parts and len("; ".join(parts)) > cap:
+        parts.pop()
+    return "; ".join(parts) or None
+
+
+def check_extra(r, contract, fields):
+    """AMW-CHECK: the checklist C1-C28, plan B and the S/R notes (an ATP contract with the fields only). A piece the
+    contract refuses is left out; the reading stays."""
+    extra = {}
+    if "checklist" in fields and hasattr(contract, "ChecklistItem") and r.get("checklist"):
+        cap = int(getattr(contract, "MAX_CHECK_TEXT_CHARS", 160))
+        most = int(getattr(contract, "MAX_CHECKLIST_ITEMS", 28))
+        try:
+            seen, items = set(), []
+            for x in r["checklist"]:
+                if x["id"] in seen:
+                    continue
+                seen.add(x["id"])
+                text = str(x["text"])
+                text = text if len(text) <= cap else text[:cap - 3].rstrip() + "..."
+                items.append(contract.ChecklistItem(id=str(x["id"]), state=str(x["state"]), text=text))
+            extra["checklist"] = tuple(items[:most])
+        except (ValueError, TypeError, KeyError):
+            pass
+    pb = r.get("plan_b")
+    if "plan_b" in fields and hasattr(contract, "PlanB") and isinstance(pb, dict):
+        try:
+            extra["plan_b"] = contract.PlanB(
+                setup=str(pb["setup"]), side=str(pb["side"]), state=str(pb["state"]), trigger=_num(pb.get("trigger")),
+                invalidation=_num(pb.get("invalidation")),
+                projections=tuple(float(x) for x in pb.get("projections") or [])[
+                    :int(getattr(contract, "MAX_PLAN_B_PROJECTIONS", 3))],
+                missing=tuple(str(x) for x in pb.get("missing") or []))
+        except (ValueError, TypeError, KeyError):
+            pass
     return extra
 
 
@@ -96,6 +145,7 @@ def to_readings(readings, contract, to_atp):
             cap = int(getattr(contract, "MAX_REVIEW_NOTE_CHARS", 160))
             extra["review_note"] = note if len(note) <= cap else note[:cap - 3].rstrip() + "..."
         extra.update(classic_extra(r, contract, fields))
+        extra.update(check_extra(r, contract, fields))
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
         trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:

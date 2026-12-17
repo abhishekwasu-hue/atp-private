@@ -124,3 +124,10 @@ def test_the_child_returns_the_plan_and_its_plan_only_items(frames5):  # noqa: F
     for r in (out.get("readings") or {}).values():
         assert r.get("trend") != "range"
 
+
+
+def test_reading_data_carries_the_owners_horizon_only_when_set():
+    """AMW-CHECK C21: the owner's horizon in bars reaches the engine policy (information only); unset or invalid -> none."""
+    assert _child.reading_data({}, {"horizon_bars": 12})["ew_policy"] == {"horizon_bars": 12}
+    for bad in (None, 0, -3, True, "12"):
+        assert "horizon_bars" not in _child.reading_data({}, {"horizon_bars": bad})["ew_policy"]

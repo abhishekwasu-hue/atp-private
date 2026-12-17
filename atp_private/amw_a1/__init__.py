@@ -75,7 +75,8 @@ def child_request(request):
             "minimum_clearance": settings.get("minimum_clearance"),
             "relevance_multiplier": settings.get("relevance_multiplier"), "relevance_pct": settings.get("relevance_pct"),
             "zone_span": settings.get("zone_span"),
-            "sr_tolerance_pct": settings.get("sr_tolerance_pct")}                    # AMW-MAP: the S/R "same level" tolerance
+            "sr_tolerance_pct": settings.get("sr_tolerance_pct"),                    # AMW-MAP: the S/R "same level" tolerance
+            "horizon_bars": settings.get("horizon_bars")}                            # AMW-CHECK C21: the owner's horizon
 
 
 def run_child(payload, timeout=TIMEOUT_S):

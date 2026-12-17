@@ -159,6 +159,9 @@ def reading_data(data, req):
             pol[key] = float(req[key])
     if req.get("zone_span") in ("wick", "body"):
         pol["zone_span"] = req["zone_span"]
+    hb = req.get("horizon_bars")                                # AMW-CHECK C21: bars of the plan timeframe (information)
+    if isinstance(hb, int) and not isinstance(hb, bool) and hb > 0:
+        pol["horizon_bars"] = hb
     return {**data, "ew_policy": pol}
 
 

@@ -1,5 +1,29 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.30.0: AMW-CHECK - the engine checklist on every read (owner 17 Dec, CHK-Q1..Q3)
+
+- C17 never at a breakout: tests prove plan A is READY only after the correction came into the area (P6 / P7 already
+  required it; a close beyond the corrected leg's end moves that end, so no correction is left).
+- C2 `cannot_read` ("cannot read: <reason>") on every reading when the larger degree is not decided (no complete
+  structure on the highest timeframe, or the count's origin not visible, N5); the plan then waits with "larger degree
+  not decided: <reason>" named.
+- C18 `plan_b` per timeframe: {setup, side, state READY | WAIT, trigger, invalidation, projections, missing} only from
+  the book setups ew_setups detects on that timeframe's own count (smaller timeframes' counts as the lower degree), on
+  the side of the daily-degree correction; closed-bar trigger; projections never beyond the plan-A area; ends when
+  price reached it. Display only, never a plan_ready signal.
+- C21 `plan.horizon`: the next T-6 time window (bars from the newest bar on the plan timeframe) and `fit`
+  FITS / BEYOND / UNKNOWN against the new `Policy.horizon_bars` (default None; from the user's `horizon_bars` setting).
+  Information only.
+- C24 `note` on each support / resistance level ("was support" / "was resistance" on a retest after a close through
+  it; "with the area" / "with the REZ") and the confluence note on trend lines. Labels only.
+- C20 `plan.projections`: clusters of at least two kinds of measurement (wave multiples, channel values, previous
+  fourth wave, retracements of the running correction) within the plan's agreement band, nearest first, beyond the
+  extreme reached, at most 2. The drawn next levels are unchanged.
+- Checklist `checklist` = C1..C28 {id, state pass | fail | na, text} on every reading, from what the read did; the plan
+  carries its `evidence` (candidate measurements, zone counts, the newest trigger bar) so C12-C15 explain a WAIT.
+  `scripts/ew_checklist.py BARS_DIR_OR_JSON` prints it for any bars dump.
+- Provider: `checklist`, `plan_b` and `SRLevel.note` reach an ATP contract that has them; `horizon_bars` setting passed.
+
 ## 0.29.0: AMW-MAP - inner waves, provisional count, trade map, support / resistance and trend lines (owner 16 Dec)
 
 - `inner_labels`: each completed leg of the current count drawn with its own inner count (degree 1, kind "inner"),
