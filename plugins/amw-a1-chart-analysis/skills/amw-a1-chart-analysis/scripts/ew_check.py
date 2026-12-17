@@ -359,9 +359,12 @@ def _pts(v: float) -> str:
     return f"{v:,.0f}" if abs(v) >= 10 else f"{v:,.2f}"
 
 
+CHECK_TEXT = 160                                               # one line of evidence (the ATP card's line)
+
+
 def _item(cid: str, ok, text: str) -> dict:
     state = "na" if ok is None else ("pass" if ok else "fail")
-    return {"id": cid, "state": state, "text": text[:200]}
+    return {"id": cid, "state": state, "text": text if len(text) <= CHECK_TEXT else text[:CHECK_TEXT - 3].rstrip() + "..."}
 
 
 def _left(r: dict, ids: tuple) -> list[dict]:

@@ -503,3 +503,50 @@ def test_rev_draw_a_point_from_a_larger_bar_goes_on_this_timeframes_bar():
     assert got[1] == (day - 7200, 105.0, 1)
     assert got[2] == (day - SNAP_SECONDS - 5, 50.0, 2)
     assert on_bars(None, rows) is None and on_bars(count, []) is count
+
+
+def test_readings_map_the_checklist_plan_b_and_sr_notes_where_atp_knows_them():
+    """AMW-CHECK: the checklist (each id once, text cut to the contract's size), plan B and the S/R notes reach an ATP
+    contract with the fields; an older contract gets none of them and the reading itself stays."""
+    from dataclasses import dataclass
+
+    from atp_private.amw_a1.readings import to_readings
+    items = [{"id": f"C{k}", "state": "pass", "text": "x" * (200 if k == 13 else 10)} for k in range(1, 29)]
+    r = {"status": "PRIMARY", "trend": "up", "wave": {}, "labels": [], "next": [], "key_highs": [], "key_lows": [],
+         "reasons": [], "checklist": items + [{"id": "C1", "state": "fail", "text": "again"}],
+         "plan_b": {"setup": "S6", "side": "down", "state": "WAIT", "trigger": 990.0, "invalidation": 1040.0,
+                    "projections": [960.0, 950.0, 940.0, 930.0], "missing": ["no closed bar beyond the setup level yet"],
+                    "horizon": {"fit": "UNKNOWN"}},
+         "sr_levels": [{"kind": "resistance", "price": 1000.0, "touches": 2,
+                        "note": "was resistance; with the area; with the REZ"},
+                       {"kind": "support", "price": 900.0, "touches": 1, "note": None}]}
+
+    @dataclass(frozen=True)
+    class SRLevel:
+        kind: str
+        price: float
+        touches: int
+        note: str | None = None
+
+    class New:
+        MAX_CHECK_TEXT_CHARS = 160
+        MAX_PLAN_B_PROJECTIONS = 3
+        MAX_SR_NOTE_CHARS = 40
+        ChecklistItem = PlanB = NS
+
+        class ChartReading(NS):
+            __dataclass_fields__ = {"checklist": None, "plan_b": None, "sr_levels": None}
+        CountLabel = KeyPoint = NS
+    New.SRLevel = SRLevel
+
+    class Old:
+        ChartReading = CountLabel = KeyPoint = NS
+    (got,) = to_readings({"1H": r}, New, A.TO_ATP)
+    assert [x.id for x in got.checklist] == [f"C{k}" for k in range(1, 29)] and got.checklist[0].state == "pass"
+    assert len(got.checklist[12].text) == 160 and got.checklist[12].text.endswith("...")
+    pb = got.plan_b
+    assert (pb.setup, pb.side, pb.state, pb.trigger, pb.invalidation, pb.projections, pb.missing) == \
+        ("S6", "down", "WAIT", 990.0, 1040.0, (960.0, 950.0, 940.0), ("no closed bar beyond the setup level yet",))
+    assert [x.note for x in got.sr_levels] == ["was resistance; with the area", None]
+    (old,) = to_readings({"1H": r}, Old, A.TO_ATP)
+    assert not hasattr(old, "checklist") and not hasattr(old, "plan_b")
