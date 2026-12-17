@@ -173,5 +173,35 @@ class C18PlanB(unittest.TestCase):
             self.assertIn("plan_b", r)
 
 
+class C21Horizon(unittest.TestCase):
+    ROWS = [{"t": 100 + k, "open": 1, "high": 1, "low": 1, "close": 1} for k in range(41)]   # bar index = t - 100
+    PLAN = {"timeframe": "15m", "leg": {"start_t": 100, "end_t": 120}}                     # a 20-bar corrected leg
+
+    def ctx(self, hb=None, rows=None):
+        return {"policy": Policy(horizon_bars=hb), "live_of": {"15m": rows or self.ROWS}}
+
+    def test_the_next_t6_window_in_bars_from_now(self):
+        got = CK.horizon(self.PLAN, self.ctx())                  # now = bar 40; windows at 27.6, 32.4, 40, 52.4 (+/- 2)
+        self.assertEqual(got["window"], {"ratio": 1.0, "from": 0.0, "to": 2.0})
+        self.assertEqual((got["fit"], got["horizon_bars"], got["timeframe"]), ("UNKNOWN", None, "15m"))
+
+    def test_fits_or_beyond_the_owners_horizon(self):
+        self.assertEqual(CK.horizon(self.PLAN, self.ctx(hb=2))["fit"], "FITS")
+        rows = self.ROWS[:36]                                      # now = bar 35: the 1.0 window 38-42
+        got = CK.horizon(self.PLAN, self.ctx(hb=5, rows=rows))
+        self.assertEqual((got["window"], got["fit"]), ({"ratio": 1.0, "from": 3.0, "to": 7.0}, "BEYOND"))
+        self.assertEqual(CK.horizon(self.PLAN, self.ctx(hb=7, rows=rows))["fit"], "FITS")
+
+    def test_unknown_without_a_leg_or_after_every_window(self):
+        self.assertIsNone(CK.horizon(self.PLAN, self.ctx(hb=5, rows=self.ROWS + [
+            {"t": 141 + k, "open": 1, "high": 1, "low": 1, "close": 1} for k in range(20)]))["window"])
+        self.assertEqual(CK.horizon({"timeframe": "15m", "leg": None}, self.ctx(hb=5))["fit"], "UNKNOWN")
+        self.assertIsNone(CK.horizon(None, self.ctx()))
+
+    def test_the_setting_is_checked(self):
+        with self.assertRaises(ValueError):
+            Policy(horizon_bars=0)
+
+
 if __name__ == "__main__":
     unittest.main()

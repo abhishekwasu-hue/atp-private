@@ -12,6 +12,11 @@ C18 plan B (7B and the book setup table): a counter-trend plan ONLY through the 
     bounds them); it ends (None) once price has reached the plan-A area (so a setup whose trigger lies at or beyond
     that area is no plan B: it could fire only after plan B ended). Its own line `plan_b`, never merged into
     plan A, never a plan_ready signal (display only).
+C21 horizon (section 7 with the section 6 T-6 windows, ew_time.windows): on the plan timeframe, the next time window
+    (.382 / .618 / 1.0 / 1.618 of the corrected leg's bars from its end, each +/- the ew_time band) that has not passed,
+    in bars from the newest bar - when the running correction is expected to end and the first projection to come
+    into reach. horizon_fit: FITS when the whole window lies inside the owner's `horizon_bars`, BEYOND otherwise,
+    UNKNOWN without the setting or a window. Information only; never a filter.
 
 Closed bars only; no clock or session logic; analysis only - never an order, lots, a stop or a target (those come only
 from the user's own settings). Every number is a Policy setting.
@@ -150,9 +155,48 @@ def apply_plan_b(read: dict, ctx: dict) -> None:
                 r["plan_b"] = None
 
 
+# --- C21 --------------------------------------------------------------------------------------------------------------
+
+T6_RATIOS = (.382, .618, 1.0, 1.618)                         # prompt v2.9 T-6
+
+
+def horizon(plan: dict | None, ctx: dict) -> dict | None:
+    """C21: {"timeframe", "window": {"ratio", "from", "to"} (bars from the newest bar) | None, "horizon_bars",
+    "fit": FITS | BEYOND | UNKNOWN} for the plan, None without a plan."""
+    from ew_time import windows
+    if not plan:
+        return None
+    policy, tf = ctx["policy"], plan.get("timeframe")
+    rows = (ctx.get("live_of") or {}).get(tf) or (ctx.get("rows_of") or {}).get(tf) or []
+    at = {int(r["t"]): k for k, r in enumerate(rows)}
+    leg = plan.get("leg") or {}
+    i0, i1 = at.get(int(leg.get("start_t", -1))), at.get(int(leg.get("end_t", -1)))
+    window = None
+    if rows and i0 is not None and i1 is not None and i1 > i0:
+        now = len(rows) - 1
+        ahead = next((w for w in windows(i1, i1 - i0, policy, T6_RATIOS) if w["high"] >= now), None)
+        if ahead is not None:
+            window = {"ratio": ahead["ratio"], "from": round(max(0.0, ahead["low"] - now), 1),
+                      "to": round(ahead["high"] - now, 1)}
+    hb = policy.horizon_bars
+    fit = "UNKNOWN" if hb is None or window is None else ("FITS" if window["to"] <= int(hb) else "BEYOND")
+    return {"timeframe": tf, "window": window, "horizon_bars": hb, "fit": fit}
+
+
+def apply_horizon(read: dict, ctx: dict) -> None:
+    """C21 on the plan (shared by every timeframe) and on each plan B."""
+    plan = _plan(read)
+    if not plan:
+        return
+    plan["horizon"] = horizon(plan, ctx)
+    for r in read.values():
+        if isinstance(r, dict) and r.get("plan_b"):
+            r["plan_b"]["horizon"] = plan["horizon"]
+
+
 def apply(read: dict, ctx: dict) -> None:
     """Every AMW-CHECK item on the reviewed read (in place). A step that fails leaves the read as it was."""
-    for step in (apply_cannot_read, apply_plan_b):
+    for step in (apply_cannot_read, apply_plan_b, apply_horizon):
         try:
             step(read, ctx)
         except Exception:  # noqa: BLE001, S112 - the read stays without this item

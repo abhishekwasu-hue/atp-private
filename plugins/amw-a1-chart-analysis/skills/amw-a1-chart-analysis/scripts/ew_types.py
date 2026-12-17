@@ -260,6 +260,9 @@ class Policy:
     sr_min_touches: int = 1                 # 8f: a price where earlier swings turned (one swing is enough)
     sr_max_levels: int = 3
     classic_max_lines: int = 2
+    # AMW-CHECK C21 (prompt v2.9 section 7, "Trade horizon"): the owner's horizon in bars of the plan's setup timeframe
+    # (an operational setting from his input, never a reading rule). None -> horizon_fit UNKNOWN. Information only.
+    horizon_bars: int | None = None
     # AMW-MAP (MAP-Q1 / Q2): every label on one chart, inner waves and the provisional count included (prompt section
     # 10 label budget); over it the inner waves go first, leg by leg, the earliest first.
     chart_label_budget: int = 20
@@ -354,6 +357,8 @@ class Policy:
         if self.sr_tolerance_pct < 0 or int(self.sr_min_touches) < 1 or int(self.sr_max_levels) < 0 \
                 or int(self.classic_max_lines) < 0:
             raise ValueError("Invalid classic lines (AMW-MAP) policy")
+        if self.horizon_bars is not None and int(self.horizon_bars) < 1:
+            raise ValueError("horizon_bars must be at least 1 bar (or None)")
         if int(self.review_fix_rounds) < 1 or int(self.review_rebuilds) < 0:
             raise ValueError("Invalid self-review (AMW-SELFREVIEW) policy")
         if self.break_semantics not in ("CLOSED_BAR", "INTRABAR"):
