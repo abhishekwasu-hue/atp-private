@@ -17,6 +17,11 @@ C21 horizon (section 7 with the section 6 T-6 windows, ew_time.windows): on the 
     in bars from the newest bar - when the running correction is expected to end and the first projection to come
     into reach. horizon_fit: FITS when the whole window lies inside the owner's `horizon_bars`, BEYOND otherwise,
     UNKNOWN without the setting or a window. Information only; never a filter.
+C24 (8f) notes on each support / resistance level (`note`, None when nothing applies) and trend line: role reversal as
+    the source states it, seen on a retest - a level now above price whose earlier swing lows turned there, broken by a
+    close below it (beyond the S/R tolerance), then retested from below by a swing high at it: "was support" (and the
+    mirror: "was resistance"); confluence - a level / a line's value at the last bar within the S/R tolerance of the
+    plan area or the REZ: "with the area" / "with the REZ". Labels only; no new trading rule.
 
 Closed bars only; no clock or session logic; analysis only - never an order, lots, a stop or a target (those come only
 from the user's own settings). Every number is a Policy setting.
@@ -194,9 +199,60 @@ def apply_horizon(read: dict, ctx: dict) -> None:
             r["plan_b"]["horizon"] = plan["horizon"]
 
 
+# --- C24 --------------------------------------------------------------------------------------------------------------
+
+def role_reversal(price: float, kind: str, swings: list, rows: list, tol: float) -> str | None:
+    """8f role reversal of one level on its timeframe's confirmed swings and closed bars: "was support" for a
+    resistance (swing lows at it, a close below it, then a swing high at it), "was resistance" for a support (mirror)."""
+    from ew_types import HIGH, LOW
+    was, now, d = (LOW, HIGH, -1) if kind == "resistance" else (HIGH, LOW, 1)
+    at = sorted((s for s in swings if abs(float(s.price) - price) <= tol), key=lambda s: int(s.t))
+    before = [s for s in at if s.kind == was]
+    if not before:
+        return None
+    first = int(before[0].t)
+    broke = next((int(r["t"]) for r in rows if int(r["t"]) > first and d * (float(r["close"]) - price) > tol), None)
+    if broke is None:
+        return None
+    if any(s.kind == now and int(s.t) > broke for s in at):
+        return "was support" if kind == "resistance" else "was resistance"
+    return None
+
+
+def confluence(price: float, plan: dict | None, tol: float) -> list[str]:
+    """8f: the area / REZ a price lies within the S/R tolerance of."""
+    out = []
+    for key, word in (("area", "with the area"), ("rez", "with the REZ")):
+        band = (plan or {}).get(key)
+        if band and band.get("low") is not None and float(band["low"]) - tol <= price <= float(band["high"]) + tol:
+            out.append(word)
+    return out
+
+
+def apply_notes(read: dict, ctx: dict) -> None:
+    """C24 on every timeframe's classic levels and lines (its own swings and closed bars)."""
+    policy, rows_of, live_of = ctx["policy"], ctx.get("rows_of") or {}, ctx.get("live_of") or {}
+    plan = _plan(read)
+    for tf, r in read.items():
+        rows = rows_of.get(tf) or []
+        if not isinstance(r, dict) or not rows:
+            continue
+        last = float((live_of.get(tf) or rows)[-1]["close"])
+        tol = abs(last) * float(policy.sr_tolerance_pct) / 100.0
+        seen = int(rows[-1]["t"])
+        swings = [s for s in ((ctx.get("work_of") or {}).get(tf) or (ctx.get("swings_of") or {}).get(tf) or [])
+                  if int(getattr(s, "known", s.t)) <= seen]
+        for lv in r.get("sr_levels") or []:
+            words = [role_reversal(float(lv["price"]), lv["kind"], swings, rows, tol)] + \
+                confluence(float(lv["price"]), plan, tol)
+            lv["note"] = "; ".join(w for w in words if w) or None
+        for ln in r.get("trend_lines") or []:
+            ln["note"] = "; ".join(confluence(float(ln["value_last"]), plan, tol)) or None
+
+
 def apply(read: dict, ctx: dict) -> None:
     """Every AMW-CHECK item on the reviewed read (in place). A step that fails leaves the read as it was."""
-    for step in (apply_cannot_read, apply_plan_b, apply_horizon):
+    for step in (apply_cannot_read, apply_plan_b, apply_horizon, apply_notes):
         try:
             step(read, ctx)
         except Exception:  # noqa: BLE001, S112 - the read stays without this item

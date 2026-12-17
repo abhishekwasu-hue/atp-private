@@ -203,5 +203,46 @@ class C21Horizon(unittest.TestCase):
             Policy(horizon_bars=0)
 
 
+def piv(t, price, kind):
+    from ew_types import Pivot
+    return Pivot(idx=t, t=t, known=t, price=price, kind=kind, degree="middle")
+
+
+def rows_at(closes):
+    return [{"t": t, "open": c, "high": c + 1, "low": c - 1, "close": c} for t, c in enumerate(closes)]
+
+
+class C24RoleReversalAndConfluence(unittest.TestCase):
+    def test_a_broken_support_retested_from_below_was_support(self):
+        from ew_types import HIGH, LOW
+        rows = rows_at([1010, 1001, 1010, 980, 975, 999, 985])             # lows at 1000, a close below, a retest
+        sw = [piv(1, 1000.0, LOW), piv(5, 1000.5, HIGH)]
+        self.assertEqual(CK.role_reversal(1000.2, "resistance", sw, rows, 1.0), "was support")
+        self.assertIsNone(CK.role_reversal(1000.2, "resistance", sw[:1], rows, 1.0))      # no retest yet
+        self.assertIsNone(CK.role_reversal(1000.2, "resistance", sw, rows_at([1010, 1001, 1010, 1000.5, 1005,
+                                                                             999, 985]), 1.0))  # never closed below
+        self.assertIsNone(CK.role_reversal(1000.2, "resistance", [piv(5, 1000.5, HIGH)], rows, 1.0))   # never support
+
+    def test_the_mirror_was_resistance(self):
+        from ew_types import HIGH, LOW
+        rows = rows_at([990, 999, 990, 1020, 1025, 1001, 1015])
+        sw = [piv(1, 1000.0, HIGH), piv(5, 1000.4, LOW)]
+        self.assertEqual(CK.role_reversal(1000.2, "support", sw, rows, 1.0), "was resistance")
+
+    def test_confluence_with_the_area_and_the_rez(self):
+        plan = {"area": {"low": 900.0, "high": 920.0}, "rez": {"low": 905.0, "high": 910.0}}
+        self.assertEqual(CK.confluence(907.0, plan, 1.0), ["with the area", "with the REZ"])
+        self.assertEqual(CK.confluence(920.8, plan, 1.0), ["with the area"])
+        self.assertEqual(CK.confluence(930.0, plan, 1.0), [])
+        self.assertEqual(CK.confluence(907.0, None, 1.0), [])
+
+    def test_every_level_of_the_reading_carries_a_note_key(self):
+        from test_g0_round7 import owner_reading
+        for r in owner_reading().values():
+            self.assertTrue(all("note" in x for x in r.get("sr_levels") or []))
+            words = " ".join(x["note"] or "" for x in r.get("sr_levels") or []).lower()
+            self.assertNotRegex(words, r"\b(buy|sell|target|stop)")
+
+
 if __name__ == "__main__":
     unittest.main()
