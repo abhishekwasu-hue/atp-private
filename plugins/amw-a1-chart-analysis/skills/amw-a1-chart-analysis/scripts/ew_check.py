@@ -383,30 +383,21 @@ def _measured(plan: dict) -> str:
     return ", ".join(parts)
 
 
-def _closest_kinds(plan: dict) -> float | None:
-    mem = (plan.get("evidence") or {}).get("members") or []
-    gaps = [abs(float(a["price"]) - float(b["price"])) for i, a in enumerate(mem) for b in mem[i + 1:]
-            if a["kind"] != b["kind"]]
-    return min(gaps) if gaps else None
-
-
 def c12(plan: dict | None) -> dict:
     if not plan:
         return _item("C12", None, "no plan: no trend side read")
-    area, band = plan.get("area"), plan.get("cluster_band")
+    area = plan.get("area")
     found = _measured(plan)
     if area:
         return _item("C12", True, f"area {_rng(area['low'], area['high'])} from {len(area.get('measures') or [])} "
-                                  f"agreeing measurements ({', '.join(area.get('measures') or [])}); found: {found}")
+                                  f"measurements ({', '.join(area.get('measures') or [])}); found: {found}")
     if plan.get("leg") is None:
         return _item("C12", False, "no area: no corrected leg on the plan timeframe")
     if not found:
         return _item("C12", False, "no area: no measurement between the corrected leg's start and price")
     kinds = len({x["kind"] for x in (plan.get("evidence") or {}).get("members") or []})
-    gap = _closest_kinds(plan)
-    why = "only one kind found" if kinds < 2 else (
-        f"{kinds} kinds found, the closest two {_pts(gap)} points apart, tolerance {_pts(band or 0)}")
-    return _item("C12", False, f"no area: measurements do not agree ({why}); found: {found}")
+    why = "only one kind of measurement found" if kinds < 2 else f"{kinds} kinds found, removed by the self-review"
+    return _item("C12", False, f"no area ({why}); found: {found}")
 
 
 def c13(plan: dict | None) -> dict:

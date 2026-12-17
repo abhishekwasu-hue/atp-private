@@ -329,10 +329,6 @@ def check_areas(read: dict, rows_by_tf: dict, policy, top_tf: str | None, swings
         if leg:
             if q1 * (float(area["low" if q1 > 0 else "high"]) - float(leg["start"])) <= 0:
                 bad.append("beyond the corrected leg's start")
-            if policy.cluster_tolerance is not None:
-                limit = float(policy.cluster_tolerance) * abs(float(leg["end"]) - float(leg["start"]))
-                if float(area["high"]) - float(area["low"]) > limit + EPS:
-                    bad.append(f"width {float(area['high']) - float(area['low']):.2f} over {limit:.2f}")
         basis = area.get("basis")
         if basis is not None:
             prices = [float(m["price"]) for m in basis]
@@ -342,7 +338,7 @@ def check_areas(read: dict, rows_by_tf: dict, policy, top_tf: str | None, swings
                 bad.append("edges are not its members")
         if bad:
             out.append(_finding("R6", f"area {tf}", f"{area['low']:.2f}-{area['high']:.2f}: " + "; ".join(bad),
-                                "no area", "R6 area on the trend side, from agreeing measurements",
+                                "no area", "R6 area on the trend side, from two or more measurements",
                                 {"kind": "drop_area", "tf": tf}))
     if not plan:
         return out

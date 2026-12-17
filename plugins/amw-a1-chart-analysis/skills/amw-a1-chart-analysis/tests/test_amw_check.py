@@ -304,24 +304,26 @@ class Checklist(unittest.TestCase):
         by = {x["id"]: x for x in self.read["small"]["checklist"]}
         self.assertEqual(by["C2"]["state"], "fail")                   # the owner shape's origin is not visible
         self.assertTrue(by["C2"]["text"].startswith("cannot read: "))
-        self.assertEqual(by["C12"]["state"], "fail")                  # its plan has no area
-        self.assertTrue(by["C12"]["text"].startswith("no area"))
+        self.assertEqual(by["C12"]["state"], "pass")                  # AREA-Q1: two kinds give the area
+        self.assertTrue(by["C12"]["text"].startswith("area "))
         self.assertEqual(by["C15"]["state"], "fail")
         self.assertTrue(by["C15"]["text"].startswith("no commitment candle yet"))
         self.assertEqual(by["C16"]["state"], "pass")                  # WAIT with the missing steps named
         self.assertEqual(by["C28"]["state"], "pass")
 
-    def test_c12_names_the_measurements_and_why_they_do_not_agree(self):
+    def test_c12_names_the_measurements_and_why_there_is_no_area(self):
         plan = {"area": None, "leg": {"start": 1.0}, "cluster_band": 40.0,
                 "evidence": {"members": [m("retracement", 25540.0), m("retracement", 25560.0), m("swing", 25740.0)]}}
         got = CK.c12(plan)
         self.assertEqual(got["state"], "fail")
-        self.assertEqual(got["text"], "no area: measurements do not agree (2 kinds found, the closest two 180 points "
-                                      "apart, tolerance 40); found: retracement 2 (25,540-25,560), swing 1")
+        self.assertEqual(got["text"], "no area (2 kinds found, removed by the self-review); found: retracement 2 "
+                                      "(25,540-25,560), swing 1")
+        one = dict(plan, evidence={"members": [m("retracement", 25540.0), m("retracement", 25560.0)]})
+        self.assertTrue(CK.c12(one)["text"].startswith("no area (only one kind of measurement found)"))
         area = {"low": 25540.0, "high": 25560.0, "measures": ["retracement", "swing"]}
         got = CK.c12(dict(plan, area=area))
         self.assertEqual(got["state"], "pass")
-        self.assertTrue(got["text"].startswith("area 25,540-25,560 from 2 agreeing measurements"))
+        self.assertTrue(got["text"].startswith("area 25,540-25,560 from 2 measurements"))
         self.assertEqual(CK.c12(dict(plan, evidence={"members": []}))["text"],
                          "no area: no measurement between the corrected leg's start and price")
         self.assertEqual(CK.c12(None)["state"], "na")

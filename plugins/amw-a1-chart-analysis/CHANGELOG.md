@@ -1,5 +1,14 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.31.0: AREA-Q1 - the area per prompt v2.9 section 8 (owner 17 Dec, "Area build kara")
+
+- ew_plan.area_of: no agreement tolerance. The area = the tightest pair of two different kinds of measurement (ties:
+  nearest the last price) plus every other kind with a member inside that pair; edges = the lowest and highest member;
+  None with fewer than two kinds. `tolerance` in the area is None. cluster_band stays for the projection clusters.
+- Self-review R6 no longer removes an area for its width; every other R6 / R10 check stays.
+- Checklist C12: "no area (only one kind of measurement found)" / "(N kinds found, removed by the self-review)".
+- Proof before the build (same 20 reads, public data): area 2/20 -> 9/20, widths 1-125 points, READY 0/20 both.
+
 ## 0.30.0: AMW-CHECK - the engine checklist on every read (owner 17 Dec, CHK-Q1..Q3)
 
 - C17 never at a breakout: tests prove plan A is READY only after the correction came into the area (P6 / P7 already

@@ -204,18 +204,12 @@ class R2Labels(unittest.TestCase):
 
 
 class R6Areas(unittest.TestCase):
-    def test_an_area_wider_than_the_agreement_band_is_removed_and_the_plan_waits(self):
+    def test_a_wide_area_from_two_kinds_is_kept(self):
+        # AREA-Q1 (owner 17 Dec, prompt v2.9 section 8): no agreement-width check - two kinds, edges = its members
         read = base_read()
         area = read["A"]["area"]
         area.update(low=178.0, basis=[{"kind": "swing", "price": 178.0}, {"kind": "retracement", "price": 183.37}])
-        rv = run(read)
-        self.assertIn(("R6", "drop_area"), ids(rv))
-        got = SR.fix(read, rv["findings"], ctx={"rows_of": rows(), "policy": P})
-        self.assertIsNone(got["A"]["area"])
-        self.assertIsNone(got["A"]["plan"]["area"])
-        self.assertEqual(got["A"]["plan"]["q4"]["status"], "WAIT")
-        self.assertIn("no area", got["A"]["plan"]["q4"]["missing"])
-        self.assertEqual(got["A"]["commitment"], got["A"]["plan"]["q4"]["text"])
+        self.assertNotIn(("R6", "drop_area"), ids(run(read)))
 
     def test_an_area_on_the_wrong_side_or_from_one_kind_is_removed(self):
         for change in ({"side": "supply"}, {"basis": [{"kind": "swing", "price": 183.0}, {"kind": "swing", "price": 183.37}]},
