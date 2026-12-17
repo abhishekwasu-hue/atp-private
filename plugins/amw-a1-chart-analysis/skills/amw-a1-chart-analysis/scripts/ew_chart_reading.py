@@ -1192,8 +1192,9 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
                for tf in order}
     out, context, swings_of, work_of, key_of = {}, None, {}, {}, {}
     drawn: dict = {}
+    own_of: dict = {}                                         # AMW-CHECK C18: each timeframe's OWN current count
     ctx = {"rows_of": rows_of, "live_of": live_of, "swings_of": swings_of, "policy": policy, "key_of": key_of,
-           "order": order, "drawn": drawn, "work_of": work_of}
+           "order": order, "drawn": drawn, "work_of": work_of, "own_of": own_of}
     for tf in order:
         rows = rows_of[tf]
         try:
@@ -1216,6 +1217,7 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
             swings_of[tf] = td.get("_key_swings") or []
             work_of[tf] = td.get("_work_swings") or swings_of[tf]
             drawn[tf] = drawn_counts(td, disc, out[tf])
+            own_of[tf] = current_of(td) if td.get("_largest") else None
             if td.get("largest"):
                 context = {"timeframe": tf, "largest": td["largest"], "following": td.get("following"),
                            "bar_span": _step(rows)}

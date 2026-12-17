@@ -101,5 +101,77 @@ class C2CannotRead(unittest.TestCase):
         self.assertEqual(read["1H"]["plan"]["q4"]["status"], "NO_TRADE")
 
 
+def _setup(sid, side, state, trig, inval, targets):
+    return {"id": sid, "side": side, "state": state, "trigger_level": trig, "invalidation_level": inval,
+            "targets": targets, "plan": "PRIMARY"}
+
+
+class C18PlanB(unittest.TestCase):
+    """Q1 up: the daily correction runs down; the plan-A (buyer) area sits below price at 900-920."""
+    PLAN = {"side": "up", "area": {"low": 900.0, "high": 920.0}, "in_area": False}
+    CTX = {"live_of": {"1H": [{"t": 1, "open": 1000, "high": 1001, "low": 999, "close": 1000.0}]}}
+
+    def test_a_book_setup_on_the_correction_side_is_plan_b_with_projections_inside_the_area(self):
+        found = [_setup("S6", "SHORT", "TRIGGERED", 990.0, 1040.0, [960.0, 915.0, 905.0, 880.0, 1100.0])]
+        got = CK.plan_b("1H", self.PLAN, self.CTX, found=found)
+        self.assertEqual(got, {"setup": "S6", "side": "down", "state": "READY", "trigger": 990.0,
+                               "invalidation": 1040.0, "projections": [960.0, 915.0, 905.0], "missing": []})
+
+    def test_armed_is_wait_naming_the_trigger(self):
+        got = CK.plan_b("1H", self.PLAN, self.CTX, found=[_setup("S9", "SHORT", "ARMED", 980.0, 1020.0, [950.0])])
+        self.assertEqual((got["state"], got["missing"]), ("WAIT", ["no closed bar beyond the setup level yet"]))
+
+    def test_only_book_setups_on_the_correction_side_alive(self):
+        found = [_setup("S6", "LONG", "TRIGGERED", 1010.0, 990.0, [1100.0]),      # with Q1: plan A's side
+                 _setup("S4", "SHORT", "ARMED", None, 1050.0, [950.0]),           # not in the book table
+                 _setup("S1", "SHORT", "INVALIDATED", 990.0, 1040.0, [950.0]),
+                 _setup("S5", "SHORT", "INSUFFICIENT_DATA", None, 1040.0, [])]
+        self.assertIsNone(CK.plan_b("1H", self.PLAN, self.CTX, found=found))
+
+    def test_ready_first_then_the_nearest_trigger(self):
+        found = [_setup("S9", "SHORT", "ARMED", 995.0, 1020.0, [950.0]),
+                 _setup("S11", "SHORT", "ARMED", 970.0, 1020.0, [950.0]),
+                 _setup("S2", "SHORT", "TRIGGERED", 960.0, 1030.0, [930.0])]
+        self.assertEqual(CK.plan_b("1H", self.PLAN, self.CTX, found=found)["setup"], "S2")
+        self.assertEqual(CK.plan_b("1H", self.PLAN, self.CTX, found=found[:2])["setup"], "S9")
+
+    def test_it_ends_when_price_reached_the_area_and_never_triggers_beyond_it(self):
+        found = [_setup("S6", "SHORT", "TRIGGERED", 990.0, 1040.0, [950.0])]
+        self.assertIsNone(CK.plan_b("1H", dict(self.PLAN, in_area=True), self.CTX, found=found))
+        beyond = [_setup("S6", "SHORT", "ARMED", 910.0, 1040.0, [890.0])]        # trigger inside the area already
+        self.assertIsNone(CK.plan_b("1H", self.PLAN, self.CTX, found=beyond))
+
+    def test_without_a_plan_a_area_it_waits(self):
+        got = CK.plan_b("1H", dict(self.PLAN, area=None), self.CTX,
+                        found=[_setup("S6", "SHORT", "TRIGGERED", 990.0, 1040.0, [950.0])])
+        self.assertEqual((got["state"], got["projections"], got["missing"]),
+                         ("WAIT", [], ["no plan-A area to hold the projections"]))
+
+    def test_the_down_trend_mirrors(self):
+        plan = {"side": "down", "area": {"low": 1080.0, "high": 1100.0}, "in_area": False}
+        got = CK.plan_b("1H", plan, self.CTX, found=[_setup("S6", "LONG", "TRIGGERED", 1010.0, 960.0,
+                                                            [1050.0, 1095.0, 1120.0])])
+        self.assertEqual((got["side"], got["projections"]), ("up", [1050.0, 1095.0]))
+
+    def test_no_plan_no_plan_b(self):
+        self.assertIsNone(CK.plan_b("1H", None, self.CTX, found=[]))
+
+    def test_setups_come_from_ew_setups_on_the_timeframes_own_count(self):
+        from ew_types import new_count
+        zz = new_count("zigzag", 1, [(1, 900.0, 1), (2, 960.0, 2), (3, 930.0, 3), (4, 1000.0, 4)])
+        rows = [{"t": t, "open": p, "high": p + 1, "low": p - 1, "close": p}
+                for t, p in ((1, 900), (2, 960), (3, 930), (4, 1000), (5, 950), (6, 925.0))]
+        ctx = {"own_of": {"1H": zz}, "live_of": {"1H": rows}, "order": ["1H"], "policy": P}
+        got = CK.plan_b("1H", self.PLAN, ctx)
+        self.assertEqual((got["setup"], got["side"], got["state"], got["invalidation"]), ("S6", "down", "READY",
+                                                                                          1000.0))
+        self.assertEqual(got["trigger"], 930.0)                 # beyond the B extreme, a closed bar below it
+
+    def test_the_reading_carries_plan_b_on_every_timeframe(self):
+        from test_g0_round7 import owner_reading
+        for r in owner_reading().values():
+            self.assertIn("plan_b", r)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,14 @@ self-review and the classic lines, before the trade map), each in the engine's o
 C2  cannot read (prompt v2.9 section 9): when the bars do not show enough to decide the larger degree - no complete
     structure on the highest timeframe given, or the count's origin not visible (prompt 6 N5, reason
     "origin_not_visible") - every reading says so in `cannot_read` and the plan's Q4 is WAIT with that step named.
+C18 plan B (7B and the book setup table): a counter-trend plan ONLY through the book setups the engine already detects
+    (ew_setups, S1-S14 as in the table: S4 / S10 are not in it), on each timeframe's OWN current count with the
+    smaller timeframes' own counts as its lower degree. Side = the direction of the daily-degree correction (against
+    Q1); trigger = a closed bar beyond the setup level (READY once one closed, else WAIT); invalidation = the setup's
+    stop level; projections = the setup's own levels, never beyond the plan-A area (no plan-A area -> WAIT, nothing
+    bounds them); it ends (None) once price has reached the plan-A area (so a setup whose trigger lies at or beyond
+    that area is no plan B: it could fire only after plan B ended). Its own line `plan_b`, never merged into
+    plan A, never a plan_ready signal (display only).
 
 Closed bars only; no clock or session logic; analysis only - never an order, lots, a stop or a target (those come only
 from the user's own settings). Every number is a Policy setting.
@@ -58,9 +66,93 @@ def apply_cannot_read(read: dict, ctx: dict) -> str | None:
     return text
 
 
+# --- C18 --------------------------------------------------------------------------------------------------------------
+
+BOOK_SETUPS = ("S1", "S2", "S3", "S5", "S6", "S7", "S8", "S9", "S11", "S12", "S13", "S14")   # the prompt's table
+STATE_OF = {"TRIGGERED": "READY", "ARMED": "WAIT"}
+
+
+def setups_of(tf: str, ctx: dict) -> list[dict]:
+    """The book setups of this timeframe's own current count (ew_setups), its smaller timeframes' own counts as the
+    lower degree, read on this timeframe's closed bars with a closed-bar trigger."""
+    from types import SimpleNamespace
+
+    import ew_setups as st
+    from ew_engine import cluster_band, count_levels, price_clusters
+    from ew_types import Policy
+    count = (ctx.get("own_of") or {}).get(tf)
+    rows = (ctx.get("live_of") or {}).get(tf) or (ctx.get("rows_of") or {}).get(tf) or []
+    if not count or not rows:
+        return []
+    order = list(ctx.get("order") or [])
+    smaller = [c for t in order[order.index(tf) + 1:] if tf in order
+               for c in [(ctx.get("own_of") or {}).get(t)] if c]
+    policy = ctx["policy"]
+    pol = Policy(**{**policy.as_dict(), "break_semantics": "CLOSED_BAR", "cluster_tolerance": cluster_band(count, policy)})
+    levels = count_levels(count)
+    return st.setups(count, pol, bars=[SimpleNamespace(**r) for r in rows], lower_count=smaller or None,
+                     targets=levels, clusters=price_clusters(levels, count, policy))
+
+
+def plan_b(tf: str, plan: dict | None, ctx: dict, *, found: list | None = None) -> dict | None:
+    """C18: {setup, side, state READY | WAIT, trigger, invalidation, projections, missing} or None (no plan A side, no
+    book setup on the correction's side, or plan B ended: price reached the plan-A area)."""
+    q1 = {"up": 1, "down": -1}.get((plan or {}).get("side"), 0)
+    if not q1 or plan.get("in_area"):
+        return None
+    side = -q1
+    word = "LONG" if side > 0 else "SHORT"
+    cands = [x for x in (setups_of(tf, ctx) if found is None else found)
+             if x.get("id") in BOOK_SETUPS and x.get("side") == word and x.get("state") in STATE_OF
+             and x.get("plan", "PRIMARY") == "PRIMARY"]
+    area = plan.get("area")
+    if area:
+        # a trigger at or beyond the plan-A area fires only after price reached that area - where plan B has ended
+        near = area["low"] if side > 0 else area["high"]
+        cands = [x for x in cands if x.get("trigger_level") is None or side * (float(x["trigger_level"]) - near) < 0]
+    if not cands:
+        return None
+    rows = (ctx.get("live_of") or {}).get(tf) or (ctx.get("rows_of") or {}).get(tf) or []
+    last = float(rows[-1]["close"]) if rows else None
+
+    def key(x):
+        trig = x.get("trigger_level")
+        gap = abs(float(trig) - last) if trig is not None and last is not None else float("inf")
+        return (0 if x["state"] == "TRIGGERED" else 1, gap)
+    best = min(cands, key=key)
+    trig = best.get("trigger_level")
+    missing = []
+    projections: list[float] = []
+    if not area:
+        missing.append("no plan-A area to hold the projections")
+    else:
+        far = area["low"] if side < 0 else area["high"]       # never beyond the plan-A area
+        ref = trig if trig is not None else last
+        projections = sorted({round(float(p), 2) for p in best.get("targets") or []
+                              if side * (far - float(p)) >= 0 and (ref is None or side * (float(p) - ref) > 0)},
+                             key=lambda p: side * p)
+    if best["state"] != "TRIGGERED":
+        missing.append("no closed bar beyond the setup level yet")
+    return {"setup": best["id"], "side": "up" if side > 0 else "down", "state": "WAIT" if missing else "READY",
+            "trigger": None if trig is None else round(float(trig), 2),
+            "invalidation": None if best.get("invalidation_level") is None else round(float(best["invalidation_level"]), 2),
+            "projections": projections, "missing": missing}
+
+
+def apply_plan_b(read: dict, ctx: dict) -> None:
+    """C18 on every timeframe reading of the plan (each from its own count)."""
+    plan = _plan(read)
+    for tf, r in read.items():
+        if isinstance(r, dict):
+            try:
+                r["plan_b"] = plan_b(tf, plan, ctx) if r.get("plan") else None
+            except Exception:  # noqa: BLE001 - no plan B on this timeframe; the read stays
+                r["plan_b"] = None
+
+
 def apply(read: dict, ctx: dict) -> None:
     """Every AMW-CHECK item on the reviewed read (in place). A step that fails leaves the read as it was."""
-    for step in (apply_cannot_read,):
+    for step in (apply_cannot_read, apply_plan_b):
         try:
             step(read, ctx)
         except Exception:  # noqa: BLE001, S112 - the read stays without this item
