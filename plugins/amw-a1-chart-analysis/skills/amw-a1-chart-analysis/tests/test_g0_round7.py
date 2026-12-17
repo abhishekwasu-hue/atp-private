@@ -137,7 +137,7 @@ class F3Plan(unittest.TestCase):
                 self.assertEqual(plan["q4"]["missing"][0], "no area", plan)
             else:
                 prices = [m["price"] for m in area["basis"]]
-                self.assertTrue(area["low"] <= area["high"] <= L["last"], plan)
+                self.assertTrue(area["low"] <= L["last"] and area["low"] <= area["high"], plan)   # READY-Q1: may hold price
                 self.assertEqual((area["low"], area["high"]), (min(prices), max(prices)), plan)
             self.assertEqual(plan["commitment"]["condition"], "a candle closing back up from the area")
             self.assertEqual(plan["invalid"], L["abc_low"])

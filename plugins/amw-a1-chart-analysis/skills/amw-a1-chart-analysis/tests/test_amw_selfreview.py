@@ -213,11 +213,18 @@ class R6Areas(unittest.TestCase):
 
     def test_an_area_on_the_wrong_side_or_from_one_kind_is_removed(self):
         for change in ({"side": "supply"}, {"basis": [{"kind": "swing", "price": 183.0}, {"kind": "swing", "price": 183.37}]},
-                       {"low": 191.63, "high": 194.0, "basis": [{"kind": "retracement", "price": 191.63},
-                                                                {"kind": "swing", "price": 194.0}]}):
+                       {"low": 193.0, "high": 194.0, "basis": [{"kind": "retracement", "price": 193.0},
+                                                              {"kind": "swing", "price": 194.0}]}):   # wholly above 192
             read = base_read()
             read["A"]["area"].update(change)
             self.assertIn(("R6", "drop_area"), ids(run(read)), change)
+
+    def test_an_area_holding_price_is_kept(self):
+        # READY-Q1 (owner 17 Dec): price (192) inside the demand area does not remove it
+        read = base_read()
+        read["A"]["area"].update(low=191.63, high=194.0, basis=[{"kind": "retracement", "price": 191.63},
+                                                                {"kind": "swing", "price": 194.0}])
+        self.assertNotIn(("R6", "drop_area"), ids(run(read)))
 
     def zone(self, base, low, high, confirmed):
         return {"side": 1, "low": float(low), "high": float(high), "proximal": float(high), "distal": float(low),

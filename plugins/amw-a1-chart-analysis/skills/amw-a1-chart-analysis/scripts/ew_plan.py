@@ -183,11 +183,13 @@ def _core(label: str) -> str:
 
 def members(q1: int, last: float, leg: dict | None, *, swings: list, policy, projections=(), labels=(),
             channel: float | None = None, zone_list=()) -> list[dict]:
-    """P3: every candidate member of each kind strictly between the corrected leg's start and the last price."""
+    """P3: every candidate member of each kind strictly between the corrected leg's start and its end (the whole
+    correction's path). READY-Q1 (owner 17 Dec, C12): members price has already passed stay, so the area does not vanish
+    while price is inside it; area_of keeps an area only when it is not wholly on the wrong side of the last price."""
     if not q1 or leg is None:
         return []
     s, e = leg["start"], leg["end"]
-    lo_side, hi_side = (s, last) if q1 > 0 else (last, s)
+    lo_side, hi_side = (s, e) if q1 > 0 else (e, s)
     if not lo_side < hi_side:
         return []
 
@@ -221,6 +223,8 @@ def area_of(q1: int, candidates: list[dict], tolerance: float | None = None, las
             if a["kind"] == b["kind"]:
                 continue
             lo, hi = a["price"], b["price"]
+            if last is not None and q1 * (last - (lo if q1 > 0 else hi)) < 0:
+                continue                                # READY-Q1: wholly on the wrong side of price (passed through)
             near = 0.0 if last is None else (0.0 if lo <= last <= hi else min(abs(last - lo), abs(last - hi)))
             key = (hi - lo, near)
             if best is None or key < best[0]:
@@ -360,18 +364,37 @@ def weakening(top: dict, q1: int, leg: dict | None, corr: dict | None, policy, *
 
 def commitment(q1: int, band: dict | None, rows: list, since_t: int | None, policy) -> dict:
     """P6 on the trigger timeframe's closed bars (the band reached after `since_t`, the corrected leg's end):
-    {"reached": bool, "seen": bool, "t": newest bar time}."""
+    {"reached": bool, "seen": bool, "t": newest bar time, "earlier_t": time of an earlier commitment candle in this
+    visit or None}. READY-Q1 (owner 17 Dec, C15 "a decisive closed candle leaving the area"): the candle itself is in
+    the band (its low at / under the band's top for a long, its high at / over the band's bottom for a short) and
+    closes out of it in the trend direction; once per visit - a visit is the run of consecutive bars in the band, and
+    a later candle of the same run after a commitment candle is not a new one."""
     if not band or not rows:
-        return {"reached": False, "seen": False, "t": None}
+        return {"reached": False, "seen": False, "t": None, "earlier_t": None}
     lo, hi = band["low"], band["high"]
     after = [r for r in rows if since_t is None or _t(r) > since_t]
-    reached = any((_f(r, "low") <= hi) if q1 > 0 else (_f(r, "high") >= lo) for r in after)
+
+    def touches(r):
+        return (_f(r, "low") <= hi) if q1 > 0 else (_f(r, "high") >= lo)
+
+    def leaves(r):
+        rng = _f(r, "high") - _f(r, "low")
+        body = q1 * (_f(r, "close") - _f(r, "open"))
+        out_of = _f(r, "close") > hi if q1 > 0 else _f(r, "close") < lo
+        return touches(r) and out_of and body > 0 and rng > 0 and body >= float(policy.commitment_body_share) * rng
+
+    reached = any(touches(r) for r in after)
     b = rows[-1]
-    rng = _f(b, "high") - _f(b, "low")
-    body = q1 * (_f(b, "close") - _f(b, "open"))
-    out_of = _f(b, "close") > hi if q1 > 0 else _f(b, "close") < lo
-    seen = reached and body > 0 and rng > 0 and body >= float(policy.commitment_body_share) * rng and out_of
-    return {"reached": reached, "seen": bool(seen), "t": _t(b)}
+    seen = reached and bool(after) and after[-1] is b and leaves(b)
+    earlier = None
+    if seen:
+        for r in reversed(after[:-1]):                 # the same visit: back while each bar is still in the band
+            if not touches(r):
+                break
+            if leaves(r):
+                earlier = _t(r)
+                break
+    return {"reached": reached, "seen": bool(seen and earlier is None), "t": _t(b), "earlier_t": earlier}
 
 
 def q4(q1: int, in_area: bool, weak: dict, commit: dict, voided: bool, has_area: bool = True) -> dict:
@@ -392,7 +415,9 @@ def q4(q1: int, in_area: bool, weak: dict, commit: dict, voided: bool, has_area:
         missing.append("no RSI divergence")
     if weak["slower"] is False:
         missing.append("correction not slower than the leg it corrects")
-    if not commit["seen"]:
+    if commit.get("earlier_t") is not None:
+        missing.append("the commitment candle of this visit already closed")
+    elif not commit["seen"]:
         missing.append(f"no commitment candle closing {word} out of the area yet")
     if missing:
         return {"status": "WAIT", "missing": missing, "text": "WAIT: " + "; ".join(missing)}
