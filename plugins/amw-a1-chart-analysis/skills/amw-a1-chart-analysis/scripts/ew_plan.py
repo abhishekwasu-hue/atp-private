@@ -209,37 +209,33 @@ def members(q1: int, last: float, leg: dict | None, *, swings: list, policy, pro
     return out
 
 
-def area_of(q1: int, candidates: list[dict], tolerance: float | None, last: float | None = None) -> dict | None:
-    """P3: the area is where independent measurements AGREE - at least two kinds of member within `tolerance` points of
-    each other (Policy.cluster_tolerance x the corrected leg, the engine's existing cluster band). Among such clusters
-    (one member per kind, the one nearest the cluster's centre): the most kinds, then the nearest to the last price,
-    then the tightest. The band's edges are that cluster's lowest and highest member. None when no two kinds agree
-    (never a wide band from far-apart measurements)."""
-    if tolerance is None or tolerance <= 0 or not candidates:
-        return None
-    items = sorted(candidates, key=lambda m: m["price"])
+def area_of(q1: int, candidates: list[dict], tolerance: float | None = None, last: float | None = None) -> dict | None:
+    """P3 (prompt v2.9 section 8, owner AREA-Q1): the area is built from at least two independent measurements, its
+    edges the lowest and the highest member - no agreement tolerance. The group: the tightest pair of two different
+    kinds (ties: the pair nearest the last price), plus every other kind with a member inside that pair (one member
+    per kind). None when fewer than two kinds were found. `tolerance` is no longer used (kept for callers)."""
+    items = sorted(candidates or [], key=lambda m: m["price"])
     best = None
-    for k, first in enumerate(items):
-        window = [m for m in items[k:] if m["price"] - first["price"] <= tolerance]
-        centre = sum(m["price"] for m in window) / len(window)
-        chosen: dict = {}
-        for m in window:
-            if m["kind"] not in chosen or abs(m["price"] - centre) < abs(chosen[m["kind"]]["price"] - centre):
-                chosen[m["kind"]] = m
-        if len(chosen) < 2:
-            continue
-        mem = sorted(chosen.values(), key=lambda m: m["price"])
-        lo, hi = mem[0]["price"], mem[-1]["price"]
-        near = 0.0 if last is None else (0.0 if lo <= last <= hi else min(abs(last - lo), abs(last - hi)))
-        key = (-len(mem), near, hi - lo)
-        if best is None or key < best[0]:
-            best = (key, mem)
+    for i, a in enumerate(items):
+        for b in items[i + 1:]:
+            if a["kind"] == b["kind"]:
+                continue
+            lo, hi = a["price"], b["price"]
+            near = 0.0 if last is None else (0.0 if lo <= last <= hi else min(abs(last - lo), abs(last - hi)))
+            key = (hi - lo, near)
+            if best is None or key < best[0]:
+                best = (key, a, b)
     if best is None:
         return None
-    mem = best[1]
-    lo, hi = mem[0]["price"], mem[-1]["price"]
+    _, a, b = best
+    lo, hi = a["price"], b["price"]
+    chosen = {a["kind"]: a, b["kind"]: b}
+    for m in items:
+        if lo <= m["price"] <= hi and m["kind"] not in chosen:
+            chosen[m["kind"]] = m
+    mem = sorted(chosen.values(), key=lambda m: m["price"])
     return {"side": "demand" if q1 > 0 else "supply", "low": round(lo, 2), "high": round(hi, 2),
-            "width": round(hi - lo, 2), "tolerance": round(tolerance, 2),
+            "width": round(hi - lo, 2), "tolerance": None,
             "measures": [m["kind"] for m in mem], "basis": mem}
 
 

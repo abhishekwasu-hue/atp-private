@@ -69,7 +69,8 @@ class D2TrendNeverRange(unittest.TestCase):
             else:
                 self.assertGreaterEqual(len(set(area["measures"])), 2)
                 self.assertLessEqual(area["low"], area["high"])
-                self.assertLessEqual(area["width"], area["tolerance"])
+                prices = [m["price"] for m in area["basis"]]             # edges = its own members (AREA-Q1)
+                self.assertEqual((area["low"], area["high"]), (min(prices), max(prices)))
             self.assertEqual(r["commitment"], plan["q4"]["text"])
 
 
@@ -163,7 +164,7 @@ class P3Area(unittest.TestCase):
     LEG = {"start": 100.0, "end": 200.0, "start_t": 1, "end_t": 10}
     TOL = P.cluster_tolerance * 100.0                            # the agreement band: tolerance x the corrected leg
 
-    def test_every_candidate_and_the_agreeing_cluster_nearest_price(self):
+    def test_every_candidate_and_the_tightest_two_kinds_nearest_price(self):
         sw = [NS(t=5, price=150.0, kind="LOW"), NS(t=6, price=120.0, kind="LOW")]
         labels = [{"t": 7, "price": 160.0, "label": "(iv)", "degree": 1}, {"t": 12, "price": 165.0, "label": "iv"}]
         basis = EP.members(1, 180.0, self.LEG, swings=sw, policy=P, projections=[140.0, 300.0], labels=labels,
@@ -172,44 +173,62 @@ class P3Area(unittest.TestCase):
         self.assertEqual(got, sorted([("retracement", 138.2), ("retracement", 150.0), ("retracement", 161.8),
                                       ("swing", 120.0), ("swing", 150.0), ("projection", 140.0),
                                       ("fourth_wave", 160.0), ("channel", 170.0), ("zone", 155.0)]))
-        area = EP.area_of(1, basis, EP.cluster_band(self.LEG, P), 180.0)
-        # two three-kind clusters (150-155 and 155-161.8): the nearer one to price wins; edges = its own members
-        self.assertEqual((area["side"], area["low"], area["high"]), ("demand", 155.0, 161.8))
-        self.assertEqual(area["measures"], ["zone", "fourth_wave", "retracement"])
-        self.assertLessEqual(area["width"], self.TOL)
+        area = EP.area_of(1, basis, None, 180.0)
+        # retracement 150 and swing 150 coincide (width 0): the tightest pair of two kinds; nothing else lies inside it
+        self.assertEqual((area["side"], area["low"], area["high"], area["width"]), ("demand", 150.0, 150.0, 0.0))
+        self.assertEqual(sorted(area["measures"]), ["retracement", "swing"])
+        self.assertIsNone(area["tolerance"])
 
-    def test_far_apart_members_are_no_area(self):
+    def test_far_apart_members_still_make_the_area_with_their_edges(self):
+        # AREA-Q1 (owner 17 Dec, prompt v2.9 section 8): no agreement tolerance - two kinds 55 points apart are the area
         basis = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=120.0, kind="LOW")], policy=P, channel=175.0)
-        self.assertIsNone(EP.area_of(1, basis, EP.cluster_band(self.LEG, P), 180.0))   # never a wide band
+        area = EP.area_of(1, basis, EP.cluster_band(self.LEG, P), 180.0)
+        self.assertEqual((area["low"], area["high"]), (161.8, 175.0))          # the tightest pair: retracement + channel
+        self.assertEqual(area["measures"], ["retracement", "channel"])
 
-    def test_one_kind_alone_or_no_tolerance_is_no_area(self):
+    def test_one_kind_alone_is_no_area(self):
         basis = EP.members(1, 180.0, self.LEG, swings=[], policy=P)
         self.assertEqual({m["kind"] for m in basis}, {"retracement"})
-        self.assertIsNone(EP.area_of(1, basis, self.TOL, 180.0))
-        both = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=151.0, kind="LOW")], policy=P)
-        self.assertIsNone(EP.area_of(1, both, None, 180.0))
+        self.assertIsNone(EP.area_of(1, basis, None, 180.0))
+        self.assertIsNone(EP.area_of(1, [], None, 180.0))
 
     def test_close_members_give_a_tight_band(self):
         basis = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=151.0, kind="LOW")], policy=P)
-        area = EP.area_of(1, basis, self.TOL, 180.0)
+        area = EP.area_of(1, basis, None, 180.0)
         self.assertEqual((area["low"], area["high"], area["width"]), (150.0, 151.0, 1.0))
 
-    def test_the_band_never_exceeds_the_tolerance(self):
+    def test_kinds_inside_the_pair_join_it_and_ties_go_nearest_price(self):
+        cands = [{"kind": "retracement", "price": 100.0}, {"kind": "swing", "price": 110.0},
+                 {"kind": "zone", "price": 105.0}, {"kind": "retracement", "price": 150.0},
+                 {"kind": "channel", "price": 160.0}]
+        area = EP.area_of(1, cands, None, 170.0)
+        # 100-105 and 105-110 and 150-160: 100/105 and 105/110 tie at 5; 105-110 is nearer price
+        self.assertEqual((area["low"], area["high"]), (105.0, 110.0))
+        cands.append({"kind": "projection", "price": 107.0})
+        area = EP.area_of(1, cands, None, 170.0)
+        self.assertEqual((area["low"], area["high"], area["measures"]), (105.0, 107.0, ["zone", "projection"]))
+
+    def test_the_band_is_always_two_kinds_with_member_edges(self):
         import random
         rnd = random.Random(7)
         kinds = ["retracement", "swing", "projection", "fourth_wave", "channel", "zone"]
         for _ in range(300):
             cands = [{"kind": rnd.choice(kinds), "price": round(rnd.uniform(100, 200), 2)} for _ in range(rnd.randint(0, 12))]
-            area = EP.area_of(1, cands, self.TOL, rnd.uniform(100, 200))
-            if area is not None:
-                self.assertLessEqual(area["high"] - area["low"], self.TOL + 1e-9)
-                self.assertGreaterEqual(len(set(area["measures"])), 2)
-                self.assertEqual(len(area["measures"]), len(set(area["measures"])))
+            area = EP.area_of(1, cands, None, rnd.uniform(100, 200))
+            if len({c["kind"] for c in cands}) < 2:
+                self.assertIsNone(area)
+                continue
+            self.assertGreaterEqual(len(set(area["measures"])), 2)
+            self.assertEqual(len(area["measures"]), len(set(area["measures"])))
+            prices = [m["price"] for m in area["basis"]]
+            self.assertEqual((area["low"], area["high"]), (min(prices), max(prices)))
+            pairs = [abs(a["price"] - b["price"]) for a in cands for b in cands if a["kind"] != b["kind"]]
+            self.assertAlmostEqual(area["width"], round(min(pairs), 2), places=2)   # never wider than the tightest pair
 
     def test_the_down_side_mirrors(self):
         leg = {"start": 200.0, "end": 100.0, "start_t": 1, "end_t": 10}
         basis = EP.members(-1, 120.0, leg, swings=[NS(t=5, price=150.0, kind="HIGH")], policy=P)
-        area = EP.area_of(-1, basis, EP.cluster_band(leg, P), 120.0)
+        area = EP.area_of(-1, basis, None, 120.0)
         self.assertEqual((area["side"], area["low"], area["high"]), ("supply", 150.0, 150.0))
 
     def test_no_area_is_a_wait_that_names_it(self):
