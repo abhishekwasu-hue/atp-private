@@ -22,6 +22,13 @@ C24 (8f) notes on each support / resistance level (`note`, None when nothing app
     close below it (beyond the S/R tolerance), then retested from below by a swing high at it: "was support" (and the
     mirror: "was resistance"); confluence - a level / a line's value at the last bar within the S/R tolerance of the
     plan area or the REZ: "with the area" / "with the REZ". Labels only; no new trading rule.
+C20 (8, Q6) projections as clusters of independent measurements on the plan's side: wave multiples (the drawn count's
+    book levels, ew_engine.count_report), channel values (its Elliott channel targets and the plan timeframe's classic
+    lines at the last bar), the previous fourth wave (the read's 4 / iv labels) and the retracements of the prior move
+    (the running correction, Policy.prior_retracements). A cluster = at least two kinds within the plan's agreement band
+    (Policy.cluster_tolerance x the corrected leg, as the area); nearest first; only beyond the extreme already reached
+    since the correction (a passed level is never a projection); at most as many as the drawn next levels (2).
+    `plan["projections"]`; the drawn `next` levels are unchanged.
 
 Closed bars only; no clock or session logic; analysis only - never an order, lots, a stop or a target (those come only
 from the user's own settings). Every number is a Policy setting.
@@ -250,9 +257,92 @@ def apply_notes(read: dict, ctx: dict) -> None:
             ln["note"] = "; ".join(confluence(float(ln["value_last"]), plan, tol)) or None
 
 
+# --- C20 --------------------------------------------------------------------------------------------------------------
+
+MAX_NEXT = 2                                                   # the drawn next levels (ew_chart_reading.build)
+
+
+def clusters(q1: int, members: list[dict], ref: float, tol: float | None, keep: int = MAX_NEXT) -> list[dict]:
+    """C20: clusters of at least two kinds within `tol` of each other, beyond `ref` on the q1 side, nearest first."""
+    if not q1 or tol is None or tol <= 0:
+        return []
+    items = sorted((m for m in members if q1 * (m["price"] - ref) > 0), key=lambda m: q1 * (m["price"] - ref))
+    out: list[dict] = []
+    while items and len(out) < keep:
+        found = None
+        for k, first in enumerate(items):
+            window = [m for m in items[k:] if q1 * (m["price"] - first["price"]) <= tol]
+            centre = sum(m["price"] for m in window) / len(window)
+            chosen: dict = {}
+            for m in window:
+                if m["kind"] not in chosen or abs(m["price"] - centre) < abs(chosen[m["kind"]]["price"] - centre):
+                    chosen[m["kind"]] = m
+            if len(chosen) >= 2:
+                found = (window, sorted(chosen.values(), key=lambda m: m["price"]))
+                break
+        if found is None:
+            break
+        window, mem = found
+        out.append({"low": mem[0]["price"], "high": mem[-1]["price"], "kinds": [m["kind"] for m in mem],
+                    "members": mem})
+        items = [m for m in items if q1 * (m["price"] - window[-1]["price"]) > 0]
+    return out
+
+
+def projection_members(read: dict, ctx: dict, plan: dict) -> tuple[list[dict], float | None]:
+    """C20: every measurement on the plan's side and the extreme reached since the correction (the reference)."""
+    from ew_engine import count_report
+    q1 = {"up": 1, "down": -1}.get(plan.get("side"), 0)
+    policy, top = ctx["policy"], _top(read, ctx)
+    rows = (ctx.get("live_of") or {}).get(plan.get("timeframe")) or []
+    if not q1 or not rows or top is None:
+        return [], None
+    since = plan.get("since_t")
+    after = [r for r in rows if since is None or int(r["t"]) > int(since)]
+    back, ahead = ("low", "high") if q1 > 0 else ("high", "low")
+    last = float(rows[-1]["close"])
+    ref, corr = last, None
+    if after:
+        k = min(range(len(after)), key=lambda i: q1 * float(after[i][back]))
+        corr = float(after[k][back])
+        ref = max([last] + [float(r[ahead]) for r in after[k:]], key=lambda x: q1 * x)
+    pool: list[tuple[str, float]] = []
+    prim = ((ctx.get("drawn") or {}).get(top) or {}).get("primary")
+    if prim:
+        rep = count_report(prim, None, (ctx.get("rows_of") or {}).get(top) or [], policy)
+        for lv in rep.get("levels") or []:
+            if lv.get("price") is not None and lv.get("role") != "BAR_COUNT":
+                pool.append(("channel" if lv.get("source") == "channel" else "wave", float(lv["price"])))
+    for ln in (read.get(plan.get("timeframe")) or {}).get("trend_lines") or []:
+        pool.append(("channel", float(ln["value_last"])))
+    for x in (read.get(top) or {}).get("labels") or []:
+        if str(x.get("label", "")).rstrip("?").strip("()").strip() in ("4", "iv"):
+            pool.append(("fourth_wave", float(x["price"])))
+    leg = plan.get("leg") or {}
+    if corr is not None and leg.get("end") is not None and q1 * (float(leg["end"]) - corr) > 0:
+        pool += [("retracement", corr + (float(leg["end"]) - corr) * float(r)) for r in policy.prior_retracements]
+    seen, out = set(), []
+    for kind, p in pool:
+        if (kind, round(p, 2)) not in seen:
+            seen.add((kind, round(p, 2)))
+            out.append({"kind": kind, "price": round(p, 2)})
+    return out, ref
+
+
+def apply_projections(read: dict, ctx: dict) -> None:
+    """C20 on the plan."""
+    plan = _plan(read)
+    if not plan:
+        return
+    members, ref = projection_members(read, ctx, plan)
+    q1 = {"up": 1, "down": -1}.get(plan.get("side"), 0)
+    plan["projections"] = [] if ref is None else clusters(q1, members, ref, plan.get("cluster_band"))
+    plan["projection_members"] = len(members)
+
+
 def apply(read: dict, ctx: dict) -> None:
     """Every AMW-CHECK item on the reviewed read (in place). A step that fails leaves the read as it was."""
-    for step in (apply_cannot_read, apply_plan_b, apply_horizon, apply_notes):
+    for step in (apply_cannot_read, apply_plan_b, apply_horizon, apply_notes, apply_projections):
         try:
             step(read, ctx)
         except Exception:  # noqa: BLE001, S112 - the read stays without this item

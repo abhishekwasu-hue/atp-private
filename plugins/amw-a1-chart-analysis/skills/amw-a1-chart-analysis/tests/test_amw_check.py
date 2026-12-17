@@ -244,5 +244,37 @@ class C24RoleReversalAndConfluence(unittest.TestCase):
             self.assertNotRegex(words, r"\b(buy|sell|target|stop)")
 
 
+def m(kind, price):
+    return {"kind": kind, "price": price}
+
+
+class C20ProjectionClusters(unittest.TestCase):
+    def test_two_kinds_within_the_band_nearest_first_at_most_two(self):
+        mem = [m("wave", 1100.0), m("retracement", 1104.0), m("wave", 1150.0), m("channel", 1152.0),
+               m("fourth_wave", 1200.0), m("wave", 1201.0), m("wave", 1060.0)]
+        got = CK.clusters(1, mem, 1050.0, 10.0)
+        self.assertEqual([(c["low"], c["high"], c["kinds"]) for c in got],
+                         [(1100.0, 1104.0, ["wave", "retracement"]), (1150.0, 1152.0, ["wave", "channel"])])
+
+    def test_one_kind_alone_or_far_apart_is_no_cluster(self):
+        self.assertEqual(CK.clusters(1, [m("wave", 1100.0), m("wave", 1101.0)], 1050.0, 10.0), [])
+        self.assertEqual(CK.clusters(1, [m("wave", 1100.0), m("channel", 1130.0)], 1050.0, 10.0), [])
+        self.assertEqual(CK.clusters(1, [m("wave", 1100.0), m("channel", 1101.0)], 1050.0, None), [])
+
+    def test_never_a_level_already_passed(self):
+        mem = [m("wave", 1100.0), m("channel", 1102.0), m("wave", 1150.0), m("retracement", 1151.0)]
+        self.assertEqual([c["low"] for c in CK.clusters(1, mem, 1101.0, 10.0)], [1150.0])   # 1,100 reached already
+
+    def test_the_down_side_mirrors(self):
+        mem = [m("wave", 900.0), m("channel", 903.0), m("wave", 950.0), m("retracement", 951.0)]
+        self.assertEqual([c["kinds"] for c in CK.clusters(-1, mem, 1000.0, 5.0)],
+                         [["wave", "retracement"], ["wave", "channel"]])          # 950 first (nearest below)
+
+    def test_the_plan_carries_its_projections(self):
+        from test_g0_round7 import owner_reading
+        for r in owner_reading().values():
+            self.assertIsInstance(r["plan"].get("projections"), list)
+
+
 if __name__ == "__main__":
     unittest.main()
