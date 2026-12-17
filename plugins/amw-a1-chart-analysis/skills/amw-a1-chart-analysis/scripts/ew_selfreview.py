@@ -323,7 +323,7 @@ def check_areas(read: dict, rows_by_tf: dict, policy, top_tf: str | None, swings
         bad = []
         if area.get("side") != side:
             bad.append(f"{area.get('side')} on a {plan['side']} plan")
-        if q1 * (last - float(area["high" if q1 > 0 else "low"])) <= 0:
+        if q1 * (last - float(area["low" if q1 > 0 else "high"])) < 0:     # READY-Q1: price inside the area is fine
             bad.append("not on the trend side of price")
         leg = area.get("leg")
         if leg:
@@ -459,13 +459,12 @@ def ready_missing(plan: dict, rows_by_tf: dict, policy, q1: int) -> list[str]:
     if not trig:
         miss.append(f"no commitment candle closing {word} out of the area yet")
         return miss
-    b = trig[-1]
-    rng = _f(b, "high") - _f(b, "low")
-    body = q1 * (_f(b, "close") - _f(b, "open"))
-    out_of = _f(b, "close") > band["high"] if q1 > 0 else _f(b, "close") < band["low"]
-    touched = any((_f(r, "low") <= band["high"]) if q1 > 0 else (_f(r, "high") >= band["low"])
-                  for r in trig if since is None or _t(r) > int(since))
-    if not (touched and body > 0 and rng > 0 and body >= float(policy.commitment_body_share) * rng and out_of):
+    # READY-Q1: the one commitment rule (in the band, leaves it, once per visit)
+    from ew_plan import commitment
+    c = commitment(q1, band, trig, None if since is None else int(since), policy)
+    if c.get("earlier_t") is not None:
+        miss.append("the commitment candle of this visit already closed")
+    elif not c["seen"]:
         miss.append(f"no commitment candle closing {word} out of the area yet")
     return miss
 

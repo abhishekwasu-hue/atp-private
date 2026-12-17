@@ -466,8 +466,11 @@ def checklist(tf: str, r: dict, read: dict, ctx: dict) -> list[dict]:
     out.append(_item("C1", not crossed and last is not None,
                      f"newest closed bar read first; {len(nxt)} next levels, {len(crossed)} already crossed (stale)"))
     top_form = ((read.get(top) or {}).get("wave") or {}).get("pattern") if top else None
-    out.append(_item("C2", r.get("cannot_read") is None,
-                     r.get("cannot_read") or f"larger degree read on {top} ({top_form})"))
+    daily = len((ctx.get("rows_of") or {}).get(policy.daily_timeframe) or [])
+    short = f"only {daily} {policy.daily_timeframe} bars given (fewer than {policy.min_daily_bars}): the larger-degree " \
+        "count can change with more history" if daily and daily < int(policy.min_daily_bars) else None   # READY-Q2
+    c2 = r.get("cannot_read") or short
+    out.append(_item("C2", c2 is None, c2 or f"larger degree read on {top} ({top_form})"))
     out.append(_item("C3", None if top is None else not _left(r, ("R1",)),
                      "no count" if top is None else f"one count from {top}, drawn inside it on this chart; "
                      f"parent check (R1) {'clean' if not _left(r, ('R1',)) else 'left findings'}"))

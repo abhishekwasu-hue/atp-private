@@ -252,6 +252,9 @@ class Policy:
     divergence_width: int = 2
     correction_slower_ratio: float = 1.0
     commitment_body_share: float = .5
+    # READY-Q2 (owner 17 Dec): the daily history the larger degree is read from; fewer bars are named in checklist C2
+    # ("the count can change with more history") - an operational data setting, never a trading rule.
+    min_daily_bars: int = 500
     zone_span: str = "wick"
     # AMW-MAP (owner 16 Dec; prompt v2.9 8f / 8c, ew_classic): classic support / resistance and trend lines. Prices within
     # `sr_tolerance_pct` % of the last price are one level / on one line (the owner's Vision setting "S/R tolerance %");
@@ -352,7 +355,7 @@ class Policy:
         if self.relevance_bars < 1 or self.relevance_multiplier <= 0 or self.relevance_pct <= 0 \
                 or (self.plan_rsi_period is not None and int(self.plan_rsi_period) < 2) or self.divergence_width < 1 \
                 or self.correction_slower_ratio <= 0 or not 0 <= self.commitment_body_share <= 1 \
-                or self.zone_span not in ("wick", "body"):
+                or self.min_daily_bars < 0 or self.zone_span not in ("wick", "body"):
             raise ValueError("Invalid plan (AMW-PARITY) policy")
         if self.sr_tolerance_pct < 0 or int(self.sr_min_touches) < 1 or int(self.sr_max_levels) < 0 \
                 or int(self.classic_max_lines) < 0:

@@ -1,5 +1,16 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.32.0: AMW-READY - the area holds price, the commitment candle leaves the area once (owner 17 Dec, READY-Q1 / Q2)
+
+- ew_plan.members: members between the corrected leg's start and its END (no longer only up to the last price), so the
+  area does not vanish while price is inside it; area_of skips a pair wholly on the wrong side of price (passed through).
+- Self-review R6: an area holding price is kept; only an area wholly on the wrong side is removed.
+- ew_plan.commitment (C15 "a decisive closed candle leaving the area"): the candle itself is in the band and closes out of
+  it in the trend direction; once per visit (a visit = the run of consecutive bars in the band) - a later candle of the
+  same visit gives WAIT "the commitment candle of this visit already closed". Self-review R5 uses the same function.
+- Policy.min_daily_bars (500, an operational setting): fewer daily bars are named in checklist C2 ("the larger-degree
+  count can change with more history"); the plan is not changed by it.
+
 ## 0.31.0: AREA-Q1 - the area per prompt v2.9 section 8 (owner 17 Dec, "Area build kara")
 
 - ew_plan.area_of: no agreement tolerance. The area = the tightest pair of two different kinds of measurement (ties:

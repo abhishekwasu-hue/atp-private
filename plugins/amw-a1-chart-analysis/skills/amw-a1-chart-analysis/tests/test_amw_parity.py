@@ -214,15 +214,19 @@ class P3Area(unittest.TestCase):
         kinds = ["retracement", "swing", "projection", "fourth_wave", "channel", "zone"]
         for _ in range(300):
             cands = [{"kind": rnd.choice(kinds), "price": round(rnd.uniform(100, 200), 2)} for _ in range(rnd.randint(0, 12))]
-            area = EP.area_of(1, cands, None, rnd.uniform(100, 200))
-            if len({c["kind"] for c in cands}) < 2:
+            last = rnd.uniform(100, 200)
+            area = EP.area_of(1, cands, None, last)
+            # READY-Q1: a demand pair wholly above price (passed through) is never the area
+            ok = [(a, b) for a in cands for b in cands if a["kind"] != b["kind"] and min(a["price"], b["price"]) <= last]
+            if not ok:
                 self.assertIsNone(area)
                 continue
+            self.assertLessEqual(area["low"], last)
             self.assertGreaterEqual(len(set(area["measures"])), 2)
             self.assertEqual(len(area["measures"]), len(set(area["measures"])))
             prices = [m["price"] for m in area["basis"]]
             self.assertEqual((area["low"], area["high"]), (min(prices), max(prices)))
-            pairs = [abs(a["price"] - b["price"]) for a in cands for b in cands if a["kind"] != b["kind"]]
+            pairs = [abs(a["price"] - b["price"]) for a, b in ok]
             self.assertAlmostEqual(area["width"], round(min(pairs), 2), places=2)   # never wider than the tightest pair
 
     def test_the_down_side_mirrors(self):
