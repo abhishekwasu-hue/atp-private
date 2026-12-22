@@ -144,6 +144,11 @@ def to_readings(readings, contract, to_atp):
         if isinstance(note, str) and note.startswith("Review: ") and "review_note" in fields:
             cap = int(getattr(contract, "MAX_REVIEW_NOTE_CHARS", 160))
             extra["review_note"] = note if len(note) <= cap else note[:cap - 3].rstrip() + "..."
+        # ENG-COUNT: the drawn count's rule check line, cut to the contract's size (an ATP contract with the field only)
+        cnote = r.get("count_note")
+        if isinstance(cnote, str) and cnote.startswith("Count: ") and "count_note" in fields:
+            cap = int(getattr(contract, "MAX_COUNT_NOTE_CHARS", 280))
+            extra["count_note"] = cnote if len(cnote) <= cap else cnote[:cap - 3].rstrip() + "..."
         extra.update(classic_extra(r, contract, fields))
         extra.update(check_extra(r, contract, fields))
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))

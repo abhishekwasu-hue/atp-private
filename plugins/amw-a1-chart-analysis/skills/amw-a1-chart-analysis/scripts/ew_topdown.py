@@ -152,6 +152,19 @@ class Judge:
         self.calls = 0
         self.total = 0
         self.leg_memo: dict = {}
+        self.failed_forming: list[dict] = []      # ENG-COUNT R1 / R3: motive / diagonal label sets a rule removed
+
+    def _note_fail(self, count: dict, judged: dict) -> None:
+        """ENG-COUNT: keep the latest-ending motive / diagonal label sets that a rule removed (their FAIL rule keys), so
+        the panel can name which rule removed which count; at most Policy.nest_rejected_max per form."""
+        if judged.get("status") != FAIL or count.get("pattern") not in MOTIVE_FORMS or len(count["anchors"]) < 4:
+            return
+        a = [(int(x[0]), float(x[1])) for x in count["anchors"]]
+        rec = {"pattern": count["pattern"], "anchors": a,
+               "rules": [k for k, v in (judged.get("rules") or {}).items() if v == FAIL]}
+        self.failed_forming.append(rec)
+        self.failed_forming.sort(key=lambda r: (-r["anchors"][-1][0], r["anchors"][0][0], -len(r["anchors"])))
+        del self.failed_forming[int(self.policy.nest_rejected_max) * len(MOTIVE_FORMS):]
 
     def next_step(self) -> None:
         """Owner G0 round 1: each top-down step (largest, following, forming) gets its own Policy.max_candidates budget -
@@ -173,6 +186,7 @@ class Judge:
         forms, children = composition_forms(count)
         quick = validate_count(count, self.policy, complete=complete, forms=forms, children=children)
         if quick["status"] == FAIL:
+            self._note_fail(count, quick)
             return quick
         own = count.get("subdivisions")
         own = own if isinstance(own, list) else ["UNVERIFIED"] * (len(count["anchors"]) - 1)
@@ -197,6 +211,7 @@ class Judge:
             merged.append(dict(entry, leg=k + 1) if isinstance(entry, dict) else "UNVERIFIED")
         count = dict(count, subdivisions=merged, evidence_read=True)        # owner G0 round 7 F1: the legs were read
         judged = validate_count(count, self.policy, complete=complete, forms=forms, children=children)
+        self._note_fail(count, judged)
         judged["complete"] = complete
         if judged["status"] == FAIL:
             return judged
@@ -417,6 +432,9 @@ def _span(count: dict) -> float:
 
 def _complexity(pattern: str) -> int:
     return 2 if str(pattern).startswith("triple_") else 1 if str(pattern).startswith("double_") else 0
+
+
+MOTIVE_FORMS = {"impulse", "extended_1", "extended_3", "extended_5", "truncated", "leading", "ending"}
 
 
 def _ok(c: dict) -> bool:
@@ -1070,6 +1088,7 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
            "open_end": open_end, "largest_reading": largest_reading, "reading_list": reading_list,
            "_branch": _branch_order(branch) if branch else [],
            "_pool": _order(pool), "_largest": largest, "_following": following, "_forming": forming,
+           "_failed_forming": list(judge.failed_forming),
            "_key_swings": list(rds[k_l]["_swings"]) if largest is not None else [],
            # owner G0 round 7 F4: the swings of the reading the working count (the following one, else the largest) is
            # read on - the price structure of this timeframe at the working count's degree
@@ -1120,8 +1139,12 @@ def after_count(bars, policy: Policy, start_t: int, d: int) -> dict | None:
             # weighed first, as the main count's primary (ew_chart_reading.readings)
             from ew_chart_reading import leg_problems
             clean = [c for c in cands if not leg_problems(c, forming=True)]
-            best = _best(clean or cands)
+            ranked = _order(clean) + _order([c for c in cands if not any(c is x for x in clean)])
+            best = ranked[0]
             best["_reading"] = rds[k]["name"]
+            # ENG-COUNT R4: the next count of another form on the same reading - the sub-count's alternate
+            best["_alternate"] = next(({"pattern": c["pattern"], "anchors": [(int(a[0]), float(a[1])) for a in c["anchors"]]}
+                                       for c in ranked[1:] if c["pattern"] != best["pattern"]), None)
             return best
     return short
 

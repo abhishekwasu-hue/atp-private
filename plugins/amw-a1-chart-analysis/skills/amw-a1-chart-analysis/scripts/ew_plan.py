@@ -211,16 +211,23 @@ def members(q1: int, last: float, leg: dict | None, *, swings: list, policy, pro
     return out
 
 
+ELLIOTT_MEASURES = ("retracement", "projection", "fourth_wave", "channel")   # prompt v2.9 section 8 (Q3)
+
+
 def area_of(q1: int, candidates: list[dict], tolerance: float | None = None, last: float | None = None) -> dict | None:
     """P3 (prompt v2.9 section 8, owner AREA-Q1): the area is built from at least two independent measurements, its
     edges the lowest and the highest member - no agreement tolerance. The group: the tightest pair of two different
     kinds (ties: the pair nearest the last price), plus every other kind with a member inside that pair (one member
-    per kind). None when fewer than two kinds were found. `tolerance` is no longer used (kept for callers)."""
+    per kind). None when fewer than two kinds were found. `tolerance` is no longer used (kept for callers).
+    ENG-COUNT area (owner 22 Dec, "count and area may be fixed"): the area is where the correction is expected to END,
+    so each pair holds at least one Elliott measurement of that correction (ELLIOTT_MEASURES: the retracement of the
+    corrected wave, a previous fourth wave, a C / Y projection, the channel) - two chart prices alone (a swing and a
+    zone) far along the correction's path are not an area."""
     items = sorted(candidates or [], key=lambda m: m["price"])
     best = None
     for i, a in enumerate(items):
         for b in items[i + 1:]:
-            if a["kind"] == b["kind"]:
+            if a["kind"] == b["kind"] or not {a["kind"], b["kind"]} & set(ELLIOTT_MEASURES):
                 continue
             lo, hi = a["price"], b["price"]
             if last is not None and q1 * (last - (lo if q1 > 0 else hi)) < 0:

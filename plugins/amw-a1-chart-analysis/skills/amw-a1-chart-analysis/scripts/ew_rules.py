@@ -73,7 +73,8 @@ def _form(child) -> str:
 
 
 def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdivisions=None, position=None,
-             forms=None, children=None, policy: Policy | None = None, invalidation=None, components_read=None) -> dict:
+             forms=None, children=None, policy: Policy | None = None, invalidation=None, components_read=None,
+             partial_subdivisions=None) -> dict:
     """Validate one hypothesis. Returns {rules, guides, status, subtype, b_retracement, invalidation, live_limits}.
 
     prices: P0..Pn in time order; times: their bar indices or timestamps (for chronology and line geometry).
@@ -81,6 +82,8 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
     children: validated component counts for combinations (objects with .pattern/.status or dicts).
     components_read: per-leg lower-degree evidence (dict / "UNVERIFIED") once the legs were read on the smaller readings
     (owner G0 round 7 F1); None while not read yet.
+    partial_subdivisions: ENG-COUNT (owner 22 Dec) - the legs read so far when not every leg resolved (3 / 5, None for a
+    leg not read); a motive / diagonal whose read legs already fit no allowed subdivision FAILs it (R-I6 / R-D1).
     """
     policy = policy or Policy()
     if pattern not in PATTERNS:
@@ -160,7 +163,7 @@ def evaluate(pattern: str, prices, *, times=None, complete: bool = False, subdiv
         _triangle(p, L, n, times, position, subdivisions, policy, check, guide, out, level)
     else:
         _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, prices,
-                forms=forms)
+                forms=forms, partial=partial_subdivisions)
     if pattern not in MOTIVE and pattern not in DIAGONAL and complete and n == expected:
         # Order 1 M3: "every correction must achieve some net retracement of the wave it corrects". The correction runs
         # in the direction of its first leg (d), against the wave it corrects, so its end must lie beyond its start in
@@ -353,7 +356,7 @@ def subdivision_forms(forms) -> bool | None:
 
 
 def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, check, guide, out, level, raw=None,
-            forms=None):
+            forms=None, partial=None):
     diagonal = pattern in DIAGONAL
     # Prompt 9 E4 (EWP-C0): a five-wave structure is never a complete correction; in a corrective position it is the
     # correction's A or wave 1 of a new trend, so that label is rejected.
@@ -365,7 +368,10 @@ def _motive(pattern, p, L, n, times, complete, position, subdivisions, policy, c
         wanted = {(3, 3, 3, 3, 3), (5, 3, 5, 3, 5)} if pattern == "leading" else {(3, 3, 3, 3, 3)}
     else:
         wanted = {(5, 3, 5, 3, 5)}
-    check("subdivisions", None if subdivisions is None else _legs_fit(subdivisions, wanted, complete))
+    if subdivisions is None and partial and _partial_misfit(partial, wanted, n, complete):
+        check("subdivisions", False)                                       # ENG-COUNT: the read legs fit no form
+    else:
+        check("subdivisions", None if subdivisions is None else _legs_fit(subdivisions, wanted, complete))
     leg_forms = None if diagonal else subdivision_forms(forms)
     if leg_forms is not None:
         check("subdivision_forms", leg_forms)                              # I-R4 by family, not only 5/3 counts
@@ -459,6 +465,28 @@ def _legs_fit(subdivisions, wanted, complete: bool) -> bool:
     return any(got == w[:len(got)] for w in wanted)
 
 
+def _partial_misfit(partial, wanted, n: int, complete: bool) -> bool:
+    """ENG-COUNT (owner 22 Dec; prompt v2.9 R-I6 / R-D1): True when the legs read so far already fit none of the
+    allowed subdivisions (an unread leg fits any). The still-forming last leg of an incomplete count is not judged
+    (as _legs_fit). False when no leg was read - that is INSUFFICIENT_DATA, never a failure."""
+    legs = list(partial)[:max(0, n - 1)]
+    if not complete and legs:
+        legs = legs[:-1]
+    known = [(i, w) for i, w in enumerate(legs) if w in (3, 5)]
+    if not known:
+        return False
+    return not any(all(i < len(form) and form[i] == w for i, w in known) for form in wanted)
+
+
+def _partial_tuple(evidence):
+    """Per-leg M2 evidence -> (5, None, 3, ...): each read leg's waves, None for a leg not read; None when no leg was
+    read or the evidence is not a per-leg list."""
+    if not isinstance(evidence, (list, tuple)) or not evidence:
+        return None
+    waves = tuple((leg.get("waves") if isinstance(leg, dict) and leg.get("waves") in (3, 5) else None) for leg in evidence)
+    return waves if any(w is not None for w in waves) else None
+
+
 def _subdivision_tuple(evidence):
     """Per-leg M2 evidence -> (5,3,5,...) when every leg resolved, else None (INSUFFICIENT_DATA, never PASS)."""
     if not isinstance(evidence, (list, tuple)) or not evidence:
@@ -474,6 +502,7 @@ def validate_count(count: dict, policy: Policy | None = None, *, complete: bool 
     anchors = count["anchors"]
     out = evaluate(count["pattern"], [a[1] for a in anchors], times=[a[0] for a in anchors],
                    complete=complete, subdivisions=_subdivision_tuple(count.get("subdivisions")),
+                   partial_subdivisions=_partial_tuple(count.get("subdivisions")),
                    position=count.get("position"), forms=forms, children=children, policy=policy,
                    invalidation=invalidation,
                    components_read=(list(count["subdivisions"]) if isinstance(count.get("subdivisions"), (list, tuple))
