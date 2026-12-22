@@ -269,6 +269,9 @@ class Policy:
     # AMW-MAP (MAP-Q1 / Q2): every label on one chart, inner waves and the provisional count included (prompt section
     # 10 label budget); over it the inner waves go first, leg by leg, the earliest first.
     chart_label_budget: int = 20
+    # ENG-COUNT R5 (owner 22 Dec; prompt v2.9 section 10): an inner (lower-degree) wave group is drawn on a chart only
+    # when each of its waves spans at least `inner_min_bars` bars there; otherwise it shows on the lower charts only.
+    inner_min_bars: int = 3
     # AMW-SELFREVIEW (ew_selfreview.reviewed): at most `review_fix_rounds` fix rounds and `review_rebuilds` rebuilds
     # after an R1 rule failure, then the final re-review (loop bounds of the self-review, not trading numbers).
     review_fix_rounds: int = 2

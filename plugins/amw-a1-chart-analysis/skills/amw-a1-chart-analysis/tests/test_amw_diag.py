@@ -93,7 +93,11 @@ class NeutralTwin(CaseChecks, unittest.TestCase):
         for m in (None, 1300):
             cr = CR.readings({"1h": build_rows(TWIN, TWIN_BUILD, mirror=m)}, {})["1h"]
             self.assertEqual(cr["wave"]["pattern"], "ending")
-            self.assertEqual(cr["alternate"]["pattern"], "double_three")      # the corrective reading of the same span
+            # ENG-COUNT R2 (owner 22 Dec): the 1000-1600-1300-1650 diagonal put wave 3 on 1650 while 1680 came before
+            # wave 4 - off its leg's extreme, so it is no longer drawn; the orthodox diagonal (3 on 1680) is, and the
+            # largest structure (with its other-family alternate) is not the drawn count here
+            self.assertIn("contracting: kept", cr["count_note"])
+            self.assertIsNotNone(cr["alternate"])
             self.assertIn("complete_or_forming", cr["reasons"])
             self.assertIsNotNone(cr["deciding_level"])
 

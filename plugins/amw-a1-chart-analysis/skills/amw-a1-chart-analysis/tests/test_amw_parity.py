@@ -192,6 +192,15 @@ class P3Area(unittest.TestCase):
         self.assertIsNone(EP.area_of(1, basis, None, 180.0))
         self.assertIsNone(EP.area_of(1, [], None, 180.0))
 
+    def test_a_swing_and_a_zone_alone_are_no_area(self):
+        # ENG-COUNT (owner 22 Dec): the area is where the correction is expected to end - an Elliott measurement of it
+        # (retracement, fourth wave, projection, channel) is in every area; two chart prices alone are not
+        cands = [{"kind": "swing", "price": 110.0}, {"kind": "zone", "price": 111.0}]
+        self.assertIsNone(EP.area_of(1, cands, None, 170.0))
+        cands.append({"kind": "retracement", "price": 140.0})
+        area = EP.area_of(1, cands, None, 170.0)
+        self.assertEqual((area["low"], area["high"]), (111.0, 140.0))
+
     def test_close_members_give_a_tight_band(self):
         basis = EP.members(1, 180.0, self.LEG, swings=[NS(t=5, price=151.0, kind="LOW")], policy=P)
         area = EP.area_of(1, basis, None, 180.0)
@@ -202,8 +211,8 @@ class P3Area(unittest.TestCase):
                  {"kind": "zone", "price": 105.0}, {"kind": "retracement", "price": 150.0},
                  {"kind": "channel", "price": 160.0}]
         area = EP.area_of(1, cands, None, 170.0)
-        # 100-105 and 105-110 and 150-160: 100/105 and 105/110 tie at 5; 105-110 is nearer price
-        self.assertEqual((area["low"], area["high"]), (105.0, 110.0))
+        # 100-105 and 150-160 (ENG-COUNT: 105-110 is a zone and a swing - no Elliott measurement, never an area)
+        self.assertEqual((area["low"], area["high"]), (100.0, 105.0))
         cands.append({"kind": "projection", "price": 107.0})
         area = EP.area_of(1, cands, None, 170.0)
         self.assertEqual((area["low"], area["high"], area["measures"]), (105.0, 107.0, ["zone", "projection"]))
@@ -217,7 +226,9 @@ class P3Area(unittest.TestCase):
             last = rnd.uniform(100, 200)
             area = EP.area_of(1, cands, None, last)
             # READY-Q1: a demand pair wholly above price (passed through) is never the area
-            ok = [(a, b) for a in cands for b in cands if a["kind"] != b["kind"] and min(a["price"], b["price"]) <= last]
+            # ENG-COUNT: each pair holds at least one Elliott measurement of the correction
+            ok = [(a, b) for a in cands for b in cands if a["kind"] != b["kind"] and min(a["price"], b["price"]) <= last
+                  and {a["kind"], b["kind"]} & set(EP.ELLIOTT_MEASURES)]
             if not ok:
                 self.assertIsNone(area)
                 continue

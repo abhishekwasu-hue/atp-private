@@ -1,5 +1,26 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.33.0: ENG-COUNT - rule gate on the drawn count, a count on every timeframe (owner order, engine count fix)
+
+- R2 (ew_chart_reading.off_extreme / orthodox_only): a count whose wave end is not on the most extreme bar of its leg is
+  left out of the ranked pool and the following count before ranking (the next count of the list is drawn - the leg is
+  recounted, not only its label moved); the largest structure stays the frame of reference and is named. The self-review
+  R2 label move stays as the backstop.
+- R1 / R-D1 / R-I6 (ew_rules._partial_misfit): a motive / diagonal whose legs read so far already fit no allowed
+  subdivision fails `subdivisions` (a diagonal's one-bar wave 2 read as five, ...); no read leg is still INSUFFICIENT.
+- R1 / R3 (count_check, count_note): the drawn count's rule check in the prompt's ids - an overlap names the diagonal
+  (leading / ending, contracting / expanding, kept / rejected, R-D1 legs verified or not); the counts a rule removed
+  (Judge.failed_forming: impulse R-I3, diagonal R-D1 / R-D3, R2 off-extreme) are named; "Count: UNVERIFIED - <reason>"
+  when none is drawn. New reading field `count_note` (ATP ChartReading.count_note).
+- R4 (forming_start / forming_subcounts): the forming parent wave (the new move's last leg, else the "?" wave, else the
+  move after a complete last wave) is counted at the next lower degree on 1h and the plan timeframe (15m) on their own
+  bars (ew_topdown.after_count, with its alternate), mapped to the trigger timeframe (5m); `sub_count` / `sub_note`.
+- R5 (degree_place, Policy.inner_min_bars): the daily chart keeps only its own degree; an inner group is drawn on a
+  chart only when each of its waves spans at least `inner_min_bars` bars there.
+- Area (ew_plan.area_of, ELLIOTT_MEASURES): every area pair holds an Elliott measurement of the correction
+  (retracement, fourth wave, projection, channel); a swing and a zone alone are no area.
+- Private answer key K-ENG-COUNT (trade-data): fails on 0.32.0 (wave "4?" above the wave-1 end), passes here.
+
 ## 0.32.0: AMW-READY - the area holds price, the commitment candle leaves the area once (owner 17 Dec, READY-Q1 / Q2)
 
 - ew_plan.members: members between the corrected leg's start and its END (no longer only up to the last price), so the

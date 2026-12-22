@@ -164,6 +164,169 @@ def action_area(trend: int | None, last: float, leg: tuple[float, float] | None,
             "measures": ["retracement", "swing"]}
 
 
+EXTREME_EPS = 0.006                                        # price equality at the paise (as ew_selfreview.EPS)
+
+
+def off_extreme(count: dict | None, rows: list) -> int | None:
+    """ENG-COUNT R2 (owner 22 Dec; prompt v2.9 section 9 / N6, the orthodox end): the index k of the first anchor that
+    is NOT on the most extreme bar of its leg, else None. Anchor k ends the leg from anchor k-1; it must hold the
+    highest high (a peak) / lowest low (a trough) of every bar after anchor k-1 up to anchor k+1 - a more extreme bar
+    there means the leg ended at that bar and the rest belongs to the next wave(s), so this label set is not a count of
+    those bars. The last anchor of a still-forming count is checked up to the last closed bar (the forming wave's
+    extreme so far); the last anchor of a complete count is left to its following count (a later wave of a larger
+    degree may pass it). `rows`: this timeframe's closed bars ({t, high, low} or objects)."""
+    if not count or len(count.get("anchors") or []) < 2 or not rows:
+        return None
+    a = [(int(x[0]), float(x[1])) for x in count["anchors"]]
+    forming = not count.get("complete")
+    for k in range(1, len(a)):
+        if k == len(a) - 1 and not forming:
+            break
+        peak = a[k][1] > a[k - 1][1]
+        hi = a[k + 1][0] if k + 1 < len(a) else None
+        for r in rows:
+            t = _t(r)
+            if t <= a[k - 1][0] or (hi is not None and t > hi):
+                continue
+            if (peak and _f(r, "high") > a[k][1] + EXTREME_EPS) or (not peak and _f(r, "low") < a[k][1] - EXTREME_EPS):
+                return k
+    return None
+
+
+def orthodox_only(td: dict, rows: list) -> dict:
+    """ENG-COUNT R2: the ranked pool and the following count without the counts whose labels are off their leg's
+    extreme (off_extreme) - such a count is not drawn, weighed or used for Q1 / area / plan; the next of the engine's
+    own ranked list is. Returns `td` changed in place, with `_off_extreme` naming what was left out ({pattern, anchors,
+    k}); an off largest structure is named there too but kept as the frame of reference."""
+    gone = []
+    pool = []
+    for c in td.get("_pool") or []:
+        k = off_extreme(c, rows) if c else None
+        if k is None:
+            pool.append(c)
+        else:
+            gone.append({"pattern": c.get("pattern"), "anchors": [(int(x[0]), float(x[1])) for x in c["anchors"]], "k": k})
+    td["_pool"] = pool
+    c = td.get("_following")
+    k = off_extreme(c, rows) if c else None
+    if k is not None:
+        gone.append({"pattern": c.get("pattern"), "anchors": [(int(x[0]), float(x[1])) for x in c["anchors"]], "k": k})
+        td["_following"] = None
+    # the largest structure stays the frame of reference (its swings, the context, the price structure); it is drawn
+    # only when no orthodox count is left (current_of), where the self-review R2 moves an off label to its extreme
+    c = td.get("_largest")
+    k = off_extreme(c, rows) if c else None
+    if k is not None:
+        gone.append({"pattern": c.get("pattern"), "anchors": [(int(x[0]), float(x[1])) for x in c["anchors"]], "k": k})
+    td["_off_extreme"] = gone
+    return td
+
+
+# ENG-COUNT R3: the prompt's rule ids (v2.9 section 4) for the rule keys of ew_rules (motive and diagonal)
+PROMPT_RULE = {"motive": {"wave_2_origin": "R-I1", "wave_3_not_shortest": "R-I2", "wave_3_not_shortest_pct": "R-I2",
+                          "wave_4_territory": "R-I3", "wave_3_progress": "R-I4", "wave_4_vs_wave_3": "R-I5",
+                          "subdivisions": "R-I6", "subdivision_forms": "R-I6", "wave_5_progress": "R-I7"},
+               "diagonal": {"subdivisions": "R-D1", "wave_position": "R-D1", "diagonal_lengths": "R-D3",
+                            "diagonal_geometry": "R-D3", "wave_2_origin": "R-D4 (R-I1)",
+                            "wave_3_not_shortest": "R-D4 (R-I2)", "wave_3_not_shortest_pct": "R-D4 (R-I2)",
+                            "wave_3_progress": "R-D4 (R-I4)", "wave_4_vs_wave_3": "R-D4 (R-I5)"}}
+FORM_WORDS = {"leading": "leading diagonal", "ending": "ending diagonal", "impulse": "impulse",
+              "extended_1": "impulse", "extended_3": "impulse", "extended_5": "impulse", "truncated": "impulse"}
+
+
+def count_check(count: dict | None, policy) -> dict | None:
+    """ENG-COUNT R1 / R3 (owner 22 Dec): the rule check of the count that is DRAWN, in the prompt's rule ids - the
+    forming last wave judged as ew_selfreview.rule_failures does (a rule broken now and still broken once the wave goes
+    further is broken). For a motive count: {form, kind (contracting / expanding for a diagonal), overlap (wave 4 in
+    wave-1 territory), result ("kept" / "rejected"), failed [ids], unverified [ids], text} - e.g. "leading diagonal,
+    expanding: kept (R-D2 overlap allowed; R-D3 3 > 1, 4 > 2; R-D1 legs not verified)". None for a corrective count
+    (no overlap question) or a count with too few anchors. Information only: the count, Q1, area and plan are not
+    changed here (a rule FAIL is removed by the self-review R1 before this is read)."""
+    from ew_rules import DIAGONAL, FAIL, INSUFFICIENT, MOTIVE, PENDING, validate_count
+    if not count or count.get("pattern") not in MOTIVE | DIAGONAL or len(count.get("anchors") or []) < 3:
+        return None
+    pattern = count["pattern"]
+    a = [(int(x[0]), float(x[1])) for x in count["anchors"]]
+    d = 1 if a[1][1] > a[0][1] else -1
+    complete = bool(count.get("complete"))
+    keep = {"subdivisions": count.get("subdivisions"), "position": count.get("position")}
+
+    def judged(points):
+        c = {"pattern": pattern, "direction": d, "anchors": [(t, p, t) for t, p in points], **keep}
+        return validate_count(c, policy, complete=complete)["rules"]
+    now = judged(a)
+    if not complete and len(a) >= 2:
+        leg = 1 if a[-1][1] > a[-2][1] else -1
+        span = max(p for _, p in a) - min(p for _, p in a)
+        later = judged(a[:-1] + [(a[-1][0], a[-1][1] + leg * span)])
+        failed_keys = [k for k, v in now.items() if v == FAIL and later.get(k) == FAIL]
+    else:
+        failed_keys = [k for k, v in now.items() if v == FAIL]
+    family = "diagonal" if pattern in DIAGONAL else "motive"
+    ids = PROMPT_RULE[family]
+    failed = list(dict.fromkeys(ids[k] for k in failed_keys if k in ids))
+    unverified = list(dict.fromkeys(ids[k] for k, v in now.items() if k in ids and v in (INSUFFICIENT, PENDING)
+                                    and k in ("subdivisions", "subdivision_forms", "wave_position")))
+    p = [d * (v - a[0][1]) for _, v in a]
+    L = [abs(y - x) for x, y in zip(p, p[1:])]
+    overlap = len(p) >= 5 and p[4] <= p[1]
+    kind = None
+    if family == "diagonal" and len(L) >= 3:
+        if L[2] < L[0] and (len(L) < 4 or L[3] < L[1]):
+            kind = "contracting"
+        elif L[2] > L[0] and (len(L) < 4 or L[3] > L[1]):
+            kind = "expanding"
+    result = "rejected" if failed else "kept"
+    parts = []
+    if family == "diagonal":
+        if overlap:
+            parts.append("R-D2 overlap allowed")
+        if kind == "contracting":
+            parts.append("R-D3 3 < 1" + (", 4 < 2" if len(L) >= 4 else ""))
+        elif kind == "expanding":
+            parts.append("R-D3 3 > 1" + (", 4 > 2" if len(L) >= 4 else ""))
+    elif overlap:
+        parts.append("R-I3 wave 4 in wave-1 territory")
+    parts += [f"{x} broken" for x in failed if not (x == "R-I3" and overlap)]
+    parts += [f"{x} legs not verified" for x in unverified]
+    name = FORM_WORDS.get(pattern, pattern) + (f", {kind}" if kind else "")
+    text = f"{name}: {result}" + (f" ({'; '.join(parts)})" if parts else "")
+    return {"form": FORM_WORDS.get(pattern, pattern), "kind": kind, "overlap": overlap, "result": result,
+            "failed": failed, "unverified": unverified, "text": text}
+
+
+REASON_WORDS = {"leg_unchecked": "a leg's inner waves could not be read", "leg_subdivision": "a leg reads the wrong number of waves",
+                "largest_unresolved": "the largest structure has a leg that could not be read",
+                "origin_not_visible": "the count's start is not on the chart", "margin": "two counts weigh about the same",
+                "trend_disagree": "the wave count and the price structure differ"}
+
+
+def count_line(r: dict, check: dict | None, removed: list[str], tf: str | None = None) -> str:
+    """ENG-COUNT R1 / R4: the one plain "Count:" line of a timeframe's reading - the drawn count's check (R3) and, when
+    the reading is UNVERIFIED or has no count, why; `removed`: the counts the rules took out ("<form> <rule>")."""
+    if not r.get("labels") and not check:
+        why = "; ".join(removed) if removed else "no count could be verified on these bars"
+        return f"Count: UNVERIFIED - {why}"
+    head = f"Count: {check['text']}" if check else "Count: " + form_words((r.get("wave") or {}).get("pattern"))
+    if r.get("status") == "UNVERIFIED":
+        why = [REASON_WORDS[x] for x in r.get("reasons") or [] if x in REASON_WORDS and x not in ("margin", "trend_disagree")]
+        if why and not (check and check.get("unverified")):
+            head += " - UNVERIFIED: " + "; ".join(dict.fromkeys(why))
+        elif check and check.get("unverified"):
+            head += " - UNVERIFIED"
+    if removed:
+        head += " · removed: " + "; ".join(removed)
+    sub = r.get("sub_count")
+    if sub:
+        head += f" · forming wave: {form_words(sub.get('pattern')) if sub.get('pattern') else 'legs'} " \
+                f"{' '.join(x.split(' ', 1)[0] for x in sub.get('legs') or [])}" + \
+                ("" if sub.get("timeframe") in (None, tf) else f" (from {sub['timeframe']})") + \
+                (f", alternate {form_words(sub['alternate'])}" if sub.get("alternate") else "")
+    elif r.get("sub_note"):
+        head += f" · forming wave: UNVERIFIED - {r['sub_note']}"
+    return head
+
+
 def clean_first(pool: list) -> list:
     """Owner G0 round 2b fix 3: a count may be drawn only when its legs hold their inner counts - the counts that pass
     come first (the highest weight among them is the primary, owner G0 round 1); the rest keep their order after them."""
@@ -971,7 +1134,194 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, 
         map_layers(read, final.get("ctx") or ctx)
     except Exception:  # noqa: BLE001, S110 - the reading stays without the extra layers
         pass
+    try:                                                      # ENG-COUNT R5 + R4: degree placement, forming sub-count
+        degree_place(read, final.get("ctx") or ctx)
+        forming_subcounts(read, final.get("ctx") or ctx)
+    except Exception:  # noqa: BLE001, S110 - the reading stays without the sub-count
+        pass
+    try:                                                      # ENG-COUNT R1 / R3 / R4: the "Count:" line per timeframe
+        count_notes(read, final.get("ctx") or ctx)
+    except Exception:  # noqa: BLE001, S110 - the reading stays without its count line
+        pass
     return read
+
+
+def _bars_between(rows: list, t0: int, t1: int) -> int:
+    return sum(1 for r in rows if t0 < _t(r) <= t1)
+
+
+def degree_place(read: dict, ctx: dict) -> None:
+    """ENG-COUNT R5 (owner 22 Dec; prompt v2.9 section 10): the daily chart keeps only its own (degree-0) labels - the
+    lower degrees are drawn on 1h / 15m / 5m; on any other chart an inner group (kind "inner", one `g` per leg) stays
+    only when each of its waves spans at least Policy.inner_min_bars bars there, else it is left to the lower charts
+    (whole, never in part)."""
+    policy, rows_of = ctx["policy"], ctx.get("rows_of") or {}
+    least = int(policy.inner_min_bars)
+    for tf, r in read.items():
+        if not isinstance(r, dict) or not r.get("labels"):
+            continue
+        labels = list(r["labels"])
+        if tf == policy.daily_timeframe:
+            r["labels"] = [x for x in labels if x.get("degree", 0) == 0]
+            continue
+        rows = rows_of.get(tf) or []
+        drop = set()
+        for g in dict.fromkeys(x.get("g") for x in labels if x.get("kind") == "inner"):
+            grp = sorted((x for x in labels if x.get("kind") == "inner" and x.get("g") == g), key=lambda x: int(x["t"]))
+            before = [x for x in labels if x.get("degree", 0) == 0 and int(x["t"]) < int(grp[0]["t"])]
+            t_prev = int(max(before, key=lambda x: int(x["t"]))["t"]) if before else None
+            ts = ([t_prev] if t_prev is not None else []) + [int(x["t"]) for x in grp]
+            if t_prev is None or any(_bars_between(rows, a, b) < least for a, b in zip(ts, ts[1:])):
+                drop.add(g)
+        if drop:
+            r["labels"] = [x for x in labels if not (x.get("kind") == "inner" and x.get("g") in drop)]
+
+
+def forming_start(r: dict) -> tuple[int, float, int] | None:
+    """ENG-COUNT R4: where the forming parent wave starts on this chart and its direction - (t, price, d). The new move
+    (move_points, R11) first: its last point is the forming leg's extreme so far, the point before it (else the count's
+    last label) its start; else the count's last labels - a "?" / forming last wave starts at the label before it, a
+    complete last wave is followed by a move against it from its end. None without two points."""
+    zero = sorted((x for x in r.get("labels") or [] if x.get("degree", 0) == 0 and x.get("kind") is None),
+                  key=lambda x: int(x.get("t_live") or x["t"]))
+    mp = [(int(x["t"]), float(x["price"])) for x in r.get("move_points") or []]
+    if mp:
+        base = mp[:-1] or [(int(z["t"]), float(z["price"])) for z in zero[-1:]]
+        if not base:
+            return None
+        s = base[-1]
+        return s[0], s[1], 1 if mp[-1][1] > s[1] else -1
+    if len(zero) < 2:
+        return None
+    a, b = zero[-2], zero[-1]
+    up = float(b["price"]) > float(a["price"])
+    if str(b["label"]).endswith("?") or (r.get("wave") or {}).get("state") in ("forming", "complete_or_extending"):
+        return int(a["t"]), float(a["price"]), 1 if up else -1
+    return int(b["t"]), float(b["price"]), -1 if up else 1
+
+
+def forming_subcounts(read: dict, ctx: dict) -> None:
+    """ENG-COUNT R4 (owner 22 Dec; prompt v2.9 0c / section 3 step 2): the forming parent wave counted at the next
+    lower degree on the smaller charts - 1h and the plan timeframe (15m) each on their OWN bars (ew_topdown.after_count
+    from the wave's start, its legs named as R11 names them, degree 1, the last one "?"), the trigger timeframe (5m)
+    with the plan timeframe's sub-count mapped in (its own work there is the commitment candle only). Each chart gets
+    `sub_count` {pattern, wave, direction, invalidation, legs, timeframe} or `sub_note` (why none could be counted).
+    The parent count, Q1, area and plan do not change here."""
+    from types import SimpleNamespace
+
+    import ew_topdown as TD
+    policy, rows_of, live_of = ctx["policy"], ctx.get("rows_of") or {}, ctx.get("live_of") or {}
+    order = [tf for tf in (ctx.get("order") or []) if isinstance(read.get(tf), dict)]
+    if len(order) < 2:
+        return
+    budget = int(policy.chart_label_budget)
+    made: dict = {}
+    for tf in order[1:]:
+        r, rows = read[tf], rows_of.get(tf) or []
+        src = policy.plan_timeframe if tf == policy.trigger_timeframe and policy.plan_timeframe in made else tf
+        if src != tf:
+            got = _mapped(made[src]["labels"], _step(rows_of[src]), rows) if made[src]["labels"] else None
+            if got:
+                r["labels"] = sorted(list(r.get("labels") or []) + _fit(r.get("labels") or [], got, budget),
+                                     key=lambda x: (int(x["t"]), x.get("degree", 0)))
+            r["sub_count"] = dict(made[src]["sub"], timeframe=src) if made[src].get("sub") else None
+            if not got:
+                r["sub_note"] = made[src].get("note") or "the forming wave's sub-count has no bars on this chart"
+            continue
+        start = forming_start(r)
+        if start is None or len(rows) < 3:
+            r["sub_count"], r["sub_note"] = None, "no forming wave to count on this chart"
+            made[tf] = {"labels": [], "sub": None, "note": r["sub_note"]}
+            continue
+        t, p, d = start
+        t0 = t if any(_t(x) == t for x in rows) else _end_on(rows, (t, p), _step(rows), d)
+        mv, sub = None, None
+        if t0 is not None:
+            try:
+                sub = TD.after_count(rows, policy, t0, d)
+                mv = new_move(sub, [SimpleNamespace(**x) for x in live_of.get(tf) or rows], d)
+            except Exception:  # noqa: BLE001 - no sub-count on this chart
+                mv = None
+        if not mv or len(mv["_anchors"]) < 3:
+            note = ("the forming wave's start is not on this chart" if t0 is None else
+                    "the forming wave has fewer than two legs on this chart")
+            r["sub_count"], r["sub_note"] = None, note
+            made[tf] = {"labels": [], "sub": None, "note": note}
+            continue
+        names, last = mv["_names"], int(rows[-1]["t"] if isinstance(rows[-1], dict) else rows[-1].t)
+        labels = []
+        for k, (tt, pp) in enumerate(mv["_anchors"][1:], start=1):
+            name = minor(names[k] if k < len(names) else str(k))
+            x = {"t": min(int(tt), last), "price": float(pp), "degree": 1, "kind": "inner", "g": 300,
+                 "label": name + ("?" if k == len(mv["_anchors"]) - 1 else "")}
+            if int(tt) > last:
+                x["t_live"] = int(tt)
+            labels.append(x)
+        inv = ((sub or {}).get("invalidation") or {}).get("price") if isinstance((sub or {}).get("invalidation"), dict) \
+            else None
+        import re
+        alt = (sub or {}).get("_alternate") or {}
+        info = {"pattern": mv.get("pattern"), "wave": minor(mv["wave"].split(" ")[0]) if mv.get("wave") else None,
+                "direction": "up" if d > 0 else "down", "invalidation": float(inv) if inv is not None else float(p),
+                "legs": [re.sub(r"of (\w+),", lambda m: f"of {minor(m.group(1))},",
+                                minor(x.split(" ", 1)[0]) + " " + x.split(" ", 1)[1]) for x in mv["legs"]],
+                "alternate": alt.get("pattern"), "timeframe": tf}
+        r["sub_count"] = info
+        r["labels"] = sorted(list(r.get("labels") or []) + _fit(r.get("labels") or [], labels, budget),
+                             key=lambda x: (int(x["t"]), x.get("degree", 0)))
+        made[tf] = {"labels": labels, "sub": info}
+
+
+def removed_words(off: list, findings: list, tf: str, origin: int | None = None) -> list[str]:
+    """ENG-COUNT R1: the counts the rules took out on `tf`, in plain words - a label set off its leg's extreme (R2,
+    orthodox_only) and a count the self-review R1 dropped for a broken rule (its ids as the review names them)."""
+    from ew_readings import _label_set
+    from ew_rules import DIAGONAL
+    out, first = [], []
+    failed = [g for g in off or [] if g.get("failed")]
+    if failed:                                                # R1: the label sets nearest the current position
+        start = origin if origin is not None else None
+        near = [g for g in failed if start is not None and g["anchors"][0][0] == start] or failed
+        last = max(g["anchors"][-1][0] for g in near)
+        keep = [g for g in near if g["anchors"][-1][0] == last]
+        off = [g for g in off if not g.get("failed")] + keep
+    for g in off or []:
+        if g.get("failed"):                                   # R1 / R3: a motive / diagonal label set a rule removed
+            fam = "diagonal" if g["pattern"] in DIAGONAL else "motive"
+            ids = list(dict.fromkeys(PROMPT_RULE[fam][k] for k in g.get("rules") or [] if k in PROMPT_RULE[fam]))
+            first.append(f"{form_words(g['pattern'])} ({', '.join(ids) or 'a rule'} broken)")
+            continue
+        names = _label_set(g["pattern"]) if g.get("pattern") else []
+        lab = names[g["k"]] if g["k"] < len(names) else str(g["k"])
+        out.append(f"{form_words(g['pattern'])} with {lab} not on its leg's extreme (R2)")
+    for f in findings or []:
+        if f.get("id") == "R1" and str(f.get("item") or "") == f"count {tf}":
+            wrong = str(f.get("wrong") or "")
+            form = wrong.split(" ", 1)[0]
+            rules = wrong.rsplit(" fails ", 1)[-1] if " fails " in wrong else ""
+            first.append(f"{form_words(form)} ({rules})" if rules else form_words(form))
+    return list(dict.fromkeys(first + out))[:3]
+
+
+def form_words(pattern) -> str:
+    """A count form in plain words ("leading diagonal", "double three")."""
+    return FORM_WORDS.get(pattern, str(pattern or "count").replace("_", " "))
+
+
+def count_notes(read: dict, ctx: dict) -> None:
+    """ENG-COUNT: each timeframe's `count_check` (the drawn count's rule check, R3) and `count_note` (its one "Count:"
+    line, R1 / R4). Information only - nothing drawn or planned changes here."""
+    drawn, policy = ctx.get("drawn") or {}, ctx["policy"]
+    for tf, r in read.items():
+        if not isinstance(r, dict):
+            continue
+        prim = (drawn.get(tf) or {}).get("primary") if isinstance(drawn.get(tf), dict) else None
+        check = count_check(as_drawn(prim, r) if prim else None, policy)
+        top = tf == ((ctx.get("order") or [None])[0])         # the count is the top timeframe's (one_count)
+        removed = removed_words((ctx.get("off_of") or {}).get(tf), (r.get("review") or {}).get("findings"), tf,
+                                int(prim["anchors"][0][0]) if prim and prim.get("anchors") else None) if top else []
+        r["count_check"] = check
+        r["count_note"] = count_line(r, check, removed, tf)
 
 
 NEXT_WAVE = {"1": "2", "2": "3", "3": "4", "4": "5", "A": "B", "B": "C", "W": "X", "X": "Y"}
@@ -1194,12 +1544,15 @@ def _read(frames: dict, data: dict | None = None, cutoff: int | None = None, *,
     out, context, swings_of, work_of, key_of = {}, None, {}, {}, {}
     drawn: dict = {}
     own_of: dict = {}                                         # AMW-CHECK C18: each timeframe's OWN current count
+    off_of: dict = {}                                         # ENG-COUNT R2: the counts left out (labels off extreme)
     ctx = {"rows_of": rows_of, "live_of": live_of, "swings_of": swings_of, "policy": policy, "key_of": key_of,
-           "order": order, "drawn": drawn, "work_of": work_of, "own_of": own_of}
+           "order": order, "drawn": drawn, "work_of": work_of, "own_of": own_of, "off_of": off_of}
     for tf in order:
         rows = rows_of[tf]
         try:
             td = TD.analyze(rows, policy, context=context)
+            off_of[tf] = orthodox_only(td, rows).get("_off_extreme") or []   # ENG-COUNT R2: labels on true extremes
+            off_of[tf] = off_of[tf] + [dict(g, failed=True) for g in td.get("_failed_forming") or []]
             td["_pool"] = clean_first(td.get("_pool") or [])
             gone = (drop or {}).get(tf) or set()
             if gone:
