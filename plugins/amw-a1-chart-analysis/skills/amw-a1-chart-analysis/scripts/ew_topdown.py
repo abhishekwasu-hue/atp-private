@@ -1101,13 +1101,14 @@ def analyze(bars, policy: Policy | None = None, *, context: dict | None = None) 
     return out
 
 
-def after_count(bars, policy: Policy, start_t: int, d: int) -> dict | None:
+def after_count(bars, policy: Policy, start_t: int, d: int, allowed=None) -> dict | None:
     """Owner G0 round 5 fix 2: the count of the move that starts at `start_t` (the end of a completed correction) in
     direction `d`, on this series' own readings: of the readings where that point is a swing and the first leg after it
     runs in `d`, the coarsest swing size first (its degree) and, within one size, the bar width that reaches the latest
     swing (the current position) first; the first with 3+ legs is judged like the
     forming leg (M3 rules, subdivisions, guides, weights; the best weight wins). With fewer legs on every such reading,
-    the bare legs (`pattern` None). None when no reading has a leg after the point."""
+    the bare legs (`pattern` None). None when no reading has a leg after the point. TG-GRADE (order 14, B5): `allowed`
+    (a predicate on the pattern name) keeps only the forms the position allows (a correction leg: corrective forms)."""
     from ew_compose import Composer
     rows = [SimpleNamespace(**b) if isinstance(b, dict) else b for b in bars]
     rds = readings(rows, policy)
@@ -1132,7 +1133,8 @@ def after_count(bars, policy: Policy, start_t: int, d: int) -> dict | None:
                               "direction": d, "_reading": rds[k]["name"]}
             continue
         lower = (k, [rd["_swings"] for rd in rds[k + 1:]] + [finest])
-        cands = [c for c in span_counts(sw, s, n - 1, policy, judge, lower, Composer(sw, policy), forming=True) if _ok(c)]
+        cands = [c for c in span_counts(sw, s, n - 1, policy, judge, lower, Composer(sw, policy), forming=True) if _ok(c)
+                 and (allowed is None or allowed(c.get("pattern")))]
         if cands:
             _weigh(cands, policy)
             # owner G0 round 6 fix 1: every rule of the main count - the counts whose legs hold their inner counts are

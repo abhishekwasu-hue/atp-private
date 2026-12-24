@@ -162,7 +162,10 @@ def reading_data(data, req):
     hb = req.get("horizon_bars")                                # AMW-CHECK C21: bars of the plan timeframe (information)
     if isinstance(hb, int) and not isinstance(hb, bool) and hb > 0:
         pol["horizon_bars"] = hb
-    return {**data, "ew_policy": pol}
+    out = {**data, "ew_policy": pol}
+    if isinstance(req.get("grade_settings"), dict):           # TG-GRADE (order 14): the owner's settings of section 2
+        out["grade_settings"] = dict(req["grade_settings"])
+    return out
 
 
 STRUCTURE_TAGS = frozenset({"HH", "HL", "LH", "LL", "EQH", "EQL", "SH", "SL", "BOS", "CHOCH", "MSS"})

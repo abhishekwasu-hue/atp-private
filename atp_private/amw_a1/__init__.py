@@ -76,7 +76,8 @@ def child_request(request):
             "relevance_multiplier": settings.get("relevance_multiplier"), "relevance_pct": settings.get("relevance_pct"),
             "zone_span": settings.get("zone_span"),
             "sr_tolerance_pct": settings.get("sr_tolerance_pct"),                    # AMW-MAP: the S/R "same level" tolerance
-            "horizon_bars": settings.get("horizon_bars")}                            # AMW-CHECK C21: the owner's horizon
+            "horizon_bars": settings.get("horizon_bars"),                            # AMW-CHECK C21: the owner's horizon
+            "grade_settings": settings.get("grade_settings")}                        # TG-GRADE: section 2 settings
 
 
 def run_child(payload, timeout=TIMEOUT_S):

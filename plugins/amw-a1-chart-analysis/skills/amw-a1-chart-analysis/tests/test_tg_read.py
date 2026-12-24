@@ -35,7 +35,7 @@ def test_own_start_never_looks_before_the_moves_previous_point_or_without_one():
 
 
 def test_a_side_with_no_level_in_range_shows_its_nearest_level_beyond():
-    pol = Policy()
+    pol = Policy(sr_min_touches=1)
     sw = [SimpleNamespace(price=p) for p in (90.0, 95.0, 101.0, 103.0)]
     got = EC.levels(sw, 100.0, {"low": 98.0, "high": 104.0}, pol)
     kinds = {x["kind"] for x in got}
@@ -44,7 +44,7 @@ def test_a_side_with_no_level_in_range_shows_its_nearest_level_beyond():
 
 
 def test_levels_inside_the_range_are_unchanged():
-    pol = Policy()
+    pol = Policy(sr_min_touches=1)
     sw = [SimpleNamespace(price=p) for p in (99.0, 101.0, 102.0)]
     got = EC.levels(sw, 100.0, {"low": 98.0, "high": 104.0}, pol)
     assert [x["price"] for x in got] == [102.0, 101.0, 99.0]

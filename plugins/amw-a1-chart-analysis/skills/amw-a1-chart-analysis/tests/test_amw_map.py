@@ -62,7 +62,7 @@ def test_a_line_a_close_has_crossed_after_its_last_touch_is_not_drawn():
 def test_classic_uses_only_swings_confirmed_by_the_last_closed_bar():
     rows = bars([(100, 110)] * 10)
     late = Pivot(idx=8, t=1000 + 8 * 60, known=1000 + 60 * 60, price=100.0, kind=LOW, degree="middle")
-    got = classic([piv(2, 100.0, LOW), late], rows, RNG, P)["sr_levels"]
+    got = classic([piv(2, 100.0, LOW), late], rows, RNG, Policy(sr_min_touches=1))["sr_levels"]   # one swing per level here: the confirmation is tested
     assert [x["touches"] for x in got] == [1]                     # the swing confirmed after the last bar is not counted
 
 
