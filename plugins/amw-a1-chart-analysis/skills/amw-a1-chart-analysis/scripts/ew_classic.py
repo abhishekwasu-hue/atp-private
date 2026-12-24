@@ -36,7 +36,8 @@ def _t(r):
 def levels(swings: Sequence, last: float, rng: dict | None, policy) -> list[dict]:
     """8f horizontal levels: swing prices within the tolerance of each other are one level (its price = their mean,
     touches = how many); at least `sr_min_touches`; inside the relevance range; the nearest below and the nearest above
-    the last close first, then the most touched of the rest (nearer first), at most `sr_max_levels`."""
+    the last close first (a side with none inside the range: its nearest level beyond it, TG-Q3), then the most touched
+    of the rest inside the range (nearer first), at most `sr_max_levels`."""
     tol = abs(last) * float(policy.sr_tolerance_pct) / 100.0
     prices = sorted(float(s.price) for s in swings)
     groups: list[list[float]] = []
@@ -45,16 +46,21 @@ def levels(swings: Sequence, last: float, rng: dict | None, policy) -> list[dict
             groups[-1].append(p)
         else:
             groups.append([p])
-    found = []
+    found, beyond = [], []
     for g in groups:
         price = round(sum(g) / len(g), 2)
         if len(g) < int(policy.sr_min_touches) or price == round(last, 2):
             continue
-        if rng and not rng["low"] <= price <= rng["high"]:
-            continue
-        found.append({"kind": "support" if price < last else "resistance", "price": price, "touches": len(g)})
+        row = {"kind": "support" if price < last else "resistance", "price": price, "touches": len(g)}
+        (beyond if rng and not rng["low"] <= price <= rng["high"] else found).append(row)
     below = sorted((x for x in found if x["kind"] == "support"), key=lambda x: last - x["price"])
     above = sorted((x for x in found if x["kind"] == "resistance"), key=lambda x: x["price"] - last)
+    # TG-READ (owner 24 Dec, TG-Q3): a side with no level inside the relevance range still shows its nearest confirmed
+    # level beyond it, so the chart has a support and a resistance whenever a confirmed swing lies on that side
+    if not below:
+        below = sorted((x for x in beyond if x["kind"] == "support"), key=lambda x: last - x["price"])[:1]
+    if not above:
+        above = sorted((x for x in beyond if x["kind"] == "resistance"), key=lambda x: x["price"] - last)[:1]
     out = [x for x in (below[:1] + above[:1])]
     rest = sorted((x for x in found if x not in out), key=lambda x: (-x["touches"], abs(x["price"] - last)))
     out += rest[:max(0, int(policy.sr_max_levels) - len(out))]

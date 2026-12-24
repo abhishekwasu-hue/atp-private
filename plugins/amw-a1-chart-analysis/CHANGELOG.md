@@ -1,5 +1,16 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.34.0: TG-READ - the forming wave's minor waves on 1h / 15m, a support and a resistance on every chart (owner 24 Dec)
+
+- TG-Q2 (ew_chart_reading.own_start): the forming wave's start on a smaller chart is that chart's own extreme when the
+  bar the larger chart's point maps to does not hold its price (another data source, a session's official high / low):
+  the highest high (a falling forming wave) / the lowest low (a rising one) between the move's point before the start
+  and its last point. Before, no swing reading had that bar as a swing, so `after_count` found nothing and the note said
+  "the forming wave has fewer than two legs" on 1h, 15m and 5m. NIFTY bars to 23 Dec: 1h / 15m / 5m now carry the
+  sub-count (w) (x) (y)? of the forming wave.
+- TG-Q3 (ew_classic.levels): a side with no level inside the relevance range shows its nearest confirmed level beyond
+  it (still within `sr_max_levels`); the relevance range and the other picks are unchanged.
+
 ## 0.33.0: ENG-COUNT - rule gate on the drawn count, a count on every timeframe (owner order, engine count fix)
 
 - R2 (ew_chart_reading.off_extreme / orthodox_only): a count whose wave end is not on the most extreme bar of its leg is
