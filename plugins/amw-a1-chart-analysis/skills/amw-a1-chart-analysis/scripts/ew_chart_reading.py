@@ -1200,6 +1200,26 @@ def forming_start(r: dict) -> tuple[int, float, int] | None:
     return int(b["t"]), float(b["price"]), -1 if up else 1
 
 
+def own_start(rows: list, r: dict, t0: int, p: float, d: int) -> tuple[int, float]:
+    """TG-READ (owner 24 Dec, TG-Q2): the forming wave's start on THIS chart's own bars. A start mapped from a larger
+    chart sits on a bar of this chart; when that bar does not hold the start's price (another data source, a session's
+    official high / low), the start is this chart's own extreme - the highest high (a falling forming wave) / the lowest
+    low (a rising one) between the move's point before the start and its last point. Unchanged when the bar holds the
+    price, or when the move has no point before the start (nothing bounds the search)."""
+    key = "high" if d < 0 else "low"
+    here = next((x for x in rows if _t(x) == t0), None)
+    if here is not None and _f(here, key) == p:
+        return t0, p
+    mp = [int(x["t"]) for x in r.get("move_points") or []]
+    if len(mp) < 3:
+        return t0, p
+    win = [x for x in rows if mp[-3] < _t(x) <= mp[-1]]
+    if not win:
+        return t0, p
+    best = (max if d < 0 else min)(win, key=lambda x: _f(x, key))
+    return _t(best), _f(best, key)
+
+
 def forming_subcounts(read: dict, ctx: dict) -> None:
     """ENG-COUNT R4 (owner 22 Dec; prompt v2.9 0c / section 3 step 2): the forming parent wave counted at the next
     lower degree on the smaller charts - 1h and the plan timeframe (15m) each on their OWN bars (ew_topdown.after_count
@@ -1235,6 +1255,8 @@ def forming_subcounts(read: dict, ctx: dict) -> None:
             continue
         t, p, d = start
         t0 = t if any(_t(x) == t for x in rows) else _end_on(rows, (t, p), _step(rows), d)
+        if t0 is not None:                             # TG-READ (TG-Q2): the start is this chart's own extreme
+            t0, p = own_start(rows, r, t0, p, d)
         mv, sub = None, None
         if t0 is not None:
             try:
