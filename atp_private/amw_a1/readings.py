@@ -106,6 +106,99 @@ def check_extra(r, contract, fields):
     return extra
 
 
+def _cut(text, cap):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    return text if len(text) <= cap else text[:cap - 3].rstrip() + "..."
+
+
+def _setting_text(v):
+    if v is None:
+        return ""
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return str(v)[:80]
+
+
+def grade_extra(r, contract, fields, tf, to_atp):
+    """TG-GRADE (order 14): the one count tree line, the plan of record (on the decision chart's reading only) and this
+    chart's fresh zones - an ATP contract with the fields only. A piece the contract refuses is left out."""
+    extra = {}
+    g = r.get("grade") if isinstance(r.get("grade"), dict) else None
+    if not g:
+        return extra
+    if "tree_line" in fields and isinstance(g.get("tree_line"), str) and g["tree_line"].strip():
+        extra["tree_line"] = _cut(g["tree_line"], int(getattr(contract, "MAX_TREE_LINE_CHARS", 200)))
+    if "zones" in fields and hasattr(contract, "GradeZone"):
+        try:
+            extra["zones"] = tuple(contract.GradeZone(kind=z["kind"], low=float(z["low"]), high=float(z["high"]),
+                                                      strength=z["strength"])
+                                   for z in (g.get("zones") or {}).get(tf) or [])[:int(getattr(contract, "MAX_GRADE_ZONES", 2))]
+        except (ValueError, TypeError, KeyError):
+            pass
+    plan = g.get("plan") or {}
+    if "grade" not in fields or not hasattr(contract, "GradePlan") or plan.get("timeframe") != tf or not plan.get("side"):
+        return extra
+    cap = int(getattr(contract, "MAX_GRADE_TEXT_CHARS", 160))
+    try:
+        area, ctx = plan.get("area") or {}, plan.get("context_area") or {}
+        trig, entry, sl = plan.get("trigger") or {}, plan.get("entry") or {}, plan.get("sl") or {}
+        hz, opt, rev = plan.get("horizon_verdict") or {}, plan.get("option") or {}, g.get("review") or {}
+        targets = tuple(contract.GradeTarget(name=name.upper(), formula=str(t["formula"])[:40], price=float(t["price"]),
+                                             points=_num(t.get("points_from_entry")))
+                        for name in ("t1", "t2", "t3") for t in [plan.get(name)] if t)
+        settings = tuple(contract.GradeSetting(name=str(k), value=_setting_text(v.get("value")),
+                                               provisional=bool(v.get("provisional")))
+                         for k, v in (g.get("settings_used") or {}).items()
+                         if isinstance(v, dict))[:int(getattr(contract, "MAX_GRADE_SETTINGS", 14))]
+        note = opt.get("credit") if isinstance(opt.get("credit"), str) else None
+        extra["grade"] = contract.GradePlan(
+            side="up" if plan["side"] in ("long", "up") else "down", state=str(plan["state"]),
+            area_low=_num(area.get("low")), area_high=_num(area.get("high")), area_line=_cut(area.get("line"), cap),
+            context_low=_num(ctx.get("low")), context_high=_num(ctx.get("high")),
+            context_timeframe=to_atp.get(ctx.get("timeframe")) if ctx else None,
+            trigger_price=_num(trig.get("price")), trigger_rule=_cut(trig.get("rule"), cap),
+            trigger_planned=bool(trig.get("planned", True)), entry_rule=_cut(entry.get("rule"), cap),
+            entry_price=_num(entry.get("price")) if not entry.get("planned") else None,
+            sl_price=_num(sl.get("price")), sl_points=_num(sl.get("points")), invalid=_num(plan.get("invalid")),
+            targets=targets, r_multiple=_num(plan.get("r_multiple")),
+            horizon_verdict=hz.get("verdict"), horizon_reason=_cut(hz.get("reason"), cap),
+            option_structure=opt.get("structure"), option_sold_strike=_num(opt.get("sold_strike")),
+            option_bought_strike=_num(opt.get("bought_strike")), option_note=_cut(note, cap),
+            confluence=_cut(g.get("confluence"), cap),
+            missing=tuple(x for x in (_cut(m, cap) for m in plan.get("missing") or []) if x)[:7],
+            review_result=_cut(rev.get("result"), cap),
+            review_items=tuple(x for x in (_cut(m, cap) for m in (rev.get("unverified") or []) + (rev.get("fixed") or []))
+                               if x)[:int(getattr(contract, "MAX_GRADE_REVIEW_ITEMS", 6))],
+            settings=settings, **_cases(plan, contract, cap))
+    except (ValueError, TypeError, KeyError):
+        pass
+    return extra
+
+
+def _cases(plan, contract, cap):
+    """B7 / B8: the plan's cases in one line each, the engine's numbers and formulas only."""
+    if "cases" not in getattr(contract.GradePlan, "__dataclass_fields__", {}):
+        return {}
+    out = []
+    for c in (plan.get("cases") or [])[:2]:
+        at = c.get("at")
+        at = f"{at:,.2f}" if isinstance(at, (int, float)) else str(at or "")
+        t = c.get("t1") or {}
+        text = f"{c.get('case')} {at} ({c.get('formula')})"
+        if isinstance(t.get("price"), (int, float)):
+            text += f": T1 {t['price']:,.2f} - {t['formula']}"
+        out.append(_cut(text, cap))
+    return {"cases": tuple(x for x in out if x)}
+
+
+def _pivot(contract, label):
+    """TG-GRADE: the label's pivot id, when ATP's contract carries the field."""
+    fields = getattr(contract.CountLabel, "__dataclass_fields__", {})
+    pid = label.get("pivot_id")
+    return {"pivot_id": str(pid)} if "pivot_id" in fields and isinstance(pid, str) and pid else {}
+
+
 def to_readings(readings, contract, to_atp):
     out = []
     for tf, r in sorted((readings or {}).items()):
@@ -151,6 +244,7 @@ def to_readings(readings, contract, to_atp):
             extra["count_note"] = cnote if len(cnote) <= cap else cnote[:cap - 3].rstrip() + "..."
         extra.update(classic_extra(r, contract, fields))
         extra.update(check_extra(r, contract, fields))
+        extra.update(grade_extra(r, contract, fields, tf, to_atp))
         known = set(getattr(contract, "READING_REASONS", ()) or (str(x) for x in r.get("reasons") or ()))
         trends = getattr(contract, "READING_TRENDS", TREND)          # round 4 fix 1: "range" where ATP knows it
         try:
@@ -162,8 +256,10 @@ def to_readings(readings, contract, to_atp):
                 wave_label=wave.get("label"), wave_state=wave.get("state"), wave_pattern=wave.get("pattern"),
                 b_pct=_num(wave.get("b_pct")),
                 labels=tuple(contract.CountLabel(at=_at(x["t"]), price=float(x["price"]), label=str(x["label"]),
-                                                 degree=int(x["degree"]), **_beside(contract, x), **_kind(contract, x))
-                             for x in r.get("labels") or [] if _kind(contract, x) is not None),
+                                                 degree=int(x["degree"]), **_beside(contract, x), **_kind(contract, x),
+                                                 **_pivot(contract, x))
+                             for x in r.get("labels") or [] if _kind(contract, x) is not None
+                             and int(x.get("degree", 0)) in getattr(contract, "COUNT_DEGREES", (0, 1))),
                 invalidation=_num(r.get("invalidation")),
                 next_levels=tuple(float(x) for x in (r.get("next") or [])[:2]),
                 deciding_level=_num(r.get("deciding_level")),
