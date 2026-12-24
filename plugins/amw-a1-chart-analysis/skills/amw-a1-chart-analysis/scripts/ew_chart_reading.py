@@ -1143,6 +1143,9 @@ def readings(frames: dict, data: dict | None = None, cutoff: int | None = None, 
         count_notes(read, final.get("ctx") or ctx)
     except Exception:  # noqa: BLE001, S110 - the reading stays without its count line
         pass
+    if (data or {}).get("grade", True):                       # TG-GRADE (order 14): stages A-E on the reviewed read
+        import ew_grade
+        ew_grade.apply(read, final.get("ctx") or ctx, data)
     return read
 
 
@@ -1287,7 +1290,7 @@ def forming_subcounts(read: dict, ctx: dict) -> None:
                 "direction": "up" if d > 0 else "down", "invalidation": float(inv) if inv is not None else float(p),
                 "legs": [re.sub(r"of (\w+),", lambda m: f"of {minor(m.group(1))},",
                                 minor(x.split(" ", 1)[0]) + " " + x.split(" ", 1)[1]) for x in mv["legs"]],
-                "alternate": alt.get("pattern"), "timeframe": tf}
+                "alternate": alt.get("pattern"), "timeframe": tf, "start": {"t": int(t0), "price": float(p)}}
         r["sub_count"] = info
         r["labels"] = sorted(list(r.get("labels") or []) + _fit(r.get("labels") or [], labels, budget),
                              key=lambda x: (int(x["t"]), x.get("degree", 0)))

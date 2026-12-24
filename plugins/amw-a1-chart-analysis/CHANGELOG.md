@@ -1,5 +1,32 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.35.0: TG-GRADE - one count tree, one pivot set, the 15m plan of record, a review pass (owner order 14)
+
+- Stage A (ew_grade.Pivots): every count point is ONE pivot with an id; each chart places it on its own bar (the
+  larger bar that holds it, or the smaller bar whose high / low equals it; else that chart's own extreme, named).
+- Stage B (ew_grade.build_tree / confirm / labels_on / tree_line): one count tree for the instrument - the daily
+  count, the move after it, the forming wave's legs on 1h, each leg's legs on 15m, the forming leaf's legs on 5m.
+  Each leg is counted only inside its own start and end, and only with the forms its position allows (ew_topdown
+  `allowed`, ew_grade.family). A node is confirmed once price leaves it the other way; the forming chain carries "?"
+  (the daily "4?" while its legs form). Labels per chart from the tree only, one per pivot. One count line:
+  "D: 4? of ... · 1h: (y)? of 4 · 15m: c? of (y)". The rule check runs on every node.
+- B5-B9 (ew_grade_plan): the correction forms with their legs; the completion zone from >= 2 independent book
+  measurements (retracements of the corrected wave, Y = W / C = A ratios, triangle legs and lines, the 1-3 channel),
+  clustered at `cluster_tolerance` x the correction's span; projections with formula and points (5 = 1, 5 = .618 x 1,
+  5 = .382 / .618 / 1.618 x (1 to 3); a 5 short of 3 is marked truncated).
+- Stage C: zones per timeframe (one fresh zone a side, no taller than its base candle, strength from the departure
+  candle), REZ on the refine timeframe, S/R from >= 2 swing turns (`sr_min_touches` 2), momentum (speed ratio; RSI
+  divergence "not checked" without a period), one confluence line.
+- Stage D (plan_of_record): side, area of record (the completion cluster near price; the daily area as context),
+  WATCH / ARMED / READY / IN TRADE / DONE / VOID on the commitment timeframe's closed bars, trigger per closed bar,
+  entry = next open, SL beyond the correction extreme (+ buffer), VOID beyond the rule level, T1-T3 with formula,
+  points and R (information), the horizon verdict ("context, not a trade" when T1 is beyond the typical move / reach),
+  the option block (sold strike = the first strike beyond SL; "chain not given"), the shallow / deeper cases.
+- Stage E (ew_grade.review): recompute the plan numbers, rule results per node, label-on-pivot and parent / child
+  state, the count line against the drawing, zones, plan fields, the label budget; PASS / n fixed / UNVERIFIED.
+- Owner settings (`grade_settings`, order section 2) are passed through the child request; each one used is listed
+  in `settings_used` with "provisional" when not given.
+
 ## 0.34.0: TG-READ - the forming wave's minor waves on 1h / 15m, a support and a resistance on every chart (owner 24 Dec)
 
 - TG-Q2 (ew_chart_reading.own_start): the forming wave's start on a smaller chart is that chart's own extreme when the

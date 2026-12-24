@@ -260,7 +260,7 @@ class Policy:
     # `sr_tolerance_pct` % of the last price are one level / on one line (the owner's Vision setting "S/R tolerance %");
     # a horizontal level needs `sr_min_touches` swings; at most `sr_max_levels` levels and `classic_max_lines` lines.
     sr_tolerance_pct: float = .1
-    sr_min_touches: int = 1                 # 8f: a price where earlier swings turned (one swing is enough)
+    sr_min_touches: int = 2                 # 8f / TG-GRADE C3 (order 14, Murphy): a level needs >= 2 swing turns
     sr_max_levels: int = 3
     classic_max_lines: int = 2
     # AMW-CHECK C21 (prompt v2.9 section 7, "Trade horizon"): the owner's horizon in bars of the plan's setup timeframe
@@ -269,6 +269,9 @@ class Policy:
     # AMW-MAP (MAP-Q1 / Q2): every label on one chart, inner waves and the provisional count included (prompt section
     # 10 label budget); over it the inner waves go first, leg by leg, the earliest first.
     chart_label_budget: int = 20
+    # TG-GRADE (order 14, C1): a zone is "strong" when its departure candle's body is at least this share of its range
+    zone_strong_body_share: float = .75
+    grade_completion_keep: int = 4          # TG-GRADE B6: completion clusters kept (nearest the correction's start)
     # ENG-COUNT R5 (owner 22 Dec; prompt v2.9 section 10): an inner (lower-degree) wave group is drawn on a chart only
     # when each of its waves spans at least `inner_min_bars` bars there; otherwise it shows on the lower charts only.
     inner_min_bars: int = 3
