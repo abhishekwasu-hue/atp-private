@@ -474,12 +474,16 @@ def labels_on(tree: dict, piv: Pivots, tf: str) -> list[dict]:
             txt += "?"
         out.append({"t": on["t"], "price": on["price"], "label": txt, "degree": n["degree"], "pivot_id": n["end"],
                     "node": n["id"], "kind": None if n["degree"] == 0 and n["tf"] == tree["top_tf"] else "inner"})
-    # one label per pivot: the higher degree's (a lower wave ending there ends with it)
+    # one label per pivot: the higher degree's (a lower confirmed wave ending there ends with it). A forming ("?") wave
+    # keeps its own label at the shared pivot: every forming wave of the chain ends at the latest extreme, and the count
+    # line names each of them, so each is drawn on the charts that show its degree (owner 27 Dec, "Not satisfactory":
+    # only 4? was drawn while the line named 4? · (y)? · c? · [v]?).
     best: dict = {}
     for x in out:
         if x["pivot_id"] not in best or x["degree"] < best[x["pivot_id"]]["degree"]:
             best[x["pivot_id"]] = x
-    return sorted(best.values(), key=lambda x: (x["t"], x["degree"]))
+    keep = list(best.values()) + [x for x in out if x["label"].endswith("?") and x is not best[x["pivot_id"]]]
+    return sorted(keep, key=lambda x: (x["t"], x["degree"]))
 
 
 def tree_line(tree: dict) -> str | None:

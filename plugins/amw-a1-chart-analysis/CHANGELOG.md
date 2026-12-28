@@ -1,5 +1,12 @@
 # Changelog: amw-a1-chart-analysis
 
+## 0.35.1: every forming wave of the count chain is drawn (owner, "Not satisfactory")
+
+- ew_grade.labels_on: at a pivot several waves share, a confirmed lower wave still gives way to the higher one, but a
+  forming ("?") wave keeps its own label. Every forming wave of the chain ends at the latest extreme, so before only
+  the daily "4?" was drawn while the count line named "4? · (y)? · c? · [v]?" (review E4 flagged it). Each forming
+  wave is now drawn on the charts that show its degree. Reading logic unchanged.
+
 ## 0.35.0: TG-GRADE - one count tree, one pivot set, the 15m plan of record, a review pass (owner order 14)
 
 - Stage A (ew_grade.Pivots): every count point is ONE pivot with an id; each chart places it on its own bar (the

@@ -224,3 +224,22 @@ def test_t3_each_forming_correction_form_gives_a_complete_plan():
         assert plan["area"], (name, plan["missing"])
         for k in ("trigger", "entry", "sl", "t1", "horizon_verdict", "state", "option"):
             assert plan.get(k), (name, k)
+
+
+def test_every_forming_wave_of_the_chain_keeps_its_label_at_the_shared_pivot():
+    """Owner 27 Dec ("Not satisfactory"): 4? and c? of 4 end at the same latest extreme; both are drawn, and the count
+    line's every forming name is on the chart. A confirmed lower wave at a shared pivot still gives way to the higher."""
+    tree, piv = _tree(None)
+    G.confirm(tree, piv, {"15m": piv.rows_of["15m"][:-6]})
+    labels = G.labels_on(tree, piv, "15m")
+    last = max(x["t"] for x in labels)
+    assert sorted(x["label"] for x in labels if x["t"] == last) == ["(c)?", "4?"]
+    drawn = {x["label"] for x in labels}
+    for part in G.tree_line(tree).split(" · "):
+        assert part.split(": ", 1)[-1].split(" of ", 1)[0] in drawn
+    four = tree["root"]["children"][0]["children"][-1]
+    for n in [four] + four["children"]:
+        n["state"] = "confirmed"
+    tree["root"]["children"][0]["state"] = "confirmed"
+    labels = G.labels_on(tree, piv, "15m")
+    assert [x["label"] for x in labels if x["t"] == last] == ["4"]
