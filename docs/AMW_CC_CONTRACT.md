@@ -50,3 +50,16 @@ The result dict is run.read's; everything after the call is unchanged.
 - Proof script (A5): `backend/scripts/amw_cc_proof.py` (queues FULL / CHECK / REVISE / BREAK with backend claude_code, and the drills).
 - VPS (A4): `deploy/amwcc/` (setup script, `amwcc-run` wrapper, Claude Code settings.json, sudoers line), runbook
   `docs/deploy/AMW_CC_RUNBOOK.md`; jobs root `/var/lib/amwcc/jobs` (group shared with the ATP service user, setgid).
+
+## Change 1 (lead, after A4's finding): the ATP worker runs in Docker (user appuser) -> host bridge
+- `CCSettings.via`: "bridge" (default, production) | "sudo" (host-run ATP) | "direct" (tests / local).
+- bridge: the job folder root `/var/lib/amwcc/jobs` is mounted into the worker at the same path (rw, group amwjobs).
+  JobClient writes `<job>/run.request.json` = {"prompt", "model", "max_turns", "time_limit_s", "drill"} - NEVER argv or
+  tool flags; the root-owned host service `amwcc-bridge` (deploy/amwcc/) validates the job dir (direct child of the root, not
+  a symlink), builds the claude argv ITSELF from a root-owned copy of the fixed tool lists (the same values as
+  ALLOWED_TOOLS / DISALLOWED_TOOLS, installed by setup.sh from the repo), clamps max_turns / time_limit_s to its own maximum,
+  runs `runuser -u amwcc -- /usr/local/bin/amwcc-run <job> -- <argv>` with the time limit, and writes `<job>/run.result.json`
+  = {"exit", "stdout", "stderr", "seconds", "timed_out"}. JobClient polls for run.result.json until time_limit_s + a grace,
+  then raises ClaudeTimeoutError (bridge not answering -> ClaudeCrashError "Claude bridge not running on the VPS").
+- `command()` stays the argv builder for "sudo" / "direct" and is what the bridge mirrors (one test compares them).
+- Drills pass through the request: signout -> the bridge runs with HOME = an empty dir in the job folder; timeout -> 5 s.

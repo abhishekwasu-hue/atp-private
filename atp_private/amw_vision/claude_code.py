@@ -33,13 +33,15 @@ BAR_FILES = {"1d": "bars_D.csv", "1h": "bars_1h.csv", "15m": "bars_15m.csv", "5m
 BAR_COLUMNS = ("bar", "time", "open", "high", "low", "close", "volume")
 CHAIN, PLAN_PREV, POSITIONS, SETTINGS, EVENT = "chain.json", "plan_prev.json", "positions.json", "settings.json", "event.json"
 TASK, ANSWER, META = "task.md", "plan.json", "meta.json"
-CHART = "chart_{tf}.png"                     # the code-drawn clean charts run.read would send to the API
+CHART = "chart_{tf}.png"
+REQUEST, RESULT = "run.request.json", "run.result.json"   # via=bridge: ATP writes the request, the host bridge the result                     # the code-drawn clean charts run.read would send to the API
 
 
 @dataclass(frozen=True)
 class CCSettings:
     """Operational settings (owner settings in ATP's AMW A1 runner settings, `vision` sub-dict; provisional defaults)."""
-    run_as: str | None = "amwcc"             # Unix user the CLI runs as (None: the current user - tests / local only)
+    via: str = "bridge"                      # bridge (ATP in Docker -> host service) | sudo (host-run ATP) | direct (tests)
+    run_as: str | None = "amwcc"             # Unix user the CLI runs as (sudo / bridge); None with via=direct
     runner: str = "/usr/local/bin/amwcc-run"  # root-owned wrapper the sudo rule allows (deploy/amwcc/)
     jobs_root: str = "/var/lib/amwcc/jobs"
     claude_bin: str = "claude"
