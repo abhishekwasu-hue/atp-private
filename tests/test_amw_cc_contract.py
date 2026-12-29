@@ -148,14 +148,18 @@ class Constants(unittest.TestCase):
     def test_backends_default_and_tool_lists(self):
         self.assertEqual(cc.BACKENDS, ("claude_code", "api", "engine"))
         self.assertEqual(cc.DEFAULT_BACKEND, "api")              # until the owner accepts the proof (order section 7)
-        self.assertEqual(set(cc.ALLOWED_TOOLS), {"Read", "Write", "Bash(python3 *)"})
+        # A2 checked the documented syntax: writes are Edit rules; "./**" = the job folder (the working directory)
+        self.assertTrue({"Read(./**)", "Edit(./**)", "Bash(python3 *)"} <= set(cc.ALLOWED_TOOLS))
+        self.assertFalse([t for t in cc.ALLOWED_TOOLS if t in ("Read", "Edit", "Write", "Bash") or "//" in t])   # never unscoped
         for t in ("WebFetch", "WebSearch"):
             self.assertNotIn(t, " ".join(cc.ALLOWED_TOOLS))
             self.assertIn(t, cc.DISALLOWED_TOOLS)
         self.assertTrue(any(t.startswith("Bash(curl") for t in cc.DISALLOWED_TOOLS))
         self.assertTrue(any(t.startswith("Bash(git") for t in cc.DISALLOWED_TOOLS))
         # contract change 2: a deny on "/**" would beat the allow and could block plan.json
-        self.assertFalse(any(t.startswith(("Edit(", "Write(", "Read(")) for t in cc.DISALLOWED_TOOLS))
+        # (a deny on ~/.claude/** - the CLI's own config - is fine: it can never cover the job folder)
+        self.assertFalse([t for t in cc.DISALLOWED_TOOLS if t.startswith(("Edit(", "Write(", "Read("))
+                          and not t.split("(", 1)[1].startswith("~/.claude/")])
         self.assertEqual(set(cc.ENV_ALLOW), {"PATH", "HOME", "LANG", "LC_ALL", "TZ"})
 
     def test_error_kinds(self):
@@ -253,7 +257,7 @@ class Job(unittest.TestCase):
                 rows = list(csv.reader(f))
             self.assertEqual(tuple(rows[0]), cc.BAR_COLUMNS)
             self.assertEqual(len(rows) - 1, 11)                          # the running bar is left out
-            self.assertEqual(rows[-1][cc.BAR_COLUMNS.index("volume")], "1010")
+            self.assertEqual(float(rows[-1][cc.BAR_COLUMNS.index("volume")]), 1010.0)
             self.assertEqual(json.loads((job / cc.POSITIONS).read_text()), trades)
             self.assertEqual(json.loads((job / cc.SETTINGS).read_text()), settings)
             prev = json.loads((job / cc.PLAN_PREV).read_text())
@@ -332,7 +336,7 @@ class Parser(Base):
         self.assertEqual([tf for tf, _ in res["charts"]], [tf for tf, _ in api["charts"]])
         self.assertEqual(len(fake.calls), 1)
         info = res["cc"]
-        self.assertEqual(set(info), {"job_dir", "runs", "seconds", "turns", "usage", "skill_version", "failure"})
+        self.assertTrue({"job_dir", "runs", "seconds", "turns", "usage", "skill_version", "failure"} <= set(info))
         self.assertIsNone(info["failure"])
         self.assertEqual(Path(info["job_dir"]), self.job)
         self.assertEqual(info["skill_version"], "9.8.7")

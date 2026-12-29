@@ -350,6 +350,7 @@ def render_task(job_dir: Path, req: Mapping[str, Any], call_no: int) -> str:
 # ------------------------------------------------------------------------------------------------ the CLI result
 _LIMIT = re.compile(r"hit your (?:\w+ )*limit|usage limit|session limit|weekly limit|spend limit|rate[_ ]limit"
                     r"|limit reached|limit_reached", re.IGNORECASE)
+_RESET_EPOCH = re.compile(r"limit reached\|(\d{9,})")
 _RESET = re.compile(r"resets?\s+(?:at\s+)?([^·\n\"]+?)(?:\s*[·\n\"]|$)", re.IGNORECASE)
 _AUTH = re.compile(r"not logged in|please run /login|run /login|login expired|invalid api key|oauth token"
                    r"|token (?:has )?expired|failed to authenticate|authentication_failed|authentication failed"
@@ -400,6 +401,9 @@ def classify(exit_code: int | None, stdout: str, stderr: str, *, timed_out: bool
         if _LIMIT.search(pool) or status == 429:
             m = _RESET.search(pool)
             reset = m.group(1).strip() if m else None
+            if reset is None:                               # the older CLI form: "Claude AI usage limit reached|<epoch>"
+                e = _RESET_EPOCH.search(pool)
+                reset = e.group(1) if e else None
             raise ClaudeLimitError(f"Claude plan usage limit reached{f' (resets {reset})' if reset else ''}: "
                                    f"{_short(pool, 160)}", reset_at=reset, run=run)
         if _AUTH.search(pool) or status in (401, 403):
