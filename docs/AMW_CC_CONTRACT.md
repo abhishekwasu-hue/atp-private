@@ -63,3 +63,14 @@ The result dict is run.read's; everything after the call is unchanged.
   then raises ClaudeTimeoutError (bridge not answering -> ClaudeCrashError "Claude bridge not running on the VPS").
 - `command()` stays the argv builder for "sudo" / "direct" and is what the bridge mirrors (one test compares them).
 - Drills pass through the request: signout -> the bridge runs with HOME = an empty dir in the job folder; timeout -> 5 s.
+
+## Change 2 (lead, from A4's doc check)
+- DISALLOWED_TOOLS: drop "Edit(/**)" and "Write(/**)" (a single "/" is relative to the settings source and deny beats allow:
+  they could block plan.json). The folder limit comes from amwcc's settings.json (deploy/amwcc): working-directory read /
+  write limits + the skill dir as an additional directory, dontAsk / deny instead of prompting, bypass mode disabled.
+- Tool lists: setup.sh parses ALLOWED_TOOLS / DISALLOWED_TOOLS from claude_code.py (ast, no import) into /etc/amwcc/tools.json.
+- Bridge runs as amwcc (not root). JobClient: job folder 2770, files 0660; before each call unlink run.request.json,
+  run.result.json, run.claimed; write run.request.json atomically (temp + rename); the bridge writes run.claimed, then
+  run.result.json; heartbeat <jobs_root>/.bridge.json {"pid","ts"} every 10 s - ts older than 60 s -> ClaudeCrashError
+  "Claude bridge not running on the VPS" at once. prune skips dot names.
+- skill_version: <skill_dir>/plugin.json "version" (setup copies it there).
