@@ -180,3 +180,14 @@ class Lead(unittest.TestCase):
         h = telegram.head_html("NIFTY", three(), track_line=None)
         self.assertIn("C: none - the alternate count gives no area", h)
         self.assertNotIn("Plan ?", h)
+
+
+class BreakText(unittest.TestCase):
+    def test_the_switch_event_reaches_the_break_read(self):
+        from atp_private.amw_vision import inputs
+        t = inputs.break_text({"text": "15m close 97", "scenario": {"broken": "A", "active": "B", "price": 97,
+                                                                   "why": "15m close below the SL"}})
+        self.assertIn("scenario A broken at 97 (15m close below the SL); scenario B is active now", t)
+        self.assertIn("fresh scenario set A / B / C", t)
+        self.assertIn("no scenario is left", inputs.break_text({"text": "x", "scenario": {"broken": "C", "active": None}}))
+        self.assertNotIn("Scenario switch", inputs.break_text({"text": "x"}))

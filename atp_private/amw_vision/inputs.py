@@ -114,9 +114,17 @@ def gift_text(gift: dict | None) -> str:
 def break_text(event: dict | None) -> str:
     """Addendum 3: the break that started this FULL read (found by code on a closed 15m bar or the open)."""
     e = event or {}
-    return ("Break event: " + str(e.get("text") or "not given") +
-            ". Re-mark the zones and lines from the new structure: the broken item is gone; update the plan if the count "
-            "changed.")
+    out = ("Break event: " + str(e.get("text") or "not given") +
+           ". Re-mark the zones and lines from the new structure: the broken item is gone; update the plan if the count "
+           "changed.")
+    sc = e.get("scenario") if isinstance(e.get("scenario"), dict) else None
+    if sc:   # order AMW-SCN S4: the code's instant switch; start from the stored scenario set (plan_prev) and the event
+        now = f"scenario {sc['active']} is active now" if sc.get("active") else "no scenario is left"
+        out += (f" Scenario switch by the code: scenario {sc.get('broken') or '?'} broken at {sc.get('price')}"
+                f" ({sc.get('why') or 'its condition was met'}); {now}. Start from the stored scenario set in the previous "
+                "plan and this event: confirm or replace the active scenario, update the count, and return a fresh scenario "
+                "set A / B / C.")
+    return out
 
 
 def event_text(event: dict | None) -> str:
