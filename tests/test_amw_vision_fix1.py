@@ -141,12 +141,24 @@ class Telegram(unittest.TestCase):
                                  cost_line="cost $1.00 · today $1.00 · FULL 1/1 REVISE 0/3 CHECK 0/4", keyboard=KB)
         self.assertEqual([m for m, _, _ in http.sent], ["sendMediaGroup", "sendMessage"])
         text = http.sent[1][1]["text"]
-        self.assertTrue(text.startswith("<b>VISION LIVE TEST</b>\nनिर्णय WAIT 60%\nSL 98 | T1 104\n\n<i>FULL"))
+        self.assertTrue(text.startswith("<b>VISION LIVE TEST</b>\n<b>\U0001F3AF Entry: Buy 99\u2013100</b>\n"
+                                        "\u23F1 When: commitment candle\n<b>\U0001F6D1 SL: 98</b>\n<b>\u2705 T1 104 \u00b7 T2 106</b>"
+                                        "\n\nनिर्णय WAIT 60%\nSL 98 | T1 104\n\n<i>FULL"), text)
         self.assertTrue(text.endswith("FULL 1/1 REVISE 0/3 CHECK 0/4</i>"))
         self.assertNotIn("old long report", text)
         self.assertNotIn("Plan A", text)                                     # no plan / option head in the card
         self.assertEqual(json.loads(http.sent[1][1]["reply_markup"]), KB)
         self.assertTrue(out["ok"])
+
+    def test_owner_1_jan_entry_sl_targets_come_first_and_a_separate_stop_shows_the_void_too(self):
+        a = answer(card_mr="c")
+        p = a["q"]["plans"][0]
+        p["stop"] = 97
+        block = telegram.action_html(a)
+        self.assertIn("SL: 97", block)
+        self.assertIn("Plan void: 98", block)
+        p["area"] = None
+        self.assertEqual(telegram.action_html(a), "")                       # no area: no block, the card alone
 
     def test_details_sends_the_details_tables(self):
         self.assertEqual(telegram.details_html(answer(details_mr="| a | b |\n|---|---|")), "<pre>| a | b |\n|---|---|</pre>")
