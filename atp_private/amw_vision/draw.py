@@ -373,6 +373,12 @@ def _plan_of(obj: dict) -> dict | None:
     plans = [p for p in ((obj.get("q") or {}).get("plans") or []) if isinstance(p, dict)]
     if not plans:
         return None
+    if any(p.get("scenario") for p in plans):   # order AMW-SCN S5: a scenario set -> the active scenario's plan
+        from .live import plan_levels, scenario_plans
+        sid = plan_levels(obj).get("active")
+        hit = next((p for x, p, _ in scenario_plans(plans) if x == sid and not p.get("none")), None)
+        if hit is not None:
+            return hit
     ref = str((obj.get("decision") or {}).get("plan_ref") or "").upper()
     for p in plans:
         if ref and str(p.get("type", "")).upper() and str(p.get("type", "")).upper() in ref.replace("PLAN", " ").split():

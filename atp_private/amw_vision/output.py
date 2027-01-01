@@ -22,6 +22,12 @@ OPTION_KEYS = ("structure", "legs", "net_per_lot", "lots", "net_total", "max_pro
                "ranked", "left_out", "inputs")
 PLAN_KEYS = ("type", "setup_id", "side", "area", "trigger", "invalidation", "projections", "bar_window", "horizon_fit",
              "Q4_status", "missing_step", "option")
+# order AMW-SCN (S1): each plan is one scenario of the set. These keys are optional (an answer of an older prompt has none
+# of them); PLAN_KEYS stays the list of REQUIRED keys, so they are not added there.
+SCENARIOS = ("A", "B", "C")                 # A = primary count, B = same count deeper / sideways, C = alternate count
+ACTIVATION_WHEN = ("now", "close_below", "close_above", "open_below", "open_above")
+ACTIVATION_TF = ("5m", "15m", "1h", "1d")
+SCENARIO_KEYS = ("scenario", "activation", "none")
 
 
 def _num(x) -> bool:
@@ -77,7 +83,11 @@ def check_check(obj, *, chain: bool = True) -> list[str]:
             for i, p in enumerate(q["plans"]):
                 if not isinstance(p, dict):
                     e.append(f"q.plans[{i}] must be an object")
-                elif chain and p.get("option") is not None:
+                    continue
+                e += scenario_errors(p, f"q.plans[{i}]")
+                if is_none(p):
+                    continue
+                if chain and p.get("option") is not None:
                     e += check_option(p["option"], f"q.plans[{i}].option")
                 else:
                     e += loose_options(p, f"q.plans[{i}]")
@@ -144,6 +154,9 @@ def _plans(q: dict, *, chain: bool = True) -> list[str]:
         if not isinstance(p, dict):
             e.append(f"q.plans[{i}] must be an object")
             continue
+        e += scenario_errors(p, f"q.plans[{i}]")
+        if is_none(p):                                         # "none" scenario: only scenario + none are needed
+            continue
         miss = [k for k in PLAN_KEYS if k not in p and (chain or k != "option")]
         if miss:
             e.append(f"q.plans[{i}] misses {', '.join(miss)}")
@@ -163,6 +176,40 @@ def _plans(q: dict, *, chain: bool = True) -> list[str]:
             else:
                 for name, o in others.items():
                     e += check_option(o, f"q.plans[{i}].options.{name}")
+    return e
+
+
+def is_none(p) -> bool:
+    """A scenario the method cannot support: {"scenario": "B", "none": "<reason>"} (order AMW-SCN S1)."""
+    return isinstance(p, dict) and p.get("none") is not None
+
+
+def scenario_errors(p: dict, where: str) -> list[str]:
+    """Order AMW-SCN S1, lenient: the scenario keys may be absent (older prompts); when present they must have the contract
+    shape - scenario A | B | C; activation {when, price, tf} (price a number, null only for "now"; tf optional); area.members
+    a string; none a non-empty reason that comes with its scenario id."""
+    e: list[str] = []
+    if "scenario" in p and p["scenario"] not in SCENARIOS:
+        e.append(f"{where}.scenario must be one of {', '.join(SCENARIOS)}")
+    if "none" in p and p["none"] is not None:
+        if not isinstance(p["none"], str) or not p["none"].strip():
+            e.append(f"{where}.none must be the reason (a non-empty string)")
+        if "scenario" not in p:
+            e.append(f"{where}.none needs its scenario (A | B | C)")
+    act = p.get("activation")
+    if act is not None:
+        if not isinstance(act, dict) or act.get("when") not in ACTIVATION_WHEN:
+            e.append(f"{where}.activation must be {{when ({'|'.join(ACTIVATION_WHEN)}), price, tf}}")
+        else:
+            if act["when"] != "now" and not _num(act.get("price")):
+                e.append(f"{where}.activation.price must be a number for {act['when']}")
+            elif act["when"] == "now" and act.get("price") is not None and not _num(act.get("price")):
+                e.append(f"{where}.activation.price must be a number or null")
+            if act.get("tf") is not None and act["tf"] not in ACTIVATION_TF:
+                e.append(f"{where}.activation.tf must be one of {', '.join(ACTIVATION_TF)}")
+    a = p.get("area")
+    if isinstance(a, dict) and a.get("members") is not None and not isinstance(a["members"], str):
+        e.append(f"{where}.area.members must be one line of text")
     return e
 
 
