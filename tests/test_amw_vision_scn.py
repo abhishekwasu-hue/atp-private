@@ -209,3 +209,17 @@ class Zones(unittest.TestCase):
                       {"side": "supply", "tf": "1h", "proximal": 104, "distal": 105, "status": "tested"}]
         self.assertIn("Zones: Demand 15m 95-96 fresh \u00b7 Supply 1h 104-105 tested", telegram.action_html(a))
         self.assertEqual(telegram.zones_line(three()), "")
+
+
+class BreakPlan(unittest.TestCase):
+    def test_a_scenario_break_full_gets_the_stored_plan_and_a_plain_full_does_not(self):
+        from atp_private.amw_vision import inputs
+        self.assertIn("stored plan before this break", inputs.plan_text("BREAK", {"q": {}}))
+
+    def test_mode_blocks(self):
+        from atp_private.amw_vision import run
+        kw = dict(data={}, plan={"q": {"plans": []}}, plan_status=None, correction=None, history=None, typical_move=None)
+        sw = run.mode_blocks("NIFTY", "FULL", break_event={"text": "x", "scenario": {"broken": "A", "active": "B"}}, **kw)
+        self.assertTrue(any("stored plan before this break" in b.get("text", "") for b in sw))
+        plain = run.mode_blocks("NIFTY", "FULL", break_event={"text": "x"}, **kw)
+        self.assertFalse(any("stored plan" in b.get("text", "") for b in plain))

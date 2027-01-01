@@ -173,6 +173,8 @@ def mode_blocks(instrument: str, mode: str, *, data: dict | None, plan: dict | N
         out.append({"type": "text", "text": inputs.chain_text(instrument, None)})
     if mode in ("REVISE", "CHECK", "LOCAL"):
         out.append({"type": "text", "text": inputs.plan_text(mode, plan or {}, plan_status)})
+    elif plan and (break_event or {}).get("scenario"):        # order AMW-SCN S4: the break FULL starts from the stored set
+        out.append({"type": "text", "text": inputs.plan_text("BREAK", plan, plan_status)})
     if mode == "REVISE":
         c = correction or {}
         out.append({"type": "text", "text": inputs.correction_text(c)})

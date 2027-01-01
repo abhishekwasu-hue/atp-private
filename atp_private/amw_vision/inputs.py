@@ -214,6 +214,8 @@ def plan_text(mode: str, plan: dict, status: str | None = None) -> str:
         word = str(status or "NOT_REVIEWED").upper().replace("_", " ")
         return (f"Current plan (status {word}), your last answer as JSON - its daily and 1h reading is the context "
                 f"(do not recount them; no 1D / 1h charts are given):\n{body}")
+    if mode == "BREAK":
+        return f"The stored plan before this break (its scenario set), your last answer as JSON:\n{body}"
     return f"Your last reading (the FULL / REVISE answer the owner corrects), as JSON:\n{body}"
 
 
