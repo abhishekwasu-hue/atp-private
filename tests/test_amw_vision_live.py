@@ -96,7 +96,7 @@ class Modes(unittest.TestCase):
 
     def test_defaults(self):
         s = run.Settings()
-        self.assertEqual((s.prompt, files.PROMPT), ("system_ew_v2.9.md", "system_ew_v2.9.md"))
+        self.assertEqual((s.prompt, files.PROMPT), ("system_ew_v2.11.md", "system_ew_v2.11.md"))
         self.assertEqual((s.effort_full, s.effort_revise, s.effort_check), ("high", "high", "medium"))
         self.assertEqual(s.model, run.MODEL)
         self.assertEqual(s.effort_for("CHECK"), "medium")
@@ -205,12 +205,15 @@ class PlanLevels(unittest.TestCase):
         self.assertEqual(lv["levels"], [98.0, 99.0, 100.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.5])
 
     def test_tolerant_of_missing_and_non_numeric(self):
-        empty = {"areas": [], "invalidation": None, "deciding": None, "projections": [], "plan_inval": [], "levels": [], "trigger": None}
+        empty = {"areas": [], "invalidation": None, "deciding": None, "projections": [], "plan_inval": [], "levels": [], "trigger": None,
+                 "scenarios": [], "active": None}
         for obj in (None, {}, {"q": "x"}, {"q": {"plans": "x"}}):
             self.assertEqual(live.plan_levels(obj), empty)
         obj = {"q": {"plan_invalidation": {"price": "n/a"}, "deciding": True,
                      "plans": ["x", {"area": {"low": "a", "high": 1}, "projections": [None, 5], "invalidation": float("nan")}]}}
-        self.assertEqual(live.plan_levels(obj), empty)
+        a0 = {"id": "A", "side": None, "low": None, "high": None, "sl": None, "t1": 5.0, "t2": None, "trigger": None,
+              "activation": {"when": "now", "price": None, "tf": "15m"}, "members": None, "none": None}
+        self.assertEqual(live.plan_levels(obj), {**empty, "scenarios": [a0], "active": "A"})   # AMW-SCN back-compat: A, now
 
 
 class FakeHttp:

@@ -141,7 +141,7 @@ class Telegram(unittest.TestCase):
                                  cost_line="cost $1.00 · today $1.00 · FULL 1/1 REVISE 0/3 CHECK 0/4", keyboard=KB)
         self.assertEqual([m for m, _, _ in http.sent], ["sendMediaGroup", "sendMessage"])
         text = http.sent[1][1]["text"]
-        self.assertTrue(text.startswith("<b>VISION LIVE TEST</b>\n<b>\U0001F3AF Entry: Buy 99\u2013100</b>\n"
+        self.assertTrue(text.startswith("<b>VISION LIVE TEST</b>\n<b>\U0001F3AF Entry: Buy 99\u2013100</b>\nArea basis: x\n"
                                         "\u23F1 When: commitment candle\n<b>\U0001F6D1 SL: 98</b>\n<b>\u2705 T1 104 \u00b7 T2 106</b>"
                                         "\n\nनिर्णय WAIT 60%\nSL 98 | T1 104\n\n<i>FULL"), text)
         self.assertTrue(text.endswith("FULL 1/1 REVISE 0/3 CHECK 0/4</i>"))

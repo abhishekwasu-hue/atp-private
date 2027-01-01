@@ -55,6 +55,9 @@ def head_html(instrument: str, obj: dict, *, track_line: str | None, margins: di
         out.append(f"Track record (last 20): {html.escape(track_line)}")
     for i, p in enumerate((obj.get("q") or {}).get("plans") or []):
         out.append("")
+        if isinstance(p, dict) and p.get("none"):   # order AMW-SCN: a case the method cannot support
+            out.append(html.escape(f"{p.get('scenario') or '?'}: none - {p['none']}"))
+            continue
         out.append(f"<b>{html.escape(plan_line(p))}</b>")
         trades = [(instrument.upper(), p.get("option") or {}, (margins or {}).get(i))]
         others = p.get("options") if isinstance(p.get("options"), dict) else {}
@@ -258,18 +261,77 @@ def card_html(card: str) -> str:
     return report_html("", card).split("\n", 1)[-1] if card else ""
 
 
-def action_html(obj: dict) -> str:
-    """Owner 1 Jan ("entry, stop loss, target should be clearly visible"): a fixed block above the model's card, from the
-    plan the decision names (else the first plan), values as the model gave them: entry area, trigger, SL, T1-T3 and the
-    plan void when it differs from the SL. Empty when there is no plan or no area."""
+_UNSET = object()
+NO_ACTIVE = "No active plan - re-read running"
+WHEN_WORDS = {"close_below": "{tf} close below {p}", "close_above": "{tf} close above {p}", "open_below": "open below {p}",
+              "open_above": "open above {p}", "now": "now"}
+
+
+def activation_words(act) -> str | None:
+    """A scenario's activation in words: "15m close below 25,056", "open below 25,100", "now"; None when not given."""
+    if not isinstance(act, dict) or act.get("when") not in WHEN_WORDS:
+        return None
+    from .draw import tag_price
+    p = act.get("price")
+    return WHEN_WORDS[act["when"]].format(tf=act.get("tf") or "15m", p=tag_price(p) if isinstance(p, (int, float)) else "-")
+
+
+def scenario_short(s: dict) -> str:
+    """One compact line of a scenario row (live.plan_levels "scenarios"): "Buy 25,056-25,082 · SL 25,027 · T1 25,200 ·
+    T2 25,320"; "none - <reason>" for a scenario the method cannot support."""
+    from .draw import tag_price
+    if s.get("none"):
+        return f"none - {s['none']}"
+    word = {"buy": "Buy", "sell": "Sell"}.get(str(s.get("side")), "Area")
+    parts = [f"{word} {tag_price(s['low'])}-{tag_price(s['high'])}" if s.get("low") is not None and s.get("high") is not None
+             else f"{word} area not given"]
+    parts += [f"{k.upper()} {tag_price(s[k])}" for k in ("sl", "t1", "t2") if s.get(k) is not None]
+    return " \u00b7 ".join(parts)
+
+
+def _scenario_head(s: dict, broken: set) -> str:
+    if s.get("none"):
+        return s["id"]
+    if s["id"] in broken:
+        return f"{s['id']} (broken)"
+    w = activation_words(s.get("activation"))
+    return f"{s['id']} (if {w})" if w and w != "now" else f"{s['id']} (now)" if w else f"{s['id']} (no activation given)"
+
+
+def _plan_for(obj: dict, sid: str | None) -> dict | None:
+    """The plan dict of scenario `sid` (the id assignment of live.scenarios_of)."""
+    from .live import scenario_plans
+    return next((p for x, p, _ in scenario_plans((obj.get("q") or {}).get("plans")) if x == sid), None)
+
+
+def action_html(obj: dict, active=_UNSET, broken=()) -> str:
+    """Owner 1 Jan ("entry, stop loss, target should be clearly visible"): a fixed block above the model's card, values as
+    the model gave them: entry area, the area's members line (order AMW-SCN S6), trigger, SL, T1-T3 and the plan void when it
+    differs from the SL. Order AMW-SCN S1 / S5: the block is the ACTIVE scenario (`active`: ATP's stored plan["active"];
+    not given -> live.plan_levels "active"), then one compact line per other scenario ("B (if 15m close below 25,056): Buy
+    ... · SL .. · T1 ..", "C: none - <reason>"; a scenario in `broken` says "(broken)"). `active` None (every scenario
+    broken) -> "No active plan - re-read running". Empty when there is no plan or no area."""
     from .draw import _num_of, _plan_of, _side_word, tag_price
-    p = _plan_of(obj)
+    from .live import plan_levels
+    lv = plan_levels(obj)
+    scen, broken = lv["scenarios"], set(broken or ())
+    if active is None:
+        return f"<b>{html.escape(NO_ACTIVE)}</b>\n\n"
+    sid = lv["active"] if active is _UNSET else active
+    explicit = any(isinstance(x, dict) and x.get("scenario") for x in (obj.get("q") or {}).get("plans") or [])
+    p = _plan_for(obj, sid) if explicit else _plan_of(obj)   # an older answer keeps its decision.plan_ref plan
+    if not explicit:
+        scen = []
     a = (p or {}).get("area")
     if not p or not isinstance(a, dict) or _num_of(a.get("low")) is None or _num_of(a.get("high")) is None:
         return ""
     lo, hi = sorted((float(a["low"]), float(a["high"])))
     word = _side_word(p.get("side") or a.get("side")) or "Area"
-    out = [f"<b>\U0001F3AF Entry: {html.escape(word)} {tag_price(lo)}\u2013{tag_price(hi)}</b>"]
+    tag = f" ({sid})" if len(scen) > 1 and sid else ""
+    out = [f"<b>\U0001F3AF Entry{html.escape(tag)}: {html.escape(word)} {tag_price(lo)}\u2013{tag_price(hi)}</b>"]
+    members = a.get("members") or a.get("basis")
+    if isinstance(members, str) and members.strip():
+        out.append(f"Area basis: {html.escape(members.strip())}")
     trig = p.get("trigger")
     if trig not in (None, "", [], {}):
         out.append(f"\u23F1 When: {html.escape(_v(trig))}")
@@ -284,7 +346,54 @@ def action_html(obj: dict) -> str:
         out.append("<b>\u2705 " + " \u00b7 ".join(f"T{i + 1} {tag_price(x)}" for i, x in enumerate(projs)) + "</b>")
     if void is not None and (sl is None or tag_price(void) != tag_price(sl)):
         out.append(f"\u274C Plan void: {tag_price(void)}")
+    others = [s for s in scen if s["id"] != sid]
+    if others:
+        out.append("")
+        out += [html.escape(f"{_scenario_head(s, broken)}: {scenario_short(s)}") for s in others]
+    zl = zones_line(obj)
+    if zl:
+        out.append(html.escape(zl))
     return "\n".join(out) + "\n\n"
+
+
+def zones_line(obj: dict, most: int = 4) -> str:
+    """Prompt v2.11 (order AMW-SCN addendum): ONE line of the model's zone list, nearest first, as given:
+    "Zones: Demand 15m 25,055-25,105 fresh · Supply 1h ... tested". Empty without a list."""
+    from .draw import _num_of, tag_price
+    parts = []
+    for z in [z for z in obj.get("zones") or [] if isinstance(z, dict)][:most]:
+        p, d = _num_of(z.get("proximal")), _num_of(z.get("distal"))
+        if p is None or d is None:
+            continue
+        lo, hi = sorted((p, d))
+        side = str(z.get("side") or "").capitalize() or "Zone"
+        bits = [side, str(z.get("tf") or "").strip(), f"{tag_price(lo)}-{tag_price(hi)}", str(z.get("status") or "").strip()]
+        parts.append(" ".join(b for b in bits if b))
+    return ("Zones: " + " \u00b7 ".join(parts)) if parts else ""
+
+
+def switch_html(old_id: str, new_id: str | None, price, why: str | None, levels: dict) -> str:
+    """Order AMW-SCN S3 (c): the ONE Telegram card text of an instant switch (code, no AI). "Scenario A broken at 25,210
+    (15m close below the SL) -> scenario B active: Buy 25,056-25,082 · When: ... · SL .. · T1 .. · T2 ..", with the area's
+    members line; new_id None -> "Scenario A broken at 25,210 -> No active plan - re-read running". `levels` =
+    live.plan_levels of the read (its "scenarios")."""
+    from .draw import tag_price
+    at = tag_price(price) if isinstance(price, (int, float)) and not isinstance(price, bool) else str(price)
+    head = f"Scenario {old_id} broken at {at}"
+    if new_id is None:
+        return f"<b>{html.escape(f'{head} -> {NO_ACTIVE}')}</b>"
+    if why:
+        head += f" ({why})"
+    s = next((x for x in (levels or {}).get("scenarios") or [] if x.get("id") == new_id), None)
+    if s is None:
+        return f"<b>{html.escape(f'{head} -> scenario {new_id} active')}</b>"
+    parts = scenario_short(s).split(" \u00b7 ")
+    if s.get("trigger") and not s.get("none"):
+        parts.insert(1, f"When: {s['trigger']}")
+    out = [f"<b>{html.escape(f'{head} -> scenario {new_id} active:')}</b> {html.escape(' · '.join(parts))}"]
+    if s.get("members"):
+        out.append(html.escape(f"Area basis: {s['members']}"))
+    return "\n".join(out)
 
 
 def review_head(obj: dict) -> str:
