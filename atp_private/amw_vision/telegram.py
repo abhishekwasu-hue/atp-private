@@ -350,7 +350,26 @@ def action_html(obj: dict, active=_UNSET, broken=()) -> str:
     if others:
         out.append("")
         out += [html.escape(f"{_scenario_head(s, broken)}: {scenario_short(s)}") for s in others]
+    zl = zones_line(obj)
+    if zl:
+        out.append(html.escape(zl))
     return "\n".join(out) + "\n\n"
+
+
+def zones_line(obj: dict, most: int = 4) -> str:
+    """Prompt v2.11 (order AMW-SCN addendum): ONE line of the model's zone list, nearest first, as given:
+    "Zones: Demand 15m 25,055-25,105 fresh · Supply 1h ... tested". Empty without a list."""
+    from .draw import _num_of, tag_price
+    parts = []
+    for z in [z for z in obj.get("zones") or [] if isinstance(z, dict)][:most]:
+        p, d = _num_of(z.get("proximal")), _num_of(z.get("distal"))
+        if p is None or d is None:
+            continue
+        lo, hi = sorted((p, d))
+        side = str(z.get("side") or "").capitalize() or "Zone"
+        bits = [side, str(z.get("tf") or "").strip(), f"{tag_price(lo)}-{tag_price(hi)}", str(z.get("status") or "").strip()]
+        parts.append(" ".join(b for b in bits if b))
+    return ("Zones: " + " \u00b7 ".join(parts)) if parts else ""
 
 
 def switch_html(old_id: str, new_id: str | None, price, why: str | None, levels: dict) -> str:

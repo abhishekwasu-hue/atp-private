@@ -96,7 +96,7 @@ class Modes(unittest.TestCase):
 
     def test_defaults(self):
         s = run.Settings()
-        self.assertEqual((s.prompt, files.PROMPT), ("system_ew_v3.0.md", "system_ew_v3.0.md"))
+        self.assertEqual((s.prompt, files.PROMPT), ("system_ew_v2.11.md", "system_ew_v2.11.md"))
         self.assertEqual((s.effort_full, s.effort_revise, s.effort_check), ("high", "high", "medium"))
         self.assertEqual(s.model, run.MODEL)
         self.assertEqual(s.effort_for("CHECK"), "medium")

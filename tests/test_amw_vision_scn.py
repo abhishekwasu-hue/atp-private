@@ -191,3 +191,21 @@ class BreakText(unittest.TestCase):
         self.assertIn("fresh scenario set A / B / C", t)
         self.assertIn("no scenario is left", inputs.break_text({"text": "x", "scenario": {"broken": "C", "active": None}}))
         self.assertNotIn("Scenario switch", inputs.break_text({"text": "x"}))
+
+
+class Zones(unittest.TestCase):
+    def test_zone_list_is_optional_and_checked_when_given(self):
+        a = three()
+        self.assertEqual(output.zones_errors(None), [])
+        self.assertEqual(output.zones_errors([{"side": "demand", "tf": "15m", "proximal": 96, "distal": 95, "status": "fresh"}]), [])
+        self.assertTrue(output.zones_errors([{"proximal": "x", "distal": 95}]))
+        self.assertTrue(output.zones_errors([{"proximal": 96, "distal": 95, "status": "old"}]))
+        a["zones"] = "bad"
+        self.assertIn("zones must be a list", output.check(a, chain=False))
+
+    def test_card_shows_the_zone_line(self):
+        a = three()
+        a["zones"] = [{"side": "demand", "tf": "15m", "proximal": 96, "distal": 95, "status": "fresh"},
+                      {"side": "supply", "tf": "1h", "proximal": 104, "distal": 105, "status": "tested"}]
+        self.assertIn("Zones: Demand 15m 95-96 fresh \u00b7 Supply 1h 104-105 tested", telegram.action_html(a))
+        self.assertEqual(telegram.zones_line(three()), "")

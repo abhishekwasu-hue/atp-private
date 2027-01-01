@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENV = "AMW_VISION_DIR"
-PROMPT = "system_ew_v3.0.md"        # order AMW-SCN: v2.9 + 7c scenario set A / B / C with activation, pre-open mapping, area members
+PROMPT = "system_ew_v2.11.md"        # order AMW-SCN: v2.10 (MK zone rules in full, zone ladder) + 7c scenario set A / B / C, pre-open mapping, members, zones list
 REFS = Path("references")
 _VERSION = re.compile(r"prompt_version:\s*([\w.-]+)")
 _REF_ROW = re.compile(r"^\|\s*(R\d+)\s*\|\s*([^|]+?\.(?:png|jpe?g|webp))\s*\|", re.IGNORECASE | re.MULTILINE)

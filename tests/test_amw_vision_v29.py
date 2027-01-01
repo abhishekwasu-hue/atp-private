@@ -145,7 +145,7 @@ class Review(unittest.TestCase):
         self.assertEqual(telegram.cost_text(1.5, 4.0, {"FULL": 1}, {"FULL": 1}, review_usd=0.5).split(" · ")[0],
                          "read $1.00 + review $0.50")
         self.assertTrue(telegram.cost_text(1.5, 4.0, {}, {}).startswith("cost $1.50"))
-        self.assertEqual(files.PROMPT, "system_ew_v3.0.md")
+        self.assertEqual(files.PROMPT, "system_ew_v2.11.md")
         self.assertTrue(chain())
 
 

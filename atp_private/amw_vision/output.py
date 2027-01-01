@@ -34,6 +34,25 @@ def _num(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 
+ZONE_STATUS = ("fresh", "tested", "violated")
+
+
+def zones_errors(zones) -> list[str]:
+    """Prompt v2.11 (order AMW-SCN addendum): the optional 8c zone list [{side, tf, proximal, distal, base_bars,
+    leg_out_body_pct, status}]; absent in older answers. Present: a list of objects with numeric proximal / distal."""
+    if zones is None:
+        return []
+    if not isinstance(zones, list):
+        return ["zones must be a list"]
+    e = []
+    for i, z in enumerate(zones):
+        if not isinstance(z, dict) or not _num(z.get("proximal")) or not _num(z.get("distal")):
+            e.append(f"zones[{i}] needs numeric proximal and distal")
+        elif z.get("status") is not None and str(z["status"]).lower() not in ZONE_STATUS:
+            e.append(f"zones[{i}].status must be one of {', '.join(ZONE_STATUS)}")
+    return e
+
+
 def check(obj, *, chain: bool = True) -> list[str]:
     """Shape errors (empty = usable). Only what drawing and sending need is required. `chain` False (a FULL / REVISE read
     without an option chain): the plans' option blocks are not required and not checked."""
@@ -53,6 +72,7 @@ def check(obj, *, chain: bool = True) -> list[str]:
     else:
         e += _plans(q, chain=chain)
     e += _decision(obj)
+    e += zones_errors(obj.get("zones"))
     if not isinstance(obj.get("self_review"), (str, dict, list)) or not obj.get("self_review"):
         e.append("self_review must be given")
     if not isinstance(obj.get("card_mr"), str) or not obj["card_mr"].strip():      # prompt v1.8 (owner fix 1)
