@@ -258,6 +258,35 @@ def card_html(card: str) -> str:
     return report_html("", card).split("\n", 1)[-1] if card else ""
 
 
+def action_html(obj: dict) -> str:
+    """Owner 1 Jan ("entry, stop loss, target should be clearly visible"): a fixed block above the model's card, from the
+    plan the decision names (else the first plan), values as the model gave them: entry area, trigger, SL, T1-T3 and the
+    plan void when it differs from the SL. Empty when there is no plan or no area."""
+    from .draw import _num_of, _plan_of, _side_word, tag_price
+    p = _plan_of(obj)
+    a = (p or {}).get("area")
+    if not p or not isinstance(a, dict) or _num_of(a.get("low")) is None or _num_of(a.get("high")) is None:
+        return ""
+    lo, hi = sorted((float(a["low"]), float(a["high"])))
+    word = _side_word(p.get("side") or a.get("side")) or "Area"
+    out = [f"<b>\U0001F3AF Entry: {html.escape(word)} {tag_price(lo)}\u2013{tag_price(hi)}</b>"]
+    trig = p.get("trigger")
+    if trig not in (None, "", [], {}):
+        out.append(f"\u23F1 When: {html.escape(_v(trig))}")
+    sl = next((x for x in (_num_of(p.get(k)) for k in ("stop", "sl", "stop_loss")) if x is not None), None)
+    void = _num_of(p.get("invalidation"))
+    if sl is None:
+        sl, void = void, None
+    if sl is not None:
+        out.append(f"<b>\U0001F6D1 SL: {tag_price(sl)}</b>")
+    projs = [x for x in (_num_of(v) for v in p.get("projections") or []) if x is not None][:3]
+    if projs:
+        out.append("<b>\u2705 " + " \u00b7 ".join(f"T{i + 1} {tag_price(x)}" for i, x in enumerate(projs)) + "</b>")
+    if void is not None and (sl is None or tag_price(void) != tag_price(sl)):
+        out.append(f"\u274C Plan void: {tag_price(void)}")
+    return "\n".join(out) + "\n\n"
+
+
 def review_head(obj: dict) -> str:
     """Prompt v2.9 (owner 11 Dec): the card's first line, "Review: PASS" | "Review: 3 fixed" | ...; "" when not reviewed."""
     line = ((obj or {}).get("review") or {}).get("line") if isinstance((obj or {}).get("review"), dict) else None
@@ -312,7 +341,7 @@ def send_read(http, token: str, chat_id: str, res: dict, *, mode: str, plan_stat
                           + f"\n\n<i>{html.escape(meta)}</i>", label=label or None, keyboard=keyboard)
         return _result(replies)
     replies = _album(http, token, chat_id, list(res.get("charts") or []), label or None)
-    replies += _texts(http, token, chat_id, f"{review_head(obj)}{card_html(card_text(obj))}\n\n<i>{html.escape(meta)}</i>",
+    replies += _texts(http, token, chat_id, f"{review_head(obj)}{action_html(obj)}{card_html(card_text(obj))}\n\n<i>{html.escape(meta)}</i>",
                       label=label or None, keyboard=keyboard)
     return _result(replies)
 
